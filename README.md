@@ -23,8 +23,8 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 - **Stop control** — cooperatively stop between commands or switches while preserving completed results
 - **Live data collection** — collects version/system, interface, MAC-table, running configuration, and Ruckus LAG and LLDP/CDP neighbour information using vendor-appropriate commands
 - **Ruckus LAG visibility** — maps LAG names and IDs to physical members, member health, and tagged/untagged VLANs
-- **Optional address enrichment**: combine ARP workbooks (.xlsx) with DHCP exports (.txt, .csv, .tsv or .xlsx) to map port MACs to IPs and hostnames. DHCP imports are available in the source version, pending the next release.
-- **Structured Excel export**: Summary, per-switch and Ruckus LAG sheets with port-state colour coding, VLANs, MACs, LLDP/CDP neighbours and optional imported IP/hostname columns. The source version also includes an IP assignment column: Static, DHCP lease, DHCP reserved or Unknown.
+- **Optional address enrichment**: combine ARP workbooks (.xlsx) with DHCP exports (.txt, .csv, .tsv or .xlsx) to map port MACs to IPs and hostnames.
+- **Structured Excel export**: Summary, per-switch and Ruckus LAG sheets with port-state colour coding, VLANs, MACs, LLDP/CDP neighbours and optional imported IP/hostname columns. Includes an IP assignment column: Static, DHCP lease, DHCP reserved or Unknown.
 - **Workbook navigation** — Summary links open each switch's Main, RAW, and LAG sheets; every detail sheet links back to Summary
 - **Optional raw-output sheets** — include searchable, line-numbered CLI output when needed, with an explicit sensitive-data warning
 - **Large-site UI performance** — a lightweight results table handles site-sized polls without creating thousands of individual GUI widgets
@@ -35,21 +35,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v0.7.0 Beta 5**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.7.0-beta.5). No Python installation needed.
+[**Download PiNT Live v0.7.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.7.0). No Python installation needed.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 10/11, x64 | `PiNT-Live-v0.7.0-beta.5-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS, Apple Silicon (M-series) | `PiNT-Live-v0.7.0-beta.5-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS, Intel | `PiNT-Live-v0.7.0-beta.5-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 10/11, x64 | `PiNT-Live-v0.7.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS, Apple Silicon (M-series) | `PiNT-Live-v0.7.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS, Intel | `PiNT-Live-v0.7.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
-These beta builds are not publisher-signed or Apple-notarized. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The macOS build workflow targets macOS 15; older versions are not yet validated. Live switch validation of this beta remains outstanding.
+These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The macOS build workflow targets macOS 15; older versions are not yet validated. Live-switch, real Windows DHCP export and interactive Windows validation remain outstanding.
 
 ### Getting started
 
 1. Add your switch IPs or hostnames individually, or use **Paste list…** to add a whole list. Lines, spaces, tabs, commas and semicolons separate entries; duplicates are skipped.
 2. Open **Credentials & vendors…** to set shared credentials or per-switch overrides. Use **Edit** to configure an individual switch.
-3. Keep **SSH** selected and set **Switches at once** to **1–20** (default **1**). Optionally load ARP workbooks, then click **Poll switches**.
+3. Keep **SSH** selected and set **Switches at once** to **1–20** (default **1**). Optionally load ARP workbooks or DHCP exports, then click **Poll switches**.
 4. If some switches fail, correct their IPs, credentials or vendor settings and click **Retry failed**. For different credentials on individual switches, untick **Use same credentials for all** in **Credentials & vendors…** first. Retry uses the current settings and keeps successful results.
 5. Search or filter the results, then **Export to Excel**. The workbook includes all collected results regardless of the visible filter.
 
@@ -57,7 +57,7 @@ These beta builds are not publisher-signed or Apple-notarized. Windows SmartScre
 
 **⌘F / Ctrl+F** focuses search; **⌘E / Ctrl+E** starts export when results are available. Poll and Stop stay visible while the setup panel scrolls.
 
-### DHCP and ARP imports (source version, unreleased)
+### DHCP and ARP imports
 
 Under **Enrich your results**, load ARP workbooks or choose whether the DHCP file contains **Leases** or **Reservations**, then click **Load DHCP exports…**. Multiple files can be combined before or after polling. The results view and Excel export use the same loaded data; **Clear all** removes both sources.
 
@@ -150,7 +150,7 @@ pint-live/
 
 ## 🚧 Status
 
-**v0.7.0-beta.5: Bulk polling and retries (beta)** adds bulk IP/hostname paste, configurable polling of 1 to 20 switches at once, and failed-only retries using corrected settings while retaining successful results. These changes are awaiting live hardware validation. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
+**v0.7.0: DHCP imports and IP assignment (stable)** adds DHCP lease/reservation exports alongside ARP and an IP assignment column in Excel. It includes the desktop, bulk polling and retry improvements from the 0.7 beta series. Stable publication is user-approved; real Windows DHCP export and live hardware validation remain outstanding. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
 
 ---
 

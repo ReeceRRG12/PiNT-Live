@@ -3,14 +3,25 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable:** add DHCP exports as another MAC/IP source and include Static, DHCP lease or DHCP reserved classification in Excel. User clarified Windows Server DHCP TXT as the main input, with router/firewall and generic CSV/Excel support too.
-- **Success:** usable delimited TXT/CSV/TSV/XLSX imports combine with ARP, assignment values remain aligned with MAC/IP data, and regression plus source-GUI checks pass.
-- **Constraints:** retain existing ARP compatibility, isolate bad files, keep unknown assignment as Unknown, and never infer a static IP from ARP or switch MAC-table entry types. Credentials stay in memory. Distinguish simulated fixtures from real exports.
-- **Non-goals:** publication or version bump, binary rebuilds, native DHCP backups/netsh/XML parsers, live DHCP connections, scheduled polling, desired-state changes and dependency upgrades.
-- **Stages:** implementation, independent review, regression suite and source-GUI checks complete.
-- **Current next action:** verify a real Windows DHCP Export List file against the source build before a separately requested release.
+- **Current deliverable:** push the DHCP changes to main and publish v0.7.0 (0.7.0) as the latest stable release with a Windows x64 EXE and Apple Silicon/Intel Mac DMGs.
+- **Success:** source and immutable release tag pushed; all three native jobs pass tests, packaging and frozen startup; complete asset set published with checksums; GitHub confirms non-prerelease and Latest.
+- **Constraints:** user explicitly authorised stable promotion on 25 October despite the recorded real-export/live-hardware validation gap. Preserve older release metadata and branches. Credentials remain in memory; distinguish simulated from live validation.
+- **Non-goals:** new feature work, live-switch testing, signing/notarisation, dependency upgrades or changes to older release classifications.
+- **Stages:** preflight and release preparation in progress, then push/tag, native CI and publication verification.
+- **Current next action:** commit version/docs/stable flags, fast-forward main and push the new release tag.
 
-## Active checkpoint: DHCP imports, 25 October 2026
+## Active checkpoint: stable release, 25 October 2026
+
+- User explicitly requested commit/push, a release with Windows EXE and Mac DMGs, and latest stable status. Recommendation to validate a real Windows export before stable promotion was stated once; proceed under the user's explicit instruction.
+- DHCP feature commit is `1fdd2bc`; local main and freshly read GitHub main are `296609cbcee594056f475a67b1cd3ba7f6e427e4`. Target is `v0.7.0` / package version `0.7.0`; no matching existing release found.
+- GitHub currently marks beta 5 non-prerelease and Latest, differing from its historical release checkpoint. Preserve existing metadata and supersede it only by marking v0.7.0 Latest.
+- All 110 local tests and `pip check` passed in preflight. Independent packaging review found no DHCP import packaging blocker. Existing native workflow gates publication on tests, architecture/frozen startup and all three binaries/checksums.
+- Explicit stable flags `--prerelease=false --latest=true` are being added to both publish paths; beta paths retain their existing prerelease/latest flags. Release workflow default and source version/docs updated for v0.7.0.
+- GitHub connector has no release publication tool; use the authenticated GitHub CLI for release management and git for source/tag pushes.
+- Native weekly allowance starts at 56% remaining; no second active window exposed. No model change or reset consumed.
+- **Resume action:** complete preflight, commit, push main/tag, create the prepared draft release, follow native build results and verify the published downloads.
+
+## Checkpoint: DHCP imports, 25 October 2026
 
 - Started from clean local `main`; work is on `codex/dhcp-imports`. No remote fetch, push or release is part of this request.
 - Shared address lookup retains the existing later-imported-IP/last-nonblank-hostname rule. Known assignment survives an unclassified refresh of the same MAC/IP; DHCP reserved takes precedence over DHCP lease for the same binding. Changing IP drops old assignment evidence.
