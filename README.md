@@ -150,7 +150,7 @@ pint-live/
 
 ## 🚧 Status
 
-**v0.7.0: DHCP imports and IP assignment (stable)** adds DHCP lease/reservation exports alongside ARP and an IP assignment column in Excel. It includes the desktop, bulk polling and retry improvements from the 0.7 beta series. Stable publication is user-approved; real Windows DHCP export and live hardware validation remain outstanding. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
+**v0.7.0: DHCP imports and IP assignment (stable)** adds DHCP lease/reservation exports alongside ARP and an IP assignment column in Excel. It includes the desktop, bulk polling and retry improvements from the 0.7 beta series. Automated tests and native startup checks passed on all three platforms; real Windows DHCP export and live hardware validation remain outstanding. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
 
 ---
 

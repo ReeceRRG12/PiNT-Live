@@ -4,14 +4,14 @@
 
 ## v0.7.0: DHCP imports and IP assignment (Stable)
 
-Release prepared 25 October 2026. Stable publication and Latest status explicitly authorised by the project owner.
+Released 25 October 2026 as the latest stable release.
 
 - Import DHCP lease and reservation lists from Windows DHCP console TXT/CSV, PowerShell CSV, tabular router/firewall exports and XLSX workbooks. Combine these with existing ARP imports.
 - Excel exports include an **IP assignment** column with Static, DHCP lease, DHCP reserved or Unknown. Imported IP, hostname and assignment fields stay aligned with each port's MAC addresses. Results display and search include assignment when imports are loaded.
 - Recognise Windows reservation markers and Ethernet client IDs, keep reservations when ordinary lease data for the same binding is reloaded, and discard old assignment evidence if a MAC's IP changes. No static-IP inference from ARP or MAC-table entry types.
 - Import failures retain existing data and report errors per file. Loaded ARP/DHCP data is included in export automatically; Clear all removes it from both the results and export.
 
-Validation: all 110 automated tests passed, including mixed imports, uncertainty handling and workbook save/reload checks. macOS ARM64 source startup and an offline 980×620 import/display/export/clear workflow passed with no callback errors. Screenshot capture was unavailable, so visual inspection remains outstanding. Native Windows x64, Apple Silicon and Intel builds must pass before publication. Real Windows DHCP exports and interactive Windows validation remain outstanding. Native DHCP backup/netsh exports and full-server XML are not supported.
+Validation: all 110 automated tests passed, including mixed imports, uncertainty handling and workbook save/reload checks. macOS ARM64 source startup and an offline 980×620 import/display/export/clear workflow passed with no callback errors. Screenshot capture was unavailable, so visual inspection remains outstanding. All three native jobs passed the 110 tests, packaging, architecture and frozen-app startup checks. Published downloads match their SHA-256 files and GitHub digests, both DMGs passed local integrity checks, and GitHub confirms v0.7.0 is Latest and not a prerelease. Real Windows DHCP exports and interactive Windows validation remain outstanding. Native DHCP backup/netsh exports and full-server XML are not supported.
 
 ---
 
