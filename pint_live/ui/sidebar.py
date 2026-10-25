@@ -6,7 +6,7 @@ The left-hand panel contains:
   • The switch IP list (each row has an Edit button for per-switch config)
   • A "Credentials & vendors…" button that opens the bulk config modal
   • The protocol toggle (SSH / Telnet)
-  • The optional ARP-list block (Load ARP List(s)… / Clear / status)
+  • Optional ARP and DHCP imports with a shared Clear all control and status
   • Persistent Poll Switches and Stop controls
   • A progress bar + status label
   • Navigation buttons at the bottom
@@ -17,11 +17,13 @@ Per-switch vendor and credentials live on each _SwitchRow.  Shared
 credentials live on the Sidebar.  The bulk modal and the per-row cog
 popup both read/write that state directly so the two stay in sync.
 
-The sidebar communicates outward through four callbacks set by the caller:
-  on_poll_requested(config: dict)  — user clicked Poll; config holds form values
-  on_navigate(key: str)            — user clicked a nav button ("poll" | "about")
-  on_arp_load()                    — user clicked "Load ARP List(s)…"
-  on_arp_clear()                   — user clicked "Clear" on the ARP block
+The sidebar communicates through callbacks set by the caller:
+  on_poll_requested(config: dict): start polling with the current form values
+  on_navigate(key: str): open the poll or about view
+  on_arp_load(): load ARP workbooks
+  on_dhcp_load(): load DHCP exports using dhcp_default_assignment
+  on_arp_clear(): clear all address imports
+  on_stop_requested(): stop polling
 """
 
 from __future__ import annotations
@@ -547,6 +549,7 @@ class Sidebar(ctk.CTkFrame):
         self.on_poll_requested: callable = lambda cfg: None
         self.on_navigate: callable = lambda key: None
         self.on_arp_load: callable = lambda: None
+        self.on_dhcp_load: callable = lambda: None
         self.on_arp_clear: callable = lambda: None
         self.on_stop_requested: callable = lambda: None
         self._switch_rows: list[_SwitchRow] = []
@@ -556,6 +559,7 @@ class Sidebar(ctk.CTkFrame):
         self._protocol = tk.StringVar(value="SSH")
         self._max_workers = tk.StringVar(value="1")
         self._include_raw_outputs = tk.BooleanVar(value=False)
+        self._dhcp_kind = tk.StringVar(value="Leases")
         self._nav_buttons: dict[str, ctk.CTkButton] = {}
         self.shared_username: str = ""
         self.shared_password: str = ""
@@ -570,6 +574,10 @@ class Sidebar(ctk.CTkFrame):
     @property
     def include_raw_outputs(self) -> bool:
         return self._include_raw_outputs.get()
+
+    @property
+    def dhcp_default_assignment(self) -> str:
+        return "DHCP reserved" if self._dhcp_kind.get() == "Reservations" else "DHCP lease"
 
     def set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -726,7 +734,7 @@ class Sidebar(ctk.CTkFrame):
 
     def _add_arp_section(self) -> None:
         self._section("Enrich your results  ·  optional")
-        self._hint("Match MAC addresses to IPs and hostnames with an ARP workbook.")
+        self._hint("Match MACs to IPs and hostnames using ARP or DHCP exports.")
         row = ctk.CTkFrame(self._settings, fg_color="transparent")
         row.pack(fill="x", padx=8, pady=(4, 0))
         ctk.CTkButton(
@@ -735,11 +743,32 @@ class Sidebar(ctk.CTkFrame):
             hover_color=theme.NAV_ACTIVE_BG, command=lambda: self.on_arp_load(),
         ).pack(side="left")
         self._arp_clear_btn = ctk.CTkButton(
-            row, text="Clear", width=58, height=32, font=theme.font_body(12),
+            row, text="Clear all", width=68, height=32, font=theme.font_body(12),
             fg_color=theme.NAV_INACTIVE_BG, hover_color=theme.REMOVE_BTN_HOVER,
             command=lambda: self.on_arp_clear(),
         )
-        self._arp_label = self._hint("No ARP lists loaded.")
+        dhcp_row = ctk.CTkFrame(self._settings, fg_color="transparent")
+        dhcp_row.pack(fill="x", padx=8, pady=(8, 0))
+        ctk.CTkLabel(
+            dhcp_row, text="DHCP file contains", font=theme.font_body(12),
+            text_color=theme.TEXT_MUTED,
+        ).pack(side="left", padx=(0, 8))
+        ctk.CTkOptionMenu(
+            dhcp_row, variable=self._dhcp_kind, values=["Leases", "Reservations"],
+            width=125, height=30, font=theme.font_body(12),
+            fg_color=theme.NAV_INACTIVE_BG, button_color=theme.NAV_INACTIVE_BG,
+            button_hover_color=theme.NAV_ACTIVE_BG,
+        ).pack(side="right")
+        ctk.CTkButton(
+            self._settings, text="Load DHCP exports…", height=32,
+            font=theme.font_body(), fg_color=theme.NAV_INACTIVE_BG,
+            hover_color=theme.NAV_ACTIVE_BG, command=lambda: self.on_dhcp_load(),
+        ).pack(fill="x", padx=8, pady=(6, 0))
+        self._hint(
+            "TXT, CSV, TSV or XLSX. Select Reservations for a reservation-only list. "
+            "Assignment fields in the file take priority."
+        )
+        self._arp_label = self._hint("No address files loaded.")
 
     def _add_polling_section(self) -> None:
         self._section("4   Set polling concurrency")

@@ -5,6 +5,7 @@ Excel format expected:
   • First row contains headers
   • Columns named (case-insensitive, flexible): IP / IP Address, MAC / MAC Address,
     Hostname (optional)
+  • Optional IP assignment / IP assignment type column supplies explicit evidence
   • Any extra columns are ignored
 """
 
@@ -37,6 +38,22 @@ def normalise_mac(mac: str) -> str:
 _IP_HEADERS       = {"ip", "ip address", "ipaddress", "address"}
 _MAC_HEADERS      = {"mac", "mac address", "macaddress", "hardware address"}
 _HOSTNAME_HEADERS = {"hostname", "host", "name", "device", "device name"}
+_ASSIGNMENT_HEADERS = {"ip assignment", "ip assignment type", "ipassignment", "ipassignmenttype"}
+
+
+def normalise_assignment(value: str) -> str:
+    """Normalise explicit IP assignment evidence, never ARP entry types."""
+    key = re.sub(r"[^a-z0-9]", "", str(value).lower())
+    return {
+        "static": "Static",
+        "dhcplease": "DHCP lease",
+        "lease": "DHCP lease",
+        "dynamic": "DHCP lease",
+        "dhcpreserved": "DHCP reserved",
+        "dhcpreservation": "DHCP reserved",
+        "reserved": "DHCP reserved",
+        "reservation": "DHCP reserved",
+    }.get(key, "Unknown")
 
 
 def _classify_header(value) -> str | None:
@@ -49,6 +66,8 @@ def _classify_header(value) -> str | None:
         return "mac"
     if key in _HOSTNAME_HEADERS:
         return "hostname"
+    if key in _ASSIGNMENT_HEADERS:
+        return "assignment"
     return None
 
 
@@ -59,6 +78,8 @@ class ArpEntry:
     ip: str
     mac: str          # normalised (lowercase hex, no separators)
     hostname: str = ""
+    ip_assignment: str = "Unknown"
+    assignment_uncertain: bool = False
 
 
 @dataclass
@@ -82,7 +103,8 @@ class ArpTable:
     def extend(self, other: "ArpTable") -> None:
         """Merge another ArpTable into this one. Later entries overwrite
         earlier ones on MAC collision, but a blank hostname never overwrites
-        a populated one — handy when ARP sources vary in hostname coverage."""
+        a populated one. Assignment evidence is retained only for the same IP;
+        a reservation takes precedence over an ordinary lease for that binding."""
         self._merge_entries(other.entries)
         self.source_paths = list(dict.fromkeys(self.source_paths + other.source_paths))
 
@@ -93,8 +115,20 @@ class ArpTable:
                 continue
             existing = self._by_mac.get(mac)
             hostname = entry.hostname or (existing.hostname if existing else "")
+            assignment = normalise_assignment(entry.ip_assignment)
+            uncertain = entry.assignment_uncertain
+            if existing and existing.ip == entry.ip:
+                if assignment == "Unknown" and not uncertain:
+                    assignment = existing.ip_assignment
+                    uncertain = existing.assignment_uncertain
+                elif (assignment == "DHCP lease"
+                      and existing.ip_assignment == "DHCP reserved"):
+                    assignment = "DHCP reserved"
             # Copy values so merging never mutates a source table's entries.
-            self._by_mac[mac] = ArpEntry(ip=entry.ip, mac=mac, hostname=hostname)
+            self._by_mac[mac] = ArpEntry(
+                ip=entry.ip, mac=mac, hostname=hostname, ip_assignment=assignment,
+                assignment_uncertain=uncertain,
+            )
         self.entries = list(self._by_mac.values())
 
     def lookup(self, mac: str) -> ArpEntry | None:
@@ -115,6 +149,11 @@ class ArpTable:
             entry = self.lookup(m)
             out.append(entry.hostname if entry else "")
         return out
+
+    def resolve_assignments(self, macs: list[str]) -> list[str]:
+        """Return one assignment per MAC, including Unknown for unmatched MACs."""
+        return [entry.ip_assignment if (entry := self.lookup(mac)) else "Unknown"
+                for mac in macs]
 
 
 # ── Loader ─────────────────────────────────────────────────────────────────
@@ -157,6 +196,7 @@ def load_arp_xlsx(path: Path) -> ArpTable:
         ip_idx       = col_map["ip"]
         mac_idx      = col_map["mac"]
         hostname_idx = col_map.get("hostname")
+        assignment_idx = col_map.get("assignment")
 
         entries: list[ArpEntry] = []
         for row in rows:
@@ -167,7 +207,12 @@ def load_arp_xlsx(path: Path) -> ArpTable:
             if not ip or not mac:
                 continue
             hostname = _cell_str(row, hostname_idx) if hostname_idx is not None else ""
-            entries.append(ArpEntry(ip=ip, mac=mac, hostname=hostname))
+            assignment_text = (_cell_str(row, assignment_idx)
+                               if assignment_idx is not None else "")
+            assignment = normalise_assignment(assignment_text)
+            entries.append(ArpEntry(ip=ip, mac=mac, hostname=hostname,
+                                    ip_assignment=assignment,
+                                    assignment_uncertain=bool(assignment_text) and assignment == "Unknown"))
 
         return ArpTable(source_paths=[Path(path)], entries=entries)
     except ArpLoadError:

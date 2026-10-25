@@ -27,10 +27,11 @@ _COLUMNS_BASE = [
     ("Description",   180),
 ]
 _COLUMNS_ARP = [
-    ("IP (ARP)",       120),
-    ("Hostname (ARP)", 150),
+    ("IP address",    120),
+    ("Hostname",      150),
+    ("IP assignment", 150),
 ]
-# When an ARP table is loaded, IP/Hostname are inserted directly after MAC(s).
+# Imported address fields are inserted directly after MAC(s).
 _MAC_COL_IDX = next(i for i, (label, _) in enumerate(_COLUMNS_BASE) if label == "MAC(s)")
 
 
@@ -58,7 +59,7 @@ class ResultsTable(ctk.CTkFrame):
     # ── Public interface ───────────────────────────────────────────────────
 
     def set_arp_table(self, arp_table: ArpTable | None) -> None:
-        """Set/clear ARP enrichment and update the table columns."""
+        """Set/clear imported address data and update the table columns."""
         self._arp_table = arp_table
         self._configure_columns()
 
@@ -100,6 +101,7 @@ class ResultsTable(ctk.CTkFrame):
                     hostnames = arp.resolve_hostnames(macs_list)
                     row_values.append(", ".join(ips))
                     row_values.append(", ".join(hostnames))
+                    row_values.append(", ".join(arp.resolve_assignments(macs_list)))
                 row_values.append(intf.description)
                 if not _matches_row(switch, row_values, query, link_filter):
                     continue
@@ -232,7 +234,7 @@ class ResultsTable(ctk.CTkFrame):
 # ── Module-level helpers ───────────────────────────────────────────────────
 
 def _matches_row(switch, values: list, query: str, link_filter: str) -> bool:
-    """Match visible port fields and switch identity, including ARP enrichment."""
+    """Match visible port fields and switch identity, including address data."""
     if link_filter != "All ports" and str(values[1]).casefold() != link_filter.casefold():
         return False
     terms = query.casefold().split()

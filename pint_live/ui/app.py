@@ -20,7 +20,8 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from pint_live.arp          import ArpTable, ArpLoadError, load_arp_xlsx_many
+from pint_live.arp          import ArpTable, load_arp_xlsx_many
+from pint_live.dhcp         import load_dhcp_many
 from pint_live.core.session import Credentials, open_session
 from pint_live.core.polling import friendly_poll_error, run_poll
 from pint_live.exporters    import excel as excel_exporter
@@ -97,6 +98,7 @@ class PintLiveApp(ctk.CTk):
         self._sidebar.on_poll_requested = self._start_poll
         self._sidebar.on_navigate       = self._navigate
         self._sidebar.on_arp_load       = self._load_arp_file
+        self._sidebar.on_dhcp_load      = self._load_dhcp_file
         self._sidebar.on_arp_clear      = self._clear_arp_table
         self._sidebar.on_stop_requested = self._stop_poll
 
@@ -433,10 +435,10 @@ class PintLiveApp(ctk.CTk):
                 "Successful results are kept.", parent=self,
             )
 
-    # ── ARP list ───────────────────────────────────────────────────────────
+    # Address imports
 
     def _apply_arp_table(self, table: ArpTable | None) -> None:
-        """Push the current ARP table into widgets that render it."""
+        """Push the combined ARP/DHCP address table into the results view."""
         self._results_table.set_arp_table(table)
         if self._poll_results:
             self._refresh_results()
@@ -447,24 +449,45 @@ class PintLiveApp(ctk.CTk):
         if nothing usable was loaded)."""
         paths = filedialog.askopenfilenames(
             filetypes=[("Excel workbook", "*.xlsx")],
-            title="Load ARP List(s) — select one or more",
+            title="Load ARP lists: select one or more",
         )
         if not paths:
             return None
 
         new_table, errors = load_arp_xlsx_many(paths)
+        return self._merge_address_import(new_table, errors, "ARP")
+
+    def _load_dhcp_file(self) -> ArpTable | None:
+        """Load DHCP lease or reservation exports into the shared lookup."""
+        paths = filedialog.askopenfilenames(
+            filetypes=[
+                ("DHCP exports", "*.txt *.csv *.tsv *.xlsx"),
+                ("Text or CSV", "*.txt *.csv *.tsv"),
+                ("Excel workbook", "*.xlsx"),
+            ],
+            title="Load DHCP exports: select one or more",
+        )
+        if not paths:
+            return None
+        new_table, errors = load_dhcp_many(
+            paths, default_assignment=self._sidebar.dhcp_default_assignment,
+        )
+        return self._merge_address_import(new_table, errors, "DHCP")
+
+    def _merge_address_import(self, new_table, errors, source: str) -> ArpTable | None:
+        """Keep existing data on failure and merge the usable files."""
 
         if errors:
             error_text = "\n".join(f"• {p.name}: {msg}" for p, msg in errors)
             messagebox.showerror(
-                "ARP Load Failed",
+                f"{source} Import Errors",
                 f"Some files could not be loaded:\n\n{error_text}",
             )
 
         if not new_table.entries:
             if not errors:
                 messagebox.showwarning(
-                    "ARP List Empty",
+                    f"{source} Export Empty",
                     "No usable IP/MAC rows were found in the selected file(s).",
                 )
             # Even on full failure, fall through so existing state is unchanged.
@@ -481,20 +504,20 @@ class PintLiveApp(ctk.CTk):
 
     def _clear_arp_table(self) -> None:
         self._arp_table = None
-        self._sidebar.set_arp_status("No ARP lists loaded.", loaded=False)
+        self._sidebar.set_arp_status("No address files loaded.", loaded=False)
         self._apply_arp_table(None)
 
     def _refresh_arp_status(self) -> None:
-        """Push the current ARP table summary to the sidebar status line."""
+        """Show the combined address-file and unique-MAC counts."""
         if self._arp_table is None or not self._arp_table.entries:
-            self._sidebar.set_arp_status("No ARP lists loaded.", loaded=False)
+            self._sidebar.set_arp_status("No address files loaded.", loaded=False)
             return
         n_files = self._arp_table.file_count
         n_rows  = len(self._arp_table)
         if n_files == 1:
-            label = f"{self._arp_table.source_paths[0].name} — {n_rows} entries"
+            label = f"{self._arp_table.source_paths[0].name} · {n_rows} entries"
         else:
-            label = f"{n_files} files — {n_rows} entries"
+            label = f"{n_files} files · {n_rows} entries"
         self._sidebar.set_arp_status(label, loaded=True)
 
     # ── Export ─────────────────────────────────────────────────────────────
@@ -529,41 +552,8 @@ class PintLiveApp(ctk.CTk):
             messagebox.showerror("Export Failed", str(exc))
 
     def _resolve_arp_for_export(self) -> ArpTable | None:
-        """Decide which ARP table (if any) to use for this export.
-
-        If lists are already loaded, offer to use them, load more first, or
-        skip. If none are loaded, offer to load some now or skip."""
-        if self._arp_table is not None and self._arp_table.entries:
-            n_files = self._arp_table.file_count
-            descriptor = (
-                f"{n_files} files, {len(self._arp_table)} entries"
-                if n_files != 1
-                else f"{self._arp_table.source_paths[0].name}, "
-                     f"{len(self._arp_table)} entries"
-            )
-            choice = messagebox.askyesnocancel(
-                "ARP Lists",
-                f"Use the currently loaded ARP data ({descriptor}) "
-                f"to add IP/Hostname columns?\n\n"
-                "Yes  → use the loaded data\n"
-                "No   → load more ARP file(s) first, then use everything\n"
-                "Cancel → export without IP/Hostname columns",
-            )
-            if choice is None:
-                return None
-            if choice is True:
-                return self._arp_table
-            self._load_arp_file()
-            return self._arp_table
-
-        choice = messagebox.askyesno(
-            "ARP Lists",
-            "Load one or more ARP lists (.xlsx) to add IP and Hostname "
-            "columns to each switch tab?",
-        )
-        if not choice:
-            return None
-        return self._load_arp_file()
+        """Export the same combined address data shown in the results view."""
+        return self._arp_table
 
 
 # ── Entry point ────────────────────────────────────────────────────────────

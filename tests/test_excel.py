@@ -61,7 +61,7 @@ class ExcelExportTests(unittest.TestCase):
                         self.assertEqual(sheet["A1"].hyperlink.target, "#'Summary'!A1")
                     main = _linked_sheet(workbook, summary.cell(row, 9))
                     self.assertEqual(main["A5"].value, "1/1/1")
-                    self.assertEqual(main.auto_filter.ref, "A4:N5")
+                    self.assertEqual(main.auto_filter.ref, "A4:O5")
             finally:
                 workbook.close()
 
@@ -89,10 +89,10 @@ class ExcelExportTests(unittest.TestCase):
                 for sheet, address, expected in [
                     (summary, "A2", "=switch"), (summary, "C2", "=model"),
                     (summary, "D2", "=firmware"), (main, "C5", "#N/A"),
-                    (main, "J5", "=arp-host"), (main, "K5", "=protocol"),
-                    (main, "L5", "=device"), (main, "M5", "=address"),
-                    (main, "N5", "=port"), (main, "O5", "=platform"),
-                    (main, "P5", "=1+1"), (lag, "B3", "=lag"),
+                    (main, "J5", "=arp-host"), (main, "L5", "=protocol"),
+                    (main, "M5", "=device"), (main, "N5", "=address"),
+                    (main, "O5", "=port"), (main, "P5", "=platform"),
+                    (main, "Q5", "=1+1"), (lag, "B3", "=lag"),
                     (lag, "C3", "=mode"), (lag, "E3", "=interface"),
                     (raw, "A5", "=command"), (raw, "C5", "=raw-output"),
                     (raw, "C6", "#N/A"),
@@ -104,7 +104,7 @@ class ExcelExportTests(unittest.TestCase):
                     self.assertEqual(summary[address].value, expected)
                     self.assertEqual(summary[address].data_type, "n")
                 self.assertEqual(raw["B5"].data_type, "n")
-                self.assertEqual(main.auto_filter.ref, "A4:P5")
+                self.assertEqual(main.auto_filter.ref, "A4:Q5")
                 self.assertEqual(main["A2"].data_type, "s")
             finally:
                 workbook.close()
@@ -120,7 +120,7 @@ class ExcelExportTests(unittest.TestCase):
             workbook = load_workbook(output)
             try:
                 self.assertEqual(workbook["Summary"]["A2"].value, "SW-01")
-                self.assertEqual(workbook["SW-01"]["N5"].value, "rackname\tline\nnext")
+                self.assertEqual(workbook["SW-01"]["O5"].value, "rackname\tline\nnext")
                 self.assertIn("modelname", workbook["SW-01"]["A2"].value)
                 self.assertEqual(workbook["SW-01 Raw"]["A5"].value, "show version")
                 self.assertEqual(workbook["SW-01 Raw"]["C5"].value, "versiontext")
@@ -156,6 +156,66 @@ class ExcelExportTests(unittest.TestCase):
                 self.assertEqual(main["H5"].value.split(", "), macs)
                 self.assertEqual(main["I5"].value.split(", "), ["", "192.0.2.12", "192.0.2.13", ""])
                 self.assertEqual(main["J5"].value.split(", "), ["", "printer", "", ""])
+                self.assertEqual(main["K5"].value.split(", "), ["Unknown"] * 4)
+            finally:
+                workbook.close()
+
+    def test_assignments_remain_aligned_with_macs_ips_and_empty_ports(self):
+        macs = [f"0000.0000.000{index}" for index in range(1, 6)]
+        device = ParsedSwitchData(
+            host="192.0.2.1",
+            interfaces=[_interface(), _interface(port="1/1/2")],
+            mac_table=[MacEntry(mac, "1/1/1", "1", "Dynamic") for mac in macs],
+        )
+        addresses = ArpTable(entries=[
+            ArpEntry("192.0.2.11", macs[0], "static-host", "Static"),
+            ArpEntry("192.0.2.12", macs[1], "", "DHCP lease"),
+            ArpEntry("192.0.2.13", macs[2], "reserved-host", "DHCP reserved"),
+            ArpEntry("192.0.2.14", macs[3]),
+        ])
+        with tempfile.TemporaryDirectory() as directory:
+            output = export([device], Path(directory) / "assignments.xlsx", arp_table=addresses)
+            workbook = load_workbook(output)
+            try:
+                main = _linked_sheet(workbook, workbook["Summary"]["I2"])
+                self.assertEqual([main.cell(4, col).value for col in range(9, 12)], [
+                    "IP address", "Hostname", "IP assignment",
+                ])
+                self.assertEqual(main["H5"].value.split(", "), macs)
+                self.assertEqual(main["I5"].value.split(", "), [
+                    "192.0.2.11", "192.0.2.12", "192.0.2.13", "192.0.2.14", "",
+                ])
+                self.assertEqual(main["J5"].value.split(", "), [
+                    "static-host", "", "reserved-host", "", "",
+                ])
+                self.assertEqual(main["K5"].value.split(", "), [
+                    "Static", "DHCP lease", "DHCP reserved", "Unknown", "Unknown",
+                ])
+                self.assertEqual(main["K5"].data_type, "s")
+                self.assertIsNone(main["K6"].value)
+                self.assertEqual(main.auto_filter.ref, "A4:Q6")
+            finally:
+                workbook.close()
+
+    def test_without_imports_mac_table_type_does_not_imply_ip_assignment(self):
+        device = ParsedSwitchData(
+            host="192.0.2.1",
+            interfaces=[_interface(), _interface(port="1/1/2")],
+            mac_table=[
+                MacEntry("0000.0000.0001", "1/1/1", "1", "Static"),
+                MacEntry("0000.0000.0002", "1/1/1", "1", "Dynamic"),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            output = export([device], Path(directory) / "unknown.xlsx")
+            workbook = load_workbook(output)
+            try:
+                main = _linked_sheet(workbook, workbook["Summary"]["I2"])
+                self.assertEqual(main["I4"].value, "IP assignment")
+                self.assertEqual(main["I5"].value, "Unknown, Unknown")
+                self.assertIsNone(main["I6"].value)
+                self.assertEqual(main.auto_filter.ref, "A4:O6")
+                self.assertNotIn("IP address", [cell.value for cell in main[4]])
             finally:
                 workbook.close()
 

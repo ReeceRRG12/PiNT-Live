@@ -23,8 +23,8 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 - **Stop control** — cooperatively stop between commands or switches while preserving completed results
 - **Live data collection** — collects version/system, interface, MAC-table, running configuration, and Ruckus LAG and LLDP/CDP neighbour information using vendor-appropriate commands
 - **Ruckus LAG visibility** — maps LAG names and IDs to physical members, member health, and tagged/untagged VLANs
-- **Optional ARP enrichment** — load one or more ARP exports (.xlsx) and PiNT Live maps every port's MAC to its IP and hostname
-- **Structured Excel export** — Summary, per-switch, and Ruckus LAG sheets with port-state colour coding, VLANs, MACs, LLDP/CDP neighbour names and management IPs, and optional ARP-resolved IP/Hostname columns
+- **Optional address enrichment**: combine ARP workbooks (.xlsx) with DHCP exports (.txt, .csv, .tsv or .xlsx) to map port MACs to IPs and hostnames. DHCP imports are available in the source version, pending the next release.
+- **Structured Excel export**: Summary, per-switch and Ruckus LAG sheets with port-state colour coding, VLANs, MACs, LLDP/CDP neighbours and optional imported IP/hostname columns. The source version also includes an IP assignment column: Static, DHCP lease, DHCP reserved or Unknown.
 - **Workbook navigation** — Summary links open each switch's Main, RAW, and LAG sheets; every detail sheet links back to Summary
 - **Optional raw-output sheets** — include searchable, line-numbered CLI output when needed, with an explicit sensitive-data warning
 - **Large-site UI performance** — a lightweight results table handles site-sized polls without creating thousands of individual GUI widgets
@@ -56,6 +56,22 @@ These beta builds are not publisher-signed or Apple-notarized. Windows SmartScre
 **Poll switches** starts a fresh run. **Retry failed** only retries failed rows still in the list; newly added rows and switches cancelled or not started by Stop are not included. The concurrency setting applies to the next run or retry and lasts for the current app session.
 
 **⌘F / Ctrl+F** focuses search; **⌘E / Ctrl+E** starts export when results are available. Poll and Stop stay visible while the setup panel scrolls.
+
+### DHCP and ARP imports (source version, unreleased)
+
+Under **Enrich your results**, load ARP workbooks or choose whether the DHCP file contains **Leases** or **Reservations**, then click **Load DHCP exports…**. Multiple files can be combined before or after polling. The results view and Excel export use the same loaded data; **Clear all** removes both sources.
+
+- **Windows DHCP console**: select **Address Leases** or **Reservations**, then **Export List**. Import the resulting delimited `.txt` or `.csv` file. Select **Reservations** in PiNT for a reservation-only list. Windows reservation markers such as `Reservation (active)`, `Reservation (inactive)`, `ActiveReservation` and `InactiveReservation` are recognised automatically.
+- **Windows PowerShell**: export lease or reservation objects with `Export-Csv`, retaining `IPAddress`, `ClientId`, `HostName` or `Name`, and `AddressState` where available. The full-server XML and native `netsh` configuration exports are not supported.
+- **Router/firewall or generic exports**: use a header-based comma, semicolon or tab-separated TXT/CSV/TSV, or the active worksheet of an XLSX workbook. IP and MAC/client ID columns are required; hostname is optional. Device configuration files and vendor-specific command dumps are not supported.
+
+Common headers include `IP`, `IP Address`, `Client IP Address`, `IPAddress`, `MAC`, `MAC Address`, `Unique ID` and `ClientId`. Text files can use UTF-8, Windows Unicode (UTF-16 with a byte-order mark) or Windows ANSI (cp1252). Only Ethernet MAC-based client IDs can be matched to the switch MAC table; other client IDs and DHCPv6 DUIDs are skipped.
+
+**IP assignment** reports `Static`, `DHCP lease`, `DHCP reserved` or `Unknown`, in the same order as each port's MAC and IP values. Explicit assignment, reservation and address-state fields take priority over the selected file kind. ARP alone, a static ARP entry, or a static switch MAC-table entry does not prove that an IP is manually configured. To record a confirmed static IP, include an `IP assignment` column containing `Static` in the ARP workbook or DHCP-format table. Unrecognised or conflicting classification fields remain Unknown. Windows DHCP/BOOTP `Type` describes protocol support and does not establish reservation status, as documented in [Microsoft's client information structure](https://learn.microsoft.com/en-us/windows/win32/api/dhcpsapi/ns-dhcpsapi-dhcp_client_info_vq).
+
+Later imported rows replace an earlier IP for the same MAC and keep the last nonblank hostname. For the same MAC/IP pair, an unclassified refresh preserves a known assignment and a reservation takes precedence over an ordinary lease. When the IP changes, the old assignment is discarded. Use exports from the same site and collection period; only one IP per MAC is retained.
+
+These imports describe an exported snapshot. Rows explicitly marked expired, offered, declined or otherwise inactive are skipped for ordinary leases; inactive reservations remain valid reservation records. Expiry timestamps are not interpreted because text exports can use different regional date formats. Refresh exports when documenting current assignments. Windows TXT fixtures are synthetic and still need confirmation against a real site export.
 
 ---
 

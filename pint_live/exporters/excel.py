@@ -107,7 +107,7 @@ def _add_sheet_link(cell, sheet_name: str | None) -> None:
 
 _INTF_HEADERS_BASE = ["Interface", "Link", "State", "Duplex", "Speed", "Untagged VLAN", "Tagged VLANs", "MAC (from table)", "Neighbour Protocol", "Neighbour Device", "Neighbour IP", "Remote Port", "Neighbour Platform", "Description"]
 _INTF_WIDTHS_BASE  = [14,          10,     12,      10,       10,      20,              32,              22,                 18,                   28,                 18,             20,            34,                   30]
-_INTF_HEADERS_ARP  = ["IP (from ARP)", "Hostname (from ARP)"]
+_INTF_HEADERS_ARP  = ["IP address", "Hostname"]
 _INTF_WIDTHS_ARP   = [22,              26]
 
 
@@ -119,13 +119,12 @@ def _write_interfaces_sheet(
     tab_name = _detail_sheet_name(wb, data.hostname or data.host)
     ws = wb.create_sheet(title=tab_name)
 
-    if arp_table is not None:
-        # Insert IP / Hostname directly after the MAC column.
-        mac_idx  = _INTF_HEADERS_BASE.index("MAC (from table)")
-        headers  = _INTF_HEADERS_BASE[:mac_idx + 1] + _INTF_HEADERS_ARP + _INTF_HEADERS_BASE[mac_idx + 1:]
-        widths   = _INTF_WIDTHS_BASE[:mac_idx + 1]  + _INTF_WIDTHS_ARP  + _INTF_WIDTHS_BASE[mac_idx + 1:]
-    else:
-        headers, widths = _INTF_HEADERS_BASE, _INTF_WIDTHS_BASE
+    # Keep the assignment visible even when no address sources were imported.
+    mac_idx = _INTF_HEADERS_BASE.index("MAC (from table)")
+    address_headers = (_INTF_HEADERS_ARP if arp_table is not None else []) + ["IP assignment"]
+    address_widths = (_INTF_WIDTHS_ARP if arp_table is not None else []) + [24]
+    headers = _INTF_HEADERS_BASE[:mac_idx + 1] + address_headers + _INTF_HEADERS_BASE[mac_idx + 1:]
+    widths = _INTF_WIDTHS_BASE[:mac_idx + 1] + address_widths + _INTF_WIDTHS_BASE[mac_idx + 1:]
     num_cols = len(headers)
 
     # --- Summary backlink + title row ---
@@ -174,6 +173,10 @@ def _write_interfaces_sheet(
             hostnames = arp_table.resolve_hostnames(macs_list)
             row.append(", ".join(ips))
             row.append(", ".join(hostnames))
+            assignments = arp_table.resolve_assignments(macs_list)
+        else:
+            assignments = ["Unknown"] * len(macs_list)
+        row.append(", ".join(assignments))
         row.extend([
             ", ".join(n.protocol for n in neighbors),
             ", ".join(n.device_id for n in neighbors),
@@ -344,8 +347,9 @@ def export(
 ) -> Path:
     """Write all parsed switch data to an Excel workbook and return the path.
 
-    If `arp_table` is provided, each switch tab gains IP and Hostname columns
-    that map MACs from the switch's MAC table to entries in the ARP list.
+    Each switch tab includes the IP assignment for each MAC, or Unknown when
+    unsupported by imported data. If `arp_table` is provided, IP address and
+    Hostname columns map MACs to the combined ARP and DHCP sources.
     Raw CLI sheets are only written when explicitly requested."""
     wb = Workbook()
     # Reserve the navigation destination before allocating device sheet names.

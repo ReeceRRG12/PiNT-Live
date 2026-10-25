@@ -3,14 +3,30 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable:** publish the approved bulk-entry, concurrency and retry changes on `main` as `v0.7.0-beta.5` (`0.7.0b5`), with Windows x64 EXE and Apple Silicon/Intel macOS DMGs.
-- **Success:** source/version pushed; all 81 tests and native builds/startup checks pass; beta published with all three downloads and verified checksums.
-- **Constraints:** retain beta classification for this release and preserve existing release metadata. Credentials stay in memory. Distinguish simulated checks from live hardware validation.
-- **Non-goals:** stable promotion, scheduled polling, desired-state changes and dependency upgrades.
-- **Stages:** release preflight, main/tag push, native builds, publication and download verification complete.
-- **Current next action:** live-switch and interactive Windows/high-DPI validation before any stable-promotion decision.
+- **Current deliverable:** add DHCP exports as another MAC/IP source and include Static, DHCP lease or DHCP reserved classification in Excel. User clarified Windows Server DHCP TXT as the main input, with router/firewall and generic CSV/Excel support too.
+- **Success:** usable delimited TXT/CSV/TSV/XLSX imports combine with ARP, assignment values remain aligned with MAC/IP data, and regression plus source-GUI checks pass.
+- **Constraints:** retain existing ARP compatibility, isolate bad files, keep unknown assignment as Unknown, and never infer a static IP from ARP or switch MAC-table entry types. Credentials stay in memory. Distinguish simulated fixtures from real exports.
+- **Non-goals:** publication or version bump, binary rebuilds, native DHCP backups/netsh/XML parsers, live DHCP connections, scheduled polling, desired-state changes and dependency upgrades.
+- **Stages:** implementation, independent review, regression suite and source-GUI checks complete.
+- **Current next action:** verify a real Windows DHCP Export List file against the source build before a separately requested release.
 
-## Active checkpoint: beta 5 release, 13 October 2026
+## Active checkpoint: DHCP imports, 25 October 2026
+
+- Started from clean local `main`; work is on `codex/dhcp-imports`. No remote fetch, push or release is part of this request.
+- Shared address lookup retains the existing later-imported-IP/last-nonblank-hostname rule. Known assignment survives an unclassified refresh of the same MAC/IP; DHCP reserved takes precedence over DHCP lease for the same binding. Changing IP drops old assignment evidence.
+- DHCP imports accept tabular TXT/CSV/TSV and active-sheet XLSX, Windows UTF-16/UTF-8/cp1252, GUI Unique ID and PowerShell ClientId columns, and reservation flags/states. Source selector defaults to Leases and can be set to Reservations for files without classification fields.
+- Excel always includes IP assignment; no imports or no assignment evidence produces Unknown for each MAC. Imported IP/hostname/assignment fields use neutral headings and positional alignment. Results search includes assignment. Export uses the data already loaded in the UI.
+- Explicit inactive/offered/expired/declined ordinary rows are skipped; inactive reservations are retained. Regional expiry timestamps are not parsed. Only one IP per MAC is retained, so use contemporary exports from the same site.
+- [Microsoft DHCP client information](https://learn.microsoft.com/en-us/windows/win32/api/dhcpsapi/ns-dhcpsapi-dhcp_client_info_vq) separates protocol and reservation flags; Type=DHCP/BOOTP does not classify reservation status. MMC fixtures remain synthetic pending a real user export.
+- Historical temporary Python environment expired and repository `.venv` imports stalled on cloud-backed files. Verification uses `/private/tmp/pint-dhcp-20261025/bin/python` with matching project dependency versions; repository dependencies are unchanged.
+- Native weekly allowance was 82% remaining at start and 68% at the verification boundary; no second active window exposed. No model change or reset consumed.
+- Independent review reproduced two edge cases, both fixed: explicit uncertainty now survives a merge instead of reviving an old label, and an import default cannot contradict agreeing explicit lease fields. Regression tests cover both and later resolution of uncertainty.
+- Verification: **110 tests passed** (81 existing plus 29 new), `compileall`, `pip check` and `git diff --check` passed. macOS ARM64 source startup reported no callback errors. An offline real-Tk 980×620 workflow imported synthetic UTF-16 Windows TXT, verified display and saved workbook assignments, checked Poll/Export bounds, selected Reservations and cleared imports successfully.
+- QA script, synthetic fixture, sample workbook and JSON reports are under ignored `build/qa-dhcp/`. Screenshot capture failed at the macOS screen API, so no visual inspection is claimed. No live switches or DHCP servers contacted; real export compatibility and interactive Windows checks remain outstanding.
+- Delivery is local on `codex/dhcp-imports`, with no version change, GitHub push, release or native package rebuild. Final visible weekly allowance is 59% remaining.
+- **Current stage: requested source feature complete. Resume action:** start the source app with `PYTHONPATH=. /private/tmp/pint-dhcp-20261025/bin/python -m pint_live.ui.app`, import a real Windows Address Leases/Reservations Export List file, and compare known bindings/classifications with the Excel export. Recreate the temporary environment from the existing dependency versions if it has expired.
+
+## Checkpoint: beta 5 release, 13 October 2026
 
 - User tested the source, said it looks good and explicitly requested pushing to GitHub and publishing a new beta with Windows EXE and Mac DMGs.
 - Clean feature commit `732f577` is based on current `origin/main` (`4f9c81fd615f556ac11260cd35d706134f567140`). Fresh fetch confirmed no newer main or beta 5 tag. Release target is `v0.7.0-beta.5` / `0.7.0b5`.

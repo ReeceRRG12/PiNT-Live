@@ -41,9 +41,55 @@ class ArpMergeTests(unittest.TestCase):
         macs = ["001122334455", "aabb.ccdd.eeff"]
         self.assertEqual(table.resolve_ips(macs), ["", "192.0.2.1"])
         self.assertEqual(table.resolve_hostnames(macs), ["", "printer"])
+        self.assertEqual(table.resolve_assignments(macs), ["Unknown", "Unknown"])
+
+    def test_assignment_follows_ip_and_does_not_mutate_source(self):
+        source = ArpTable(entries=[ArpEntry("192.0.2.1", "aabbccddeeff", "printer", "DHCP reserved")])
+        merged = ArpTable()
+        merged.extend(source)
+        merged.extend(ArpTable(entries=[ArpEntry("192.0.2.1", "aabbccddeeff")]))
+        self.assertEqual(merged.resolve_assignments(["aabbccddeeff"]), ["DHCP reserved"])
+        merged.extend(ArpTable(entries=[ArpEntry("192.0.2.2", "aabbccddeeff")]))
+        self.assertEqual(merged.resolve_assignments(["aabbccddeeff"]), ["Unknown"])
+        self.assertEqual(source.entries[0].ip_assignment, "DHCP reserved")
+
+    def test_reservation_survives_a_lease_for_the_same_binding_in_either_order(self):
+        for assignments in (("DHCP reserved", "DHCP lease"), ("DHCP lease", "DHCP reserved")):
+            with self.subTest(assignments=assignments):
+                table = ArpTable(entries=[ArpEntry("192.0.2.1", "aabbccddeeff", ip_assignment=value)
+                                          for value in assignments])
+                self.assertEqual(table.entries[0].ip_assignment, "DHCP reserved")
+        table.extend(ArpTable(entries=[ArpEntry("192.0.2.2", "aabbccddeeff", ip_assignment="DHCP lease")]))
+        self.assertEqual(table.entries[0].ip_assignment, "DHCP lease")
 
 
 class ArpImportTests(unittest.TestCase):
+    def test_only_explicit_ip_assignment_column_can_establish_static_ip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "arp.xlsx"
+            for header, expected in (("Type", "Unknown"), ("IP assignment", "Static"),
+                                     ("IP assignment type", "Static")):
+                with self.subTest(header=header):
+                    wb = Workbook()
+                    wb.active.append(["IP", "MAC", header])
+                    wb.active.append(["192.0.2.1", "aabbccddeeff", "Static"])
+                    wb.save(path)
+                    wb.close()
+                    self.assertEqual(load_arp_xlsx(path).entries[0].ip_assignment, expected)
+
+    def test_unrecognised_explicit_assignment_overrides_existing_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "arp.xlsx"
+            wb = Workbook()
+            wb.active.append(["IP", "MAC", "IP assignment"])
+            wb.active.append(["192.0.2.1", "aabbccddeeff", "Uncertain"])
+            wb.save(path)
+            wb.close()
+            table = ArpTable(entries=[ArpEntry("192.0.2.1", "aabbccddeeff", ip_assignment="Static")])
+            table.extend(load_arp_xlsx(path))
+        self.assertEqual(table.entries[0].ip_assignment, "Unknown")
+        self.assertTrue(table.entries[0].assignment_uncertain)
+
     def test_real_workbooks_merge_while_invalid_file_is_reported(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = [Path(tmp) / name for name in ("first.xlsx", "bad.xlsx", "last.xlsx")]

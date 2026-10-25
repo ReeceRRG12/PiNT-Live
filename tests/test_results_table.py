@@ -112,6 +112,8 @@ class ResultsTableTests(unittest.TestCase):
                 if table is not None:
                     self.assertEqual(rows[0]["values"][6:8], ["192.0.2.11, ", "device, "])
                     self.assertEqual(rows[1]["values"][6:8], ["", ""])
+                    self.assertEqual(rows[0]["values"][8], "Unknown, Unknown")
+                    self.assertEqual(rows[1]["values"][8], "")
 
     def test_missing_hostnames_keep_their_mac_and_ip_positions(self):
         switch = ParsedSwitchData(
@@ -132,6 +134,36 @@ class ResultsTableTests(unittest.TestCase):
             "0000.0000.0001, 0000.0000.0002, 0000.0000.0003",
             "192.0.2.11, 192.0.2.12, ",
             ", second-device, ",
+        ])
+
+    def test_assignment_is_searchable_and_keeps_mac_positions(self):
+        switch = ParsedSwitchData(
+            host="192.0.2.1", interfaces=[_interface("1/1/1"), _interface("1/1/2")],
+            mac_table=[
+                MacEntry("0000.0000.0001", "1/1/1", "1", "Dynamic"),
+                MacEntry("0000.0000.0002", "1/1/1", "1", "Dynamic"),
+                MacEntry("0000.0000.0003", "1/1/2", "1", "Static"),
+            ],
+        )
+        addresses = ArpTable(entries=[
+            ArpEntry("192.0.2.11", "000000000001", "reserved-host", "DHCP reserved"),
+            ArpEntry("192.0.2.13", "000000000003", "leased-host", "DHCP lease"),
+        ])
+        rows = _render_rows([switch], addresses)
+        self.assertEqual(rows[0]["values"][8], "DHCP reserved, Unknown")
+        self.assertEqual(rows[1]["values"][8], "DHCP lease")
+        self.assertEqual(
+            [row["text"] for row in _render_rows([switch], addresses, query="dhcp reserved")],
+            ["1/1/1"],
+        )
+        self.assertEqual(
+            [row["text"] for row in _render_rows([switch], addresses, query="dhcp lease")],
+            ["1/1/2"],
+        )
+        table = object.__new__(ResultsTable)
+        table._arp_table = addresses
+        self.assertEqual([label for label, _ in table._columns()][7:10], [
+            "IP address", "Hostname", "IP assignment",
         ])
 
 
