@@ -4,7 +4,7 @@
 
 ## v0.8.0 (Stable) · In-app updates
 
-[Download v0.8.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.0) for Windows x64, Apple Silicon or Intel Mac.
+Released 18 December 2026. [Download v0.8.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.0) for Windows x64, Apple Silicon or Intel Mac.
 
 PiNT Live can now check GitHub for newer stable releases and download the right package for your computer.
 
@@ -25,6 +25,10 @@ Export any results you want to keep and quit PiNT Live before switching versions
 - **Mac** users should choose the Apple Silicon or Intel DMG, open it and drag PiNT Live into Applications.
 
 Each package has a matching SHA-256 file. The builds are not publisher-signed or Apple-notarised. Follow your operating system’s security prompts. PiNT Live preserves download protections and never runs downloaded files or installs updates automatically.
+
+### Verification
+
+[All three native builds](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/50305317175) passed 137 tests each and started the packaged app with the correct update target. The published downloads matched their sizes, SHA-256 files and GitHub digests. Both Mac disk images passed integrity checks.
 
 ---
 
