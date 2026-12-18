@@ -35,15 +35,30 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v0.7.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.7.0). No Python installation needed.
+[**Download PiNT Live v0.8.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.0). No Python installation needed.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 10/11, x64 | `PiNT-Live-v0.7.0-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS, Apple Silicon (M-series) | `PiNT-Live-v0.7.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS, Intel | `PiNT-Live-v0.7.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 10/11, x64 | `PiNT-Live-v0.8.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS, Apple Silicon (M-series) | `PiNT-Live-v0.8.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS, Intel | `PiNT-Live-v0.8.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The macOS build workflow targets macOS 15; older versions are not yet validated. Live-switch, real Windows DHCP export and interactive Windows validation remain outstanding.
+
+### Checking for updates
+
+If you have v0.7.0 or earlier, download and install v0.8.0 manually first. You can then check for future releases from PiNT Live.
+
+1. Open **About** and select **Check for updates**. **Check automatically on launch** is off by default. If enabled, it checks once in the background each time the app starts. Automatic checks stay quiet when offline or up to date.
+2. Review the installed and available versions, notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Not now** to dismiss the offer or **Download update** to choose a folder.
+3. Follow progress or choose **Cancel**. A stalled connection may take a few seconds to stop. Choose a local folder that supports download security metadata and hard links, such as Downloads on NTFS or APFS. Existing files are never replaced.
+4. When verification completes, the app shows the saved path. Export any results you want to keep and quit PiNT Live. On Windows, launch the new portable EXE yourself. On macOS, open the DMG in Finder and drag PiNT Live into Applications. Follow your system's security prompts.
+
+Checks use the public [PiNT Live GitHub Releases](https://github.com/ReeceRRG12/PiNT-Live/releases) API over HTTPS. They send no switch details, credentials, exports or installed version. The app examines up to 100 recent releases and offers only the highest newer stable `vX.Y.Z` version. It excludes drafts, prereleases and beta tags even if GitHub marks them as stable. The app only downloads a package after you request it. It checks the saved size and SHA-256 against the matching release checksum and, when present, GitHub's digest. Failed or cancelled downloads are discarded. Windows Internet zone metadata or macOS quarantine must be applied before the package becomes available.
+
+These checks detect corruption. Both the package and checksum come from GitHub, so verifying the publisher still requires signing. PiNT Live never launches a download, runs an installer or replaces the running app. Installation remains manual until publisher signing is available.
+
+The launch preference is stored separately in `%APPDATA%\PiNT Live\updates.json` on Windows or `~/Library/Application Support/PiNT Live/updates.json` on macOS. It persists when you replace the app. Checks and downloads leave polling sessions, imported data and exported files alone.
 
 ### Getting started
 
@@ -150,7 +165,7 @@ pint-live/
 
 ## 🚧 Status
 
-**v0.7.0: DHCP imports and IP assignment (stable)** adds DHCP lease/reservation exports alongside ARP and an IP assignment column in Excel. It includes the desktop, bulk polling and retry improvements from the 0.7 beta series. Automated tests and native startup checks passed on all three platforms; real Windows DHCP export and live hardware validation remain outstanding. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
+**v0.8.0 (stable)** adds optional checks for stable releases and verified downloads. Installation remains manual. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
 
 ---
 

@@ -3,14 +3,32 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable:** push the DHCP changes to main and publish v0.7.0 (0.7.0) as the latest stable release with a Windows x64 EXE and Apple Silicon/Intel Mac DMGs.
-- **Success:** source and immutable release tag pushed; all three native jobs pass tests, packaging and frozen startup; complete asset set published with checksums; GitHub confirms non-prerelease and Latest.
-- **Constraints:** user explicitly authorised stable promotion on 25 October despite the recorded real-export/live-hardware validation gap. Preserve older release metadata and branches. Credentials remain in memory; distinguish simulated from live validation.
-- **Non-goals:** new feature work, live-switch testing, signing/notarisation, dependency upgrades or changes to older release classifications.
-- **Stages:** preflight, source/tag push, all three native builds, stable publication and download verification complete.
-- **Current next action:** use the released v0.7.0 packages and validate a real Windows DHCP export and live-switch workflow when available.
+- **Current deliverable** is the stable v0.8.0 release of the desktop updater on GitHub.
+- **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
+- **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
+- **Next action** is to push main with the new tag, prepare the release notes and verify the native builds and published assets.
 
-## Active checkpoint: stable release, 25 October 2026
+## Active checkpoint, v0.8.0 release, 18 December 2026
+
+- Reece authorised committing, pushing, updating the notes and publishing v0.8.0 after the local implementation. Use the normal stable workflow for the agreed version.
+- Local and GitHub main matched at `3eed0aa` before the release commit. GitHub showed v0.7.0 as Latest, with no v0.8.0 tag or release. The weekly allowance was 78% remaining at preflight.
+- The release job requires all three native builds, frozen startup checks and a complete set of SHA-256 files. Keep automatic checks off by default. Existing v0.7.0 installations need one manual upgrade.
+- All 137 tests and dependency checks passed on a clean export of the staged code. The application, package and workflow agree on 0.8.0. Release job dependencies and shell syntax passed preflight.
+
+## Checkpoint, local application updates, 18 December 2026
+
+- Local branch `codex/application-updates` starts at `3eed0aa`. Keep previous release evidence and the untracked Finder file intact.
+- The public GitHub API confirms v0.7.0, three uploaded binaries and matching checksum files. Beta 4 and 5 both have `prerelease=false`, so require stable tags as well as both flags. PyInstaller builds native Windows x64 and separate Apple Silicon and Intel Mac packages.
+- Apple Silicon verification uses an isolated Python 3.14 environment in `/private/tmp/pint-live-updates-20261218`. The repository environments have cloud-backed files. Weekly allowance started at 89% remaining.
+- Reece confirmed v0.8.0 for the local app and package. Publication was deferred until separate approval.
+- This iCloud-backed workspace adds Finder metadata to .app folders, so use byte-checked source copies under `/private/tmp/pint-live-build-20261218` for macOS builds. The local Windows 11 guest is ARM64 and runs the x64 Python interpreter under emulation.
+- v0.8.0 passed 137 tests on both desktops. Mac and Windows Tk checks covered About at 980 × 620, progress at 480 × 400, opt-in persistence, silent offline checks, dismissal, cancellation, failed verification, retry and completion. On the Mac the updater downloaded all three real v0.7.0 assets for a simulated older install, verified the published sizes, digests and checksums, then discarded them without execution.
+- The first Windows frozen test wrote a successful report but timed out on exit. A repeat reported ARM64 for the same x64 binary. Both the packager and updater now check the Windows interpreter ABI with `sysconfig.get_platform()` so an existing x64 process consistently uses x64 while native ARM64 remains unsupported. The corrected guest reported `ARM64`, `win-amd64` and `Windows-x64.exe` together. All 53 build inputs matched between the two build folders and the working tree.
+- The Intel Mac toolchain was unavailable locally. The 19 updater tests requiring only the standard library passed with Intel Python 3.12 under Rosetta, which selected the Apple Silicon package. A full Intel package needs x86_64 static OpenSSL and Rust for cryptography. Keep the existing cryptography version and normal Intel release job.
+- The final Apple Silicon frozen app passed startup and About, version and platform checks, deep ad hoc signature verification and DMG verification. Local SHA-256 is `343c4804622cd398ee8013145049498a4c9fcdfaebd0d6c057b9a388502c4d6c`. The existing release gates remain in place. The final Windows x64 build passed the PE check, frozen startup, About controls and normal exit within the original 90-second limit. SHA-256 is `57289fb4f3801110e5845a7b0db754b875b57c6c4f6a6fe552150a1ec07ba6e5`. Both copied packages passed checksum verification and a simulated v0.7.0 to v0.8.0 download using the actual new package bytes and checksum files.
+- Test packages are separate from published downloads in ignored `dist/local-updates/v0.8.0/`. Reports and Mac view snapshots are under ignored `build/qa-updates/`. Weekly allowance was 80% remaining at the final verification stage. No version tag, push, release or dependency change.
+
+## Checkpoint, stable release, 25 October 2026
 
 - User explicitly requested commit/push, a release with Windows EXE and Mac DMGs, and latest stable status. Recommendation to validate a real Windows export before stable promotion was stated once; proceed under the user's explicit instruction.
 - DHCP feature commit is `1fdd2bc`; local main and freshly read GitHub main are `296609cbcee594056f475a67b1cd3ba7f6e427e4`. Target is `v0.7.0` / package version `0.7.0`; no matching existing release found.

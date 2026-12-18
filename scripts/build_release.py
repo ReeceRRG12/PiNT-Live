@@ -1,7 +1,7 @@
 """Build and verify native release assets (Python 3.12 recommended).
 
     python -m pip install . "pyinstaller>=6.10,<7"
-    python scripts/build_release.py --tag v0.7.0
+    python scripts/build_release.py --tag v0.8.0
 
 Windows produces a portable x64 EXE. macOS produces a DMG containing the
 native .app and an Applications shortcut. Outputs live in dist/release/.
@@ -19,6 +19,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def package_version(tag: str) -> str:
     match = re.fullmatch(r"v(\d+\.\d+\.\d+)(?:-(alpha|beta|rc)\.(\d+))?", tag)
     if match is None:
-        raise ValueError("Use a release tag such as v0.7.0-beta.5 or v0.7.0")
+        raise ValueError("Use a release tag such as v0.8.0-beta.1 or v0.8.0")
     version, channel, number = match.groups()
     return version + ({"alpha": "a", "beta": "b", "rc": "rc"}[channel] + number if channel else "")
 
@@ -94,7 +95,9 @@ def build(tag: str) -> None:
         raise ValueError(f"Tag {tag} does not match application version {source_version}")
     system = platform.system()
     machine = platform.machine().lower()
-    if system == "Windows" and machine in {"amd64", "x86_64"}:
+    # Windows may report the host CPU or the emulated CPU. Match the
+    # running interpreter's binary format, which also determines the frozen EXE.
+    if system == "Windows" and sysconfig.get_platform() == "win-amd64":
         target = "Windows-x64"
     elif system == "Darwin" and machine in {"arm64", "x86_64"}:
         target = f"macOS-{'Apple-Silicon' if machine == 'arm64' else 'Intel'}"

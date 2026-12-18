@@ -35,6 +35,7 @@ from pint_live.ui.scale_manager import initial_window_size
 from pint_live.ui.sidebar       import Sidebar
 from pint_live.ui.results_table import ResultsTable
 from pint_live.ui.about_panel   import AboutPanel
+from pint_live.ui.update_controller import UpdateController
 
 
 class PintLiveApp(ctk.CTk):
@@ -54,7 +55,7 @@ class PintLiveApp(ctk.CTk):
     └─────────────┴───────────────────────────────┘
     """
 
-    def __init__(self):
+    def __init__(self, *, allow_launch_check: bool = True):
         super().__init__()
 
         self.title("PiNT Live")
@@ -86,6 +87,13 @@ class PintLiveApp(ctk.CTk):
 
         # Begin draining the background thread's message queue
         self._drain_message_queue()
+        self._updates = UpdateController(
+            self, self._about_view, self._msg_queue, allow_launch_check=allow_launch_check,
+        )
+
+    def destroy(self) -> None:
+        self._updates.shutdown()
+        super().destroy()
 
     # ── Layout construction ────────────────────────────────────────────────
 
@@ -368,7 +376,9 @@ class PintLiveApp(ctk.CTk):
             while True:
                 msg  = self._msg_queue.get_nowait()
                 kind = msg[0]
-                if kind == "status":
+                if kind == "update":
+                    self._updates.handle(*msg[1:])
+                elif kind == "status":
                     self._sidebar.set_status(msg[1], msg[2])
                 elif kind == "progress":
                     self._sidebar.set_progress(msg[1])

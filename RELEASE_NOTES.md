@@ -2,6 +2,32 @@
 
 ---
 
+## v0.8.0 (Stable) · In-app updates
+
+[Download v0.8.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.0) for Windows x64, Apple Silicon or Intel Mac.
+
+PiNT Live can now check GitHub for newer stable releases and download the right package for your computer.
+
+**Upgrading from v0.7.0 or earlier?** Download the v0.8.0 package for your computer and install it manually. Once you have v0.8.0, use **About → Check for updates** for future releases.
+
+### What’s new
+
+- Compare your installed version with the available version and read the release notes in PiNT Live. Beta releases and drafts are excluded.
+- Turn on **Check automatically on launch** if you want a background check at startup. It is off by default, remembers your choice and stays quiet when offline.
+- Choose **Download update** or **Not now**. Follow download progress and cancel at any time before completion.
+- PiNT Live verifies the file size and SHA-256 before making a download available. Existing files are never overwritten.
+
+### Installation
+
+Export any results you want to keep and quit PiNT Live before switching versions.
+
+- **Windows x64** users can run the new portable EXE.
+- **Mac** users should choose the Apple Silicon or Intel DMG, open it and drag PiNT Live into Applications.
+
+Each package has a matching SHA-256 file. The builds are not publisher-signed or Apple-notarised. Follow your operating system’s security prompts. PiNT Live preserves download protections and never runs downloaded files or installs updates automatically.
+
+---
+
 ## v0.7.0: DHCP imports and IP assignment (Stable)
 
 Released 25 October 2026 as the latest stable release.

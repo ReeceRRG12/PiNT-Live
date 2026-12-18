@@ -18,6 +18,7 @@ def smoke_test(report_path: Path) -> int:
         import ntc_templates
 
         from pint_live import __version__
+        from pint_live.updates import desktop_target, _tls_context
         from pint_live.ui.app import PintLiveApp
         from pint_live.ui.assets import load_image_fit_width
 
@@ -34,7 +35,14 @@ def smoke_test(report_path: Path) -> int:
             def report_callback_exception(self, exc, value, tb):
                 report["errors"].append("".join(traceback.format_exception(exc, value, tb)))
 
-        app = CheckedApp()
+        # Never inherit a developer's opt-in or contact GitHub in the offline check.
+        app = CheckedApp(allow_launch_check=False)
+        report["update_target"] = desktop_target()
+        _tls_context()  # Exercise the bundled SSL module and local CA store.
+        app._navigate("about")
+        about = app._about_view
+        if about._automatic.get() or about._check_button.cget("state") != "normal":
+            raise RuntimeError("Unexpected initial state of the update controls")
         if load_image_fit_width("PiNT_InAppLogo.png", 160) is None:
             raise RuntimeError("Bundled application logo failed to load")
         app.after(750, app.quit)
