@@ -2,6 +2,17 @@
 
 ---
 
+## Unreleased
+
+- HP/Aruba: stacked and modular port ranges such as `1/1-1/24` no longer make the whole switch fail. A range spanning different modules keeps its two end ports instead of guessing the ports between them.
+- Cisco: ports whose names fill the 18-character column are no longer missing from results and exports.
+- Ruckus: quoted VLAN names containing spaces, such as `"Guest WiFi"`, are read in full and without the quotes.
+- Ruckus: VLANs assigned to a LAG now also appear on its member ports in the results and port worksheet.
+
+Tested with synthetic switch output only.
+
+---
+
 ## v0.8.0 (Stable) · In-app updates
 
 Released 18 December 2026. [Download v0.8.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.0) for Windows x64, Apple Silicon or Intel Mac.

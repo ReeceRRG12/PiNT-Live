@@ -8,6 +8,16 @@
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
 - **Release complete.** Users on v0.7.0 or earlier can install v0.8.0 manually. No publication steps remain.
 
+## Checkpoint, parser data-loss fixes, 22 December 2026
+
+- Reece asked for four parser bugs found during a repository review to be fixed. Work is on local branch `fix/parser-data-loss`, from `31e224c`. No version change, push or release.
+- Fixed HP/Aruba stacked port ranges, Cisco ports with full-width names, Ruckus quoted VLAN names and Ruckus LAG VLANs missing from member ports. Details are under Unreleased in `RELEASE_NOTES.md`.
+- The Cisco name match is greedy so a port name containing a status word cannot be mistaken for the status. Ruckus VLAN entries still record only what the configuration lists; LAG members are resolved when interfaces are enriched.
+- All 146 tests passed (137 existing plus 9 new) on macOS ARM64 with Python 3.14. The new tests failed before the fixes. A simulated three-vendor poll and export and the offline source startup check also passed.
+- Fixtures are synthetic and no live switches were contacted. Real HP stack, Cisco and Ruckus LAG output remains to be checked.
+- Handover: this work was done by Claude in `~/PiNT_Live`, not the checkout under Documents. Reece approved a local commit on `fix/parser-data-loss`. It has not been pushed or merged into `main`.
+- **Next action:** check the fixes against real switch output, then ask Reece about merging, pushing and a release.
+
 ## Active checkpoint, v0.8.0 release, 18 December 2026
 
 - Reece authorised committing, pushing, updating the notes and publishing v0.8.0 after the local implementation. Use the normal stable workflow for the agreed version.

@@ -154,8 +154,11 @@ _TAGGED_RE    = re.compile(r"^\s+tagged\s+(.+)", re.IGNORECASE)
 _PORT_NAME_RE = re.compile(r"^\s+name\s+(\S+)\s+\"(.+)\"", re.IGNORECASE)
 
 
+_PORT_ID_RE = re.compile(r"^(.*?)(\d+)$")
+
+
 def _expand_hp_port_range(range_str: str) -> list[str]:
-    """Expand '1-24,26,28' or 'A1-A4' into individual port IDs."""
+    """Expand '1-24,26', 'A1-A4' or stacked '1/1-1/24' into individual port IDs."""
     ports = []
     for part in range_str.split(","):
         part = part.strip()
@@ -163,16 +166,16 @@ def _expand_hp_port_range(range_str: str) -> list[str]:
             continue
         if "-" in part:
             lo, hi = part.split("-", 1)
-            # Numeric range
-            if lo.isdigit() and hi.isdigit():
-                ports.extend(str(p) for p in range(int(lo), int(hi) + 1))
+            lo_m, hi_m = _PORT_ID_RE.match(lo), _PORT_ID_RE.match(hi)
+            # Only expand within one stack member, module or trunk group. The
+            # ports between different prefixes are unknown, so keep the ends.
+            if lo_m and hi_m and lo_m.group(1) == hi_m.group(1):
+                ports.extend(
+                    f"{lo_m.group(1)}{p}"
+                    for p in range(int(lo_m.group(2)), int(hi_m.group(2)) + 1)
+                )
             else:
-                # Lettered range e.g. A1-A4
-                prefix = re.match(r"[A-Za-z]+", lo)
-                pref = prefix.group(0) if prefix else ""
-                lo_n = int(lo[len(pref):])
-                hi_n = int(hi[len(pref):])
-                ports.extend(f"{pref}{p}" for p in range(lo_n, hi_n + 1))
+                ports.extend([lo, hi])
         else:
             ports.append(part)
     return ports

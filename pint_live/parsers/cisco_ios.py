@@ -42,9 +42,12 @@ def _parse_version(output: str, data: ParsedSwitchData) -> None:
 # Gi1/0/3   SERVER             connected    20           full    100 10/100/1000BaseTX
 # Te1/0/1                      connected    trunk        full  10000 SFP-10GBase-SR
 
+# IOS truncates names to the 18-character column, so a full one is followed by
+# a single space. The name is matched greedily so that the last status word on
+# the line is the real one, even when the name itself contains "disabled" etc.
 _INTF_RE = re.compile(
     r"^(?P<port>\S+)\s+"
-    r"(?P<name>.*?)\s{2,}"
+    r"(?:(?P<name>\S.*)\s+)?"
     r"(?P<status>connected|notconnect|disabled|err-disabled|inactive)\s+"
     r"(?P<vlan>\S+)\s+"
     r"(?P<duplex>\S+)\s+"
@@ -77,7 +80,7 @@ def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
             speed=m.group("speed"),
             tag="Yes" if vlan.lower() == "trunk" else "No",
             pvid="" if vlan.lower() == "trunk" else vlan,
-            description=m.group("name").strip(),
+            description=(m.group("name") or "").strip(),
         ))
 
 

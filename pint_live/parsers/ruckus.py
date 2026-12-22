@@ -110,7 +110,10 @@ def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
 #  untagged ethe 1/1/25 to 1/1/47
 # !
 
-_VLAN_HDR_RE  = re.compile(r"^vlan\s+(\d+)(?:\s+name\s+(\S+))?", re.IGNORECASE)
+_VLAN_HDR_RE  = re.compile(
+    r'^vlan\s+(\d+)(?:\s+name\s+(?:"([^"]*)"|(.+?)(?=\s+by\s+port\b|\s*$)))?',
+    re.IGNORECASE,
+)
 _PORT_LIST_RE = re.compile(r"(?:e(?:the)?\s+)?(\d+/\d+/\d+)(?:\s+to\s+(\d+/\d+/\d+))?", re.IGNORECASE)
 _HOSTNAME_RE  = re.compile(r'^hostname\s+["\']?(.+?)["\']?$', re.IGNORECASE)
 _LAG_SHOW_HDR_RE = re.compile(
@@ -233,7 +236,7 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
         if vlan_match:
             current_vlan = VlanEntry(
                 vlan_id=vlan_match.group(1),
-                name=vlan_match.group(2) or "",
+                name=(vlan_match.group(2) or vlan_match.group(3) or "").strip(),
             )
             data.vlans.append(current_vlan)
             continue
@@ -260,13 +263,20 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
 def _enrich_interfaces_with_vlans(data: ParsedSwitchData) -> None:
     """Cross-reference parsed VLANs against interfaces to set access/trunk fields."""
 
+    # LAG VLANs are configured against the LAG, but apply to its member ports.
+    lag_members = {lag.lag_id: lag.members for lag in data.lags}
+
+    def with_members(ports: list[str], lag_ids: list[str]) -> list[str]:
+        members = [port for lag_id in lag_ids for port in lag_members.get(lag_id, [])]
+        return list(dict.fromkeys(ports + members))
+
     # Build lookup: port -> list of (vlan_id, name, is_tagged)
     port_vlans: dict[str, list[tuple[str, str, bool]]] = {}
     for vlan in data.vlans:
         label = f"{vlan.vlan_id}" + (f" ({vlan.name})" if vlan.name else "")
-        for port in vlan.untagged_ports:
+        for port in with_members(vlan.untagged_ports, vlan.untagged_lags):
             port_vlans.setdefault(port, []).append((vlan.vlan_id, label, False))
-        for port in vlan.tagged_ports:
+        for port in with_members(vlan.tagged_ports, vlan.tagged_lags):
             port_vlans.setdefault(port, []).append((vlan.vlan_id, label, True))
 
     for intf in data.interfaces:

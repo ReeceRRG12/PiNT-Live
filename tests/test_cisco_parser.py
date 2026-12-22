@@ -48,6 +48,28 @@ class CiscoParserTests(unittest.TestCase):
         data = parse(_raw(version="Cisco IOS Software, C2960X Software, Version 15.2(7)E4\n"))
         self.assertEqual(data.model, "")
 
+    def test_port_names_filling_or_mimicking_columns_keep_their_ports(self):
+        # IOS truncates names to 18 characters, leaving one space before Status.
+        for name, status, link in [
+            ("ABCDEFGHIJKLMNOPQR", "connected", "Up"),
+            ("Reception desk PC1", "notconnect", "Down"),
+            ("LAB not connected!", "err-disabled", "Disabled"),
+            ("Spare disabled por", "connected", "Up"),
+            ("was connected", "notconnect", "Down"),
+            ("connected", "disabled", "Disabled"),
+            ("", "connected", "Up"),
+        ]:
+            with self.subTest(name=name, status=status):
+                raw = _raw()
+                raw.interfaces_output = (
+                    f"{'Gi1/0/1':<9} {name:<18} {status:<12} {'20':<10} a-full a-1000 10/100/1000BaseTX\n"
+                )
+                self.assertEqual(
+                    [(i.port, i.description, i.link, i.pvid, i.duplex, i.speed)
+                     for i in parse(raw).interfaces],
+                    [("Gi1/0/1", name, link, "20", "A-full", "a-1000")],
+                )
+
     def test_add_remove_ranges_preserve_prior_list_and_vlan_names(self):
         config = (
             "vlan 10\n name USERS\n!\nvlan 20\n name SERVERS\n!\n"
