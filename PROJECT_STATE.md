@@ -55,8 +55,8 @@ The most useful next step is one sanitised capture each from an HP switch with a
 - `PiNT-Live-v0.8.1-macOS-Apple-Silicon.dmg` SHA-256 `d060467cd158f8b018279a8928311ae7155ee4831fbf0f540d2842b9d8e63507`
 - `PiNT-Live-v0.8.1-macOS-Intel.dmg` SHA-256 `f7500531e493619a04c14975e269d4e49170a177e4e539a947115744f71692a4`
 - Not tested: live switches, interactive use on Windows, and the published Windows and Intel Mac apps outside the native runners. Builds remain unsigned by a publisher and not notarised.
-- Website step **pending Reece's approval**. The update is prepared, uncommitted, in ignored `build/release-081-site/` on top of site commit `3ee2393`. Local links, 600 layout checks, the Live filter, version search and old and new release links passed, and all v0.8.1 links respond.
-- **Next action:** publish the website update once Reece approves it, then Codex reviews the open findings above.
+- Website published with Reece's approval in site commit [`d6ba20c`](https://github.com/ReeceRRG12/PiNetworkTools.com/commit/d6ba20cc59d06ba4d62829e0987c30479bb2d9ec). All 25 live files matched the commit, and the Live filter, search, release links and download buttons worked on the live site.
+- **Next action:** Codex reviews the open findings above. No release work remains.
 
 ## Checkpoint, code review fixes, 22 December 2026
 
