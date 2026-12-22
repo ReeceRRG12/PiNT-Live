@@ -8,27 +8,28 @@ per interface with link-state colour coding.
 
 from pint_live.arp    import ArpTable
 from pint_live.models import ParsedSwitchData
-from pint_live.ui.tree_table import TreeTable
+from pint_live.ui.tree_table import Column, TreeTable
 
 
-# Column definitions — label and pixel width
+# MACs get the largest share because a trunk's VLANs rarely fit at any width.
 _COLUMNS_BASE = [
-    ("Switch / interface", 250),
-    ("Link",          85),
-    ("Speed",         85),
-    ("Duplex",        85),
-    ("Untagged VLAN", 130),
-    ("Tagged VLANs",  200),
-    ("MAC(s)",        160),
-    ("Description",   180),
+    Column("Switch / interface", 250),
+    Column("Link",           70),
+    Column("Speed",          70),
+    Column("Duplex",         70),
+    Column("Untagged VLAN", 135, share=1),
+    Column("Tagged VLANs",  120, share=2, usual=200),
+    Column("MAC(s)",        125, share=4),      # fits one MAC
+    Column("Description",   140, share=1, usual=180),
 ]
+# Listed in the same order as the MACs, so these widen with them.
 _COLUMNS_ARP = [
-    ("IP address",    120),
-    ("Hostname",      150),
-    ("IP assignment", 150),
+    Column("IP address",    120, share=4),
+    Column("Hostname",      150, share=4),
+    Column("IP assignment", 120, share=4),
 ]
 # Imported address fields are inserted directly after MAC(s).
-_MAC_COL_IDX = next(i for i, (label, _) in enumerate(_COLUMNS_BASE) if label == "MAC(s)")
+_MAC_COL_IDX = next(i for i, column in enumerate(_COLUMNS_BASE) if column.label == "MAC(s)")
 
 
 class ResultsTable(TreeTable):
@@ -61,6 +62,9 @@ class ResultsTable(TreeTable):
     ) -> int:
         """Replace the current contents with rows from all_data."""
         self.clear()
+        # Every switch counts, so the columns stay still while a search hides some.
+        self._names = [_switch_name(switch) for switch in all_data]
+        self._headings = [_switch_heading(switch) for switch in all_data]
 
         arp       = self._arp_table
 
@@ -93,14 +97,8 @@ class ResultsTable(TreeTable):
                 if not _matches_row(switch, row_values, query, link_filter):
                     continue
                 if parent is None:
-                    # The mark goes first because long headings are clipped.
-                    name = ("⚠ " if switch.warnings else "") + (switch.hostname or switch.host)
-                    details = " · ".join(
-                        value for value in (switch.host if switch.hostname else "", switch.model) if value
-                    )
                     parent = self._tree.insert(
-                        "", "end", text=f"{name}  {details}".strip(),
-                        open=True, tags=("switch",),
+                        "", "end", text=_switch_heading(switch), open=True, tags=("switch",),
                     )
                 self._tree.insert(
                     parent,
@@ -110,11 +108,12 @@ class ResultsTable(TreeTable):
                     tags=(_link_tag(intf.link),),
                 )
                 shown += 1
+        self._fill_width()
         return shown
 
     # ── Private drawing helpers ────────────────────────────────────────────
 
-    def _columns(self) -> list[tuple[str, int]]:
+    def _columns(self) -> list[Column]:
         if self._arp_table is None:
             return _COLUMNS_BASE
         return (
@@ -125,6 +124,18 @@ class ResultsTable(TreeTable):
 
 
 # ── Module-level helpers ───────────────────────────────────────────────────
+
+def _switch_name(switch: ParsedSwitchData) -> str:
+    """Name and address. The mark goes first because long headings are clipped."""
+    name = ("⚠ " if switch.warnings else "") + (switch.hostname or switch.host)
+    return f"{name}  {switch.host}" if switch.hostname else name
+
+
+def _switch_heading(switch: ParsedSwitchData) -> str:
+    """The name and address, then the model, which matters least if it is cut off."""
+    gap = " · " if switch.hostname else "  "
+    return _switch_name(switch) + (gap + switch.model if switch.model else "")
+
 
 def _matches_row(switch, values: list, query: str, link_filter: str) -> bool:
     """Match visible port fields and switch identity, including address data."""

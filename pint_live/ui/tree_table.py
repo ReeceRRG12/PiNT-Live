@@ -5,15 +5,30 @@ ttk.Treeview draws thousands of rows quickly, but sits outside CTk's theming
 and automatic scaling, so this keeps its colours, fonts and sizes in step.
 """
 
-from tkinter import ttk
+from functools import cache
+from tkinter import font as tkfont, ttk
+from typing import NamedTuple
 
 import customtkinter as ctk
 
 from pint_live.ui import theme
 
 
+class Column(NamedTuple):
+    """A column's label and how it uses the window. Widths are in logical pixels."""
+
+    label: str
+    narrowest: int
+    share: int = 0      # of the width left when every column has what it wants
+    usual: int = 0      # wanted before that, if wider than the narrowest
+
+
 class TreeTable(ctk.CTkFrame):
-    """A themed, scrollable Treeview. Subclasses supply _columns() and the rows."""
+    """A themed, scrollable Treeview. Subclasses supply _columns(), _names and the rows."""
+
+    _names: list[str] = []      # switch names, which the first column fits before anything else
+    _headings: list[str] = []   # the same with extra detail, if there is any
+    _widths: list[int] = []     # as last set here, to notice a column dragged by hand
 
     def __init__(self, master, **kwargs):
         kwargs.setdefault("fg_color", theme.PANEL_BG)
@@ -27,8 +42,8 @@ class TreeTable(ctk.CTkFrame):
         if children:
             self._tree.delete(*children)
 
-    def _columns(self) -> list[tuple[str, int]]:
-        """Return each column's label and logical pixel width, tree column first."""
+    def _columns(self) -> list[Column]:
+        """Return the columns, tree column first."""
         raise NotImplementedError
 
     def _build_tree(self) -> None:
@@ -92,6 +107,7 @@ class TreeTable(ctk.CTkFrame):
         self._tree.tag_configure("disabled", foreground=theme.LINK_DISABLED)
         self._apply_tree_scaling()
         self._configure_columns()
+        self._tree.bind("<Configure>", lambda event: self._fill_width())
 
     def _set_scaling(self, *args, **kwargs) -> None:
         super()._set_scaling(*args, **kwargs)
@@ -110,6 +126,8 @@ class TreeTable(ctk.CTkFrame):
             padding=(round(10 * scale), round(9 * scale)),
         )
         self._tree.tag_configure("switch", font=(*font, "bold"))
+        # Resizing the window asks for every name again, and measuring is slow on Windows.
+        self._text_width = cache(tkfont.Font(self, (*font, "bold")).measure)
 
     def _configure_columns(self) -> None:
         columns = self._columns()
@@ -117,11 +135,42 @@ class TreeTable(ctk.CTkFrame):
         value_ids = tuple(f"value_{idx}" for idx in range(1, len(columns)))
         self._tree.configure(columns=value_ids)
 
-        first_label, first_width = columns[0]
-        first_width = round(first_width * scale)
-        self._tree.heading("#0", text=first_label, anchor="w")
+        first_width = round(columns[0].narrowest * scale)
+        self._widths = [first_width]
+        self._tree.heading("#0", text=columns[0].label, anchor="w")
         self._tree.column("#0", width=first_width, minwidth=first_width, stretch=False)
 
-        for column_id, (label, width) in zip(value_ids, columns[1:]):
-            self._tree.heading(column_id, text=label, anchor="w")
-            self._tree.column(column_id, width=round(width * scale), minwidth=round(40 * scale), stretch=False)
+        for column_id, column in zip(value_ids, columns[1:]):
+            width = round(column.narrowest * scale)
+            self._tree.heading(column_id, text=column.label, anchor="w")
+            self._tree.column(column_id, width=width, minwidth=round(40 * scale), stretch=False)
+            self._widths.append(width)
+        self._fill_width()
+
+    def _fill_width(self) -> None:
+        """Use a wide window's spare width for the text that is otherwise cut off."""
+        column_ids = ("#0", *self._tree["columns"])
+        if [self._tree.column(column_id, "width") for column_id in column_ids] != self._widths:
+            return      # dragged by hand, so leave the widths alone until the columns change
+        columns, scale = self._columns(), self._get_widget_scaling()
+        widths = [round(column.narrowest * scale) for column in columns]
+        spare = self._tree.winfo_width() - sum(widths)
+        if spare > 0:
+            names, headings = (
+                max(map(self._text_width, texts), default=0) + round(28 * scale)    # 28 covers the indent
+                for texts in (self._names, self._headings)
+            )
+            # Names come first because they need a known amount. A list can use any amount.
+            usual = [(index, round(column.usual * scale)) for index, column in enumerate(columns)]
+            for index, wanted in [(0, names), *usual, (0, headings)]:
+                extra = min(spare, max(wanted - widths[index], 0))
+                widths[index] += extra
+                spare -= extra
+            for index, column in enumerate(columns):
+                if column.share:    # the last one takes any odd pixels
+                    part = spare * column.share // sum(other.share for other in columns[index:])
+                    widths[index] += part
+                    spare -= part
+        for column_id, width in zip(column_ids, widths):
+            self._tree.column(column_id, width=width)
+        self._widths = widths

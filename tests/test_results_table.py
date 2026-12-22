@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from pint_live.arp import ArpEntry, ArpTable
 from pint_live.models import InterfaceEntry, MacEntry, ParsedSwitchData
@@ -14,7 +14,7 @@ def _render_rows(switches, arp_table=None, **filters):
     # Exercise population without creating a Tk window or requiring a display.
     table = object.__new__(ResultsTable)
     table._arp_table = arp_table
-    table._tree = Mock()
+    table._tree, table._fill_width = Mock(), Mock()
     table._tree.get_children.return_value = ()
     table.populate(switches, **filters)
     return [
@@ -28,14 +28,20 @@ class ResultsTableTests(unittest.TestCase):
     def test_native_table_dimensions_follow_display_scaling(self):
         table = object.__new__(ResultsTable)
         table._arp_table = None
-        table._tree = Mock()
+        table._tree, table._fill_width = Mock(), Mock()
         table._style = Mock()
         table._get_widget_scaling = Mock(return_value=2.0)
-        table._apply_tree_scaling()
+        with patch("pint_live.ui.tree_table.tkfont.Font") as font:
+            table._apply_tree_scaling()
         table._configure_columns()
         self.assertEqual(table._style.configure.call_args_list[0].kwargs["rowheight"], 64)
         self.assertEqual(table._style.configure.call_args_list[0].kwargs["font"][1], -26)
         table._tree.column.assert_any_call("#0", width=500, minwidth=500, stretch=False)
+        # Names are measured in the font they are drawn in, and only once.
+        font.assert_called_once_with(table, table._tree.tag_configure.call_args.kwargs["font"])
+        for _ in range(2):
+            table._text_width("SW-01")
+        font.return_value.measure.assert_called_once_with("SW-01")
 
     def test_search_matches_switch_and_port_fields_together(self):
         switch = ParsedSwitchData(
@@ -60,7 +66,7 @@ class ResultsTableTests(unittest.TestCase):
     def test_empty_switch_groups_are_omitted(self):
         table = object.__new__(ResultsTable)
         table._arp_table = None
-        table._tree = Mock()
+        table._tree, table._fill_width = Mock(), Mock()
         table._tree.get_children.return_value = ()
         shown = table.populate([ParsedSwitchData(host="192.0.2.1", interfaces=[_interface("1/1/1")])], query="no-match")
         self.assertEqual(shown, 0)
@@ -162,7 +168,7 @@ class ResultsTableTests(unittest.TestCase):
         )
         table = object.__new__(ResultsTable)
         table._arp_table = addresses
-        self.assertEqual([label for label, _ in table._columns()][7:10], [
+        self.assertEqual([column.label for column in table._columns()][7:10], [
             "IP address", "Hostname", "IP assignment",
         ])
 

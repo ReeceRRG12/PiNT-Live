@@ -2,6 +2,19 @@
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- In a wide window, the results table left empty space while switch names and long lists were cut off. It now fills the window, as the comparison table does. Names and addresses get the room they need first.
+
+### Changed
+
+- The results columns start narrower, so a small window needs less sideways scrolling. Where long switch names need the room, Tagged VLANs, MAC(s) and Description show less than before.
+- When comparing polls, a column you drag to a new width now keeps it when you resize the window.
+
+---
+
 ## v0.9.1 (Stable) · Better use of your screen
 
 Released 22 December 2026. [Download v0.9.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.1) for Windows x64, Apple Silicon or Intel Mac.

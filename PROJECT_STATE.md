@@ -42,10 +42,29 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 **Added 22 December 2026, from real Ruckus output**
 
 19. Ruckus switches without CDP support refuse `show cdp neighbors detail`, so v0.8.1 marks each of them ⚠ incomplete even when everything else was collected. On a site where no switch supports it, every switch is marked and the warning stops being useful.
-20. The results table still has fixed column widths. Every column fits at the new opening size, but a wider window leaves empty space on the right, and long switch names are cut off. `CompareTable` in `ui/compare_view.py` shows one way to share the width.
+20. **Fixed 22 December 2026, not released.** The results table had fixed column widths. See the results table widths checkpoint below.
 21. DHCP imports have never been checked against a real Windows export (Address Leases or Reservations, **Export List**). Carried over from the v0.7.0 entry, now in the archive.
 
 The most useful next step is one sanitised capture each from an HP switch with a LAG, a Cisco switch and a Ruckus stack.
+
+## Checkpoint, results table widths, 22 December 2026
+
+- Reece asked Claude to make the main results table fill wide windows too, then to commit it. A push, version change or release was not part of these requests.
+- **Shared code**, in `ui/tree_table.py`: `_fill_width()` moved there from `CompareTable`, so both tables use it. Each table now lists its columns as `Column(label, narrowest, share, usual)`.
+- **What gets spare width first** in the results table: names with their addresses, then Tagged VLANs and Description up to their v0.9.1 widths, then the switch model. The rest is shared. MACs get the most, because a trunk's VLAN list rarely fits at any width.
+- The narrowest widths add up to 980 pixels instead of 1175. Names from every switch count, so the columns stay still while a search hides some.
+- A column dragged by hand now stops the automatic widths in either table until the columns change: another comparison list, ARP or DHCP files, or different display scaling. The comparison table used to reset it when the window was resized.
+- Each name is measured once per text size. Without that, 500 switches took about 106 ms on Windows for every step of a resize.
+- Checked:
+  - 215 tests pass on macOS ARM64 and on Windows 11 (125% scaling). They fail for each of 16 faults added on purpose.
+  - The comparison table's widths match v0.9.1 at four window sizes on Tk 9.0.3 and two on Tk 8.6.16.
+  - The app itself on both Tk versions and on Windows: searching, filtering, dragging a column with the mouse, ARP data, scaling up to 200% and sideways scrolling.
+  - On four real Ruckus polls collected earlier, v0.9.1 cut off every switch heading at every width. At the opening size and wider, all of them now fit and no space is left empty. A 1512-pixel window cuts off one in each poll, a 1448-pixel window 7 to 10, and at 1376 or less all are still cut off.
+- Trade-off: with names that long, the opening size shows about 126 pixels of Tagged VLANs instead of 200, 125 of MAC(s) instead of 160 and 140 of Description instead of 180.
+- On a 1728-pixel Windows screen at 125%, the opening window still scrolls a little and cuts off long names. Maximised, they fit.
+- Not tested: live switches, a packaged build, and Windows scaling other than 125%.
+- Committed on the local branch `fix/results-table-widths`, from `b6ef71a`. Not pushed, merged or released, and the version is unchanged.
+- **Next action:** Reece to decide whether to release this. The next action from v0.9.0 below still stands.
 
 ## Active checkpoint, v0.9.1 release, 22 December 2026
 

@@ -10,7 +10,6 @@ Shows what changed between two polls in three lists:
 from __future__ import annotations
 
 from collections import Counter
-from tkinter import font as tkfont
 
 import customtkinter as ctk
 
@@ -20,21 +19,21 @@ from pint_live.compare import (
 )
 from pint_live.models import Poll
 from pint_live.ui import theme
-from pint_live.ui.tree_table import TreeTable
+from pint_live.ui.tree_table import Column, TreeTable
 
 
-# The narrowest widths, which fill the table in a 1,240-pixel window.
+# The narrowest widths fill the table in a 1,240-pixel window.
 _COLUMNS = {
     "ports": [
-        ("Switch / port", 190), ("Change", 125), ("Before", 195), ("After", 195), ("Description", 140),
+        Column("Switch / port", 190), Column("Change", 125), Column("Before", 195, share=2),
+        Column("After", 195, share=2), Column("Description", 140, share=1),
     ],
     "macs": [
-        ("Switch / port", 190), ("MACs gone", 257), ("New MACs", 257), ("Description", 140),
+        Column("Switch / port", 190), Column("MACs gone", 257, share=2),
+        Column("New MACs", 257, share=2), Column("Description", 140, share=1),
     ],
-    "switches": [("Switch", 260), ("Result", 145), ("Details", 440)],
+    "switches": [Column("Switch", 260), Column("Result", 145), Column("Details", 440, share=1)],
 }
-# How a wider window shares its spare width, after the switch names have what they need.
-_SHARES = {"Before": 2, "After": 2, "MACs gone": 2, "New MACs": 2, "Description": 1, "Details": 1}
 # Switches that could not be compared come first, so they are not missed.
 _STATUS_ORDER = [UNKNOWN, ONLY_BEFORE, ONLY_AFTER, COMPARED]
 # Every comparison has switches, so only the port lists can be empty.
@@ -52,48 +51,21 @@ class CompareTable(TreeTable):
         super().__init__(master, **kwargs)
         self._tree.tag_configure("unknown", foreground=theme.WARNING)
         self._tree.bind("<<TreeviewSelect>>", lambda event: on_select())
-        self._tree.bind("<Configure>", lambda event: self._fill_width())
 
-    def _columns(self) -> list[tuple[str, int]]:
+    def _columns(self) -> list[Column]:
         return _COLUMNS[self._kind]
-
-    def _configure_columns(self) -> None:
-        super()._configure_columns()
-        self._fill_width()
-
-    def _fill_width(self) -> None:
-        """Use a wide window's spare width for the text that is otherwise cut off."""
-        columns, scale = self._columns(), self._get_widget_scaling()
-        widths = [round(width * scale) for _, width in columns]
-        spare = self._tree.winfo_width() - sum(widths)
-        if spare > 0:
-            # Names come first because they need a known amount. A list can use any amount.
-            bold = tkfont.Font(self, self._tree.tag_configure("switch", "font"))
-            names = [bold.measure(self._tree.item(row, "text")) for row in self._tree.get_children()]
-            missing = max(names, default=0) + round(28 * scale) - widths[0]     # 28 covers the indent
-            extra = min(spare, max(missing, 0))
-            widths[0] += extra
-            spare -= extra
-            shares = [_SHARES.get(label, 0) for label, _ in columns]
-            for index, share in enumerate(shares):
-                if share:
-                    part = spare * share // sum(shares[index:])     # the last share takes any odd pixels
-                    widths[index] += part
-                    spare -= part
-        for column, width in zip(("#0", *self._tree["columns"]), widths):
-            self._tree.column(column, width=width)
 
     def selected_text(self) -> str:
         """Return the selected row in full, because the columns clip long lists."""
         for row in self._tree.selection():
             heading = [self._tree.item(item, "text") for item in (self._tree.parent(row), row) if item]
             lines = []
-            for (label, _), column in zip(self._columns()[1:], self._tree["columns"]):
-                value = self._tree.set(row, column)
-                if label in ("Change", "Result"):
+            for column, column_id in zip(self._columns()[1:], self._tree["columns"]):
+                value = self._tree.set(row, column_id)
+                if column.label in ("Change", "Result"):
                     heading.append(value)
                 elif value not in ("", NOTHING):
-                    lines.append(f"{label}: {value}")
+                    lines.append(f"{column.label}: {value}")
             return "\n".join(["  ".join(heading).strip(), *lines])
         return ""
 
@@ -102,7 +74,8 @@ class CompareTable(TreeTable):
         self.clear()
         self._kind = kind
         listed = self._add_rows(kind, switches)
-        self._configure_columns()   # after the rows, because their names affect the widths
+        self._names = [self._tree.item(row, "text") for row in self._tree.get_children()]
+        self._configure_columns()   # after the names, because they affect the widths
         self._tree.xview_moveto(0)
         return listed
 
