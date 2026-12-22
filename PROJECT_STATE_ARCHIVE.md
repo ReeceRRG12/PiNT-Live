@@ -2,6 +2,29 @@
 
 Oldest entries moved word for word from `PROJECT_STATE.md`, newest first.
 
+## Checkpoint, stable release, 25 October 2026
+
+- User explicitly requested commit/push, a release with Windows EXE and Mac DMGs, and latest stable status. Recommendation to validate a real Windows export before stable promotion was stated once; proceed under the user's explicit instruction.
+- DHCP feature commit is `1fdd2bc`; local main and freshly read GitHub main are `296609cbcee594056f475a67b1cd3ba7f6e427e4`. Target is `v0.7.0` / package version `0.7.0`; no matching existing release found.
+- GitHub currently marks beta 5 non-prerelease and Latest, differing from its historical release checkpoint. Preserve existing metadata and supersede it only by marking v0.7.0 Latest.
+- All 110 local tests and `pip check` passed in preflight. Independent packaging review found no DHCP import packaging blocker. Existing native workflow gates publication on tests, architecture/frozen startup and all three binaries/checksums.
+- Explicit stable flags `--prerelease=false --latest=true` are being added to both publish paths; beta paths retain their existing prerelease/latest flags. Release workflow default and source version/docs updated for v0.7.0.
+- GitHub connector has no release publication tool; use the authenticated GitHub CLI for release management and git for source/tag pushes.
+- Native weekly allowance starts at 56% remaining; no second active window exposed. No model change or reset consumed.
+- Source/package/tag versions agree at `0.7.0`; publication shell syntax, stable flags and three-platform gates checked. macOS ARM64 source startup passed with version 0.7.0 and no callback errors.
+- Fast-forwarded main and atomically pushed main plus annotated `v0.7.0` at `f8f332e3f1c39e8b5be02cf5cb8e70b254895d42`. Stable flags and release notes are in that commit.
+- Created the prepared draft release titled PiNT Live v0.7.0 Stable: DHCP Imports and IP Assignment. [Native run 40188984679](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/40188984679) is in progress on all three targets; publication remains gated on their success.
+- Visible weekly allowance at native-build boundary is 50% remaining.
+- [Native run 40188984679](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/40188984679) succeeded on the first attempt. Windows x64, Apple Silicon and Intel macOS each passed all 110 tests, native packaging, architecture and frozen-app startup checks. Independent log review confirmed version 0.7.0 and no callback errors for each target.
+- Published [PiNT Live v0.7.0 Stable: DHCP Imports and IP Assignment](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.7.0) with three native binaries and three checksum files. GitHub API confirms draft=false, prerelease=false and latest tag v0.7.0. Previous release classifications and stable branches were preserved.
+- All downloaded binaries match their checksum contents, GitHub SHA-256 digest and byte size. Windows is x64 PE; both Mac DMGs passed local hdiutil verification. All downloaded frozen-startup reports confirm correct architecture, version 0.7.0, ok=true and empty errors. Downloads, API snapshots, reports and verification.json are in ignored dist/release/v0.7.0/.
+- Verified PiNT-Live-v0.7.0-Windows-x64.exe SHA-256: `fa7d73b02c128b8261303e231b7d042889b6579c30c7019c96c9613cb43d9e21`.
+- Verified PiNT-Live-v0.7.0-macOS-Apple-Silicon.dmg SHA-256: `bc9cd98709a2c2a3e1bdf626b9cb9cbc7de1a9ed351aa0d69a6024e5dea46a91`.
+- Verified PiNT-Live-v0.7.0-macOS-Intel.dmg SHA-256: `277da0309d0946503818e6100765eb78667b3557922b965ee80545fa8811c240`.
+- Release notes now record the verified outcome. Source package/app versions are 0.7.0. No live switches or real DHCP servers were contacted; real Windows exports, interactive Windows/high-DPI checks and visual inspection remain outstanding. Builds remain unsigned/not notarised.
+- Final visible weekly allowance is 43% remaining. No model change or reset consumed.
+- **Current stage: requested latest stable release complete. Next action:** use the published binaries; collect a real Windows Address Leases/Reservations Export List file for compatibility validation when available. No release work remains.
+
 ## Checkpoint: DHCP imports, 25 October 2026
 
 - Started from clean local `main`; work is on `codex/dhcp-imports`. No remote fetch, push or release is part of this request.

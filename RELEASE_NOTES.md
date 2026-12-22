@@ -2,11 +2,37 @@
 
 ---
 
-## Unreleased
+## v0.9.1 (Stable) · Better use of your screen
 
-- The comparison table now fills a wide window, so long switch names fit and more of each VLAN or MAC list shows.
-- The app opens wider where the screen has room, so every results column shows without scrolling sideways unless ARP or DHCP files are loaded.
-- Windows: with display scaling above 100%, the app no longer opens smaller than it should.
+Released 22 December 2026. [Download v0.9.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.1) for Windows x64, Apple Silicon or Intel Mac.
+
+This maintenance release opens PiNT Live at a more useful size and makes comparisons easier to read on a wide screen.
+
+**Upgrading from v0.8.0 or later?** Use **About → Check for updates**. From v0.7.0 or earlier, download the v0.9.1 package for your computer and install it manually.
+
+### Fixed
+
+- Windows: with display scaling above 100%, the app opened smaller than it should. It now opens at the right size, in the centre of the screen.
+- In a wide window, the comparison table left empty space while switch names and long lists were cut off. Names now get the room they need first, and the rest shows more of each VLAN or MAC list.
+
+### Changed
+
+- The app opens up to 1,570 pixels wide where the screen has room. Every results column then shows without scrolling sideways, unless ARP or DHCP files are loaded.
+
+On smaller screens, long switch names can still be cut off. Select a row to read it in full.
+
+### Installation
+
+Export any results you want to keep and quit PiNT Live before switching versions.
+
+- **Windows x64** users can run the new portable EXE.
+- **Mac** users should choose the Apple Silicon or Intel DMG, open it and drag PiNT Live into Applications.
+
+Each package has a matching SHA-256 file. The builds are not publisher-signed or Apple-notarised. Follow your operating system’s security prompts.
+
+### Validation
+
+Checked on macOS and Windows 11 with synthetic data, and with Ruckus output collected earlier. Not checked on live switches.
 
 ---
 

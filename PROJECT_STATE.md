@@ -3,10 +3,10 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable** is the stable v0.9.0 release on GitHub: save, reopen and compare polls.
+- **Current deliverable** is the stable v0.9.1 maintenance release on GitHub: a better opening size and a comparison table that fills the window.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.0 manually. Open findings for Codex are listed below.
+- **Release in progress.** See the v0.9.1 checkpoint below. Open findings for Codex are also listed below.
 
 ## Open findings for Codex, 22 December 2026
 
@@ -43,8 +43,15 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 
 19. Ruckus switches without CDP support refuse `show cdp neighbors detail`, so v0.8.1 marks each of them ⚠ incomplete even when everything else was collected. On a site where no switch supports it, every switch is marked and the warning stops being useful.
 20. The results table still has fixed column widths. Every column fits at the new opening size, but a wider window leaves empty space on the right, and long switch names are cut off. `CompareTable` in `ui/compare_view.py` shows one way to share the width.
+21. DHCP imports have never been checked against a real Windows export (Address Leases or Reservations, **Export List**). Carried over from the v0.7.0 entry, now in the archive.
 
 The most useful next step is one sanitised capture each from an HP switch with a LAG, a Cisco switch and a Ruckus stack.
+
+## Active checkpoint, v0.9.1 release, 22 December 2026
+
+- Reece approved releasing v0.9.1 after Claude set out what that covers: merging `fix/wide-windows` into `main`, the tag, new Windows and Mac builds, and the website update.
+- A maintenance release of the changes in the next checkpoint. Version, workflow default, build usage text, README and release notes agree on 0.9.1.
+- **Next action:** merge and tag once local packaged builds pass, verify the published files, then update PiNetworkTools.com.
 
 ## Checkpoint, comparison columns and opening size, 22 December 2026
 
@@ -65,8 +72,7 @@ The most useful next step is one sanitised capture each from an HP switch with a
   - On real Ruckus polls collected earlier, v0.9.0 cut off most switch names at every width. All of them fit at the new opening size. A screen 1512 pixels wide opens the app at 1448, which cut off one name. A screen 1440 wide opens it at 1376, which cut off up to three. Very long VLAN and MAC lists are still clipped, and selecting a row shows them in full.
 - Started from a background shell, Tk can place the Mac window mostly below the screen. The published app opened normally does not, so check positions that way.
 - Not tested: a packaged build of these changes. Windows scaling other than 125% is covered by unit tests only.
-- Committed on `fix/wide-windows`, from `59490dc`. Not pushed or merged. The oldest log entry moved to the archive to keep this file under 30 KB.
-- **Next action:** push and merge once Reece approves, and include it in the next release. The next action from v0.9.0 below still stands.
+- Committed on `fix/wide-windows` at `fdb7d5c`, and released in v0.9.1. See the checkpoint above.
 
 ## Active checkpoint, v0.9.0 release, 22 December 2026
 
@@ -172,26 +178,3 @@ The most useful next step is one sanitised capture each from an HP switch with a
 - The Intel Mac toolchain was unavailable locally. The 19 updater tests requiring only the standard library passed with Intel Python 3.12 under Rosetta, which selected the Apple Silicon package. A full Intel package needs x86_64 static OpenSSL and Rust for cryptography. Keep the existing cryptography version and normal Intel release job.
 - The final Apple Silicon frozen app passed startup and About, version and platform checks, deep ad hoc signature verification and DMG verification. Local SHA-256 is `343c4804622cd398ee8013145049498a4c9fcdfaebd0d6c057b9a388502c4d6c`. The existing release gates remain in place. The final Windows x64 build passed the PE check, frozen startup, About controls and normal exit within the original 90-second limit. SHA-256 is `57289fb4f3801110e5845a7b0db754b875b57c6c4f6a6fe552150a1ec07ba6e5`. Both copied packages passed checksum verification and a simulated v0.7.0 to v0.8.0 download using the actual new package bytes and checksum files.
 - Test packages are separate from published downloads in ignored `dist/local-updates/v0.8.0/`. Reports and Mac view snapshots are under ignored `build/qa-updates/`. Weekly allowance was 80% remaining at the final verification stage. No version tag, push, release or dependency change.
-
-## Checkpoint, stable release, 25 October 2026
-
-- User explicitly requested commit/push, a release with Windows EXE and Mac DMGs, and latest stable status. Recommendation to validate a real Windows export before stable promotion was stated once; proceed under the user's explicit instruction.
-- DHCP feature commit is `1fdd2bc`; local main and freshly read GitHub main are `296609cbcee594056f475a67b1cd3ba7f6e427e4`. Target is `v0.7.0` / package version `0.7.0`; no matching existing release found.
-- GitHub currently marks beta 5 non-prerelease and Latest, differing from its historical release checkpoint. Preserve existing metadata and supersede it only by marking v0.7.0 Latest.
-- All 110 local tests and `pip check` passed in preflight. Independent packaging review found no DHCP import packaging blocker. Existing native workflow gates publication on tests, architecture/frozen startup and all three binaries/checksums.
-- Explicit stable flags `--prerelease=false --latest=true` are being added to both publish paths; beta paths retain their existing prerelease/latest flags. Release workflow default and source version/docs updated for v0.7.0.
-- GitHub connector has no release publication tool; use the authenticated GitHub CLI for release management and git for source/tag pushes.
-- Native weekly allowance starts at 56% remaining; no second active window exposed. No model change or reset consumed.
-- Source/package/tag versions agree at `0.7.0`; publication shell syntax, stable flags and three-platform gates checked. macOS ARM64 source startup passed with version 0.7.0 and no callback errors.
-- Fast-forwarded main and atomically pushed main plus annotated `v0.7.0` at `f8f332e3f1c39e8b5be02cf5cb8e70b254895d42`. Stable flags and release notes are in that commit.
-- Created the prepared draft release titled PiNT Live v0.7.0 Stable: DHCP Imports and IP Assignment. [Native run 40188984679](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/40188984679) is in progress on all three targets; publication remains gated on their success.
-- Visible weekly allowance at native-build boundary is 50% remaining.
-- [Native run 40188984679](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/40188984679) succeeded on the first attempt. Windows x64, Apple Silicon and Intel macOS each passed all 110 tests, native packaging, architecture and frozen-app startup checks. Independent log review confirmed version 0.7.0 and no callback errors for each target.
-- Published [PiNT Live v0.7.0 Stable: DHCP Imports and IP Assignment](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.7.0) with three native binaries and three checksum files. GitHub API confirms draft=false, prerelease=false and latest tag v0.7.0. Previous release classifications and stable branches were preserved.
-- All downloaded binaries match their checksum contents, GitHub SHA-256 digest and byte size. Windows is x64 PE; both Mac DMGs passed local hdiutil verification. All downloaded frozen-startup reports confirm correct architecture, version 0.7.0, ok=true and empty errors. Downloads, API snapshots, reports and verification.json are in ignored dist/release/v0.7.0/.
-- Verified PiNT-Live-v0.7.0-Windows-x64.exe SHA-256: `fa7d73b02c128b8261303e231b7d042889b6579c30c7019c96c9613cb43d9e21`.
-- Verified PiNT-Live-v0.7.0-macOS-Apple-Silicon.dmg SHA-256: `bc9cd98709a2c2a3e1bdf626b9cb9cbc7de1a9ed351aa0d69a6024e5dea46a91`.
-- Verified PiNT-Live-v0.7.0-macOS-Intel.dmg SHA-256: `277da0309d0946503818e6100765eb78667b3557922b965ee80545fa8811c240`.
-- Release notes now record the verified outcome. Source package/app versions are 0.7.0. No live switches or real DHCP servers were contacted; real Windows exports, interactive Windows/high-DPI checks and visual inspection remain outstanding. Builds remain unsigned/not notarised.
-- Final visible weekly allowance is 43% remaining. No model change or reset consumed.
-- **Current stage: requested latest stable release complete. Next action:** use the published binaries; collect a real Windows Address Leases/Reservations Export List file for compatibility validation when available. No release work remains.
