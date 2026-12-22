@@ -2,6 +2,22 @@
 
 Oldest entries moved word for word from `PROJECT_STATE.md`, newest first.
 
+## Active checkpoint, v0.8.0 release, 18 December 2026
+
+- Reece authorised committing, pushing, updating the notes and publishing v0.8.0 after the local implementation. Use the normal stable workflow for the agreed version.
+- Local and GitHub main matched at `3eed0aa` before the release commit. GitHub showed v0.7.0 as Latest, with no v0.8.0 tag or release. The weekly allowance was 78% remaining at preflight.
+- The release job requires all three native builds, frozen startup checks and a complete set of SHA-256 files. Keep automatic checks off by default. Existing v0.7.0 installations need one manual upgrade.
+- All 137 tests and dependency checks passed on a clean export of the staged code. The application, package and workflow agree on 0.8.0. Release job dependencies and shell syntax passed preflight.
+- The cloud-backed checkout interrupted the first local fast-forward. Checked the five partial files against the branch, restored those paths, retried successfully and verified all 63 tracked files in the worktree and commit archive against the staged source and final documentation edits.
+- Pushed main and annotated tag `v0.8.0` together at `98ec39fde46e3ac2a1de6cc9564c4cb156da8fb6`. GitHub confirmed the draft title and stable classification. [Native run 50305317175](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/50305317175) started on all three targets. Weekly allowance at that point was 76% remaining.
+- All three native jobs passed 137 tests each, packaging, architecture verification and frozen startup. Each startup report confirmed version 0.8.0, the correct updater target and no callback errors. The publication job verified all six assets and succeeded.
+- GitHub published [v0.8.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.0) as Latest on 18 December 2026. The release is neither a draft nor a prerelease. Its title, notes and tagged commit match the prepared release.
+- The updater found v0.8.0 when given an installed version of 0.7.0 and correctly returned no update for 0.8.0. Downloaded the three actual release packages through the updater without executing them. Each matched the published size, SHA-256 file and GitHub digest. Verified Windows x64 PE headers and both DMGs with `hdiutil verify`. Checksums, downloads, API responses and native job evidence are in ignored `dist/release/v0.8.0/`.
+- `PiNT-Live-v0.8.0-Windows-x64.exe` SHA-256 `521a6e9104d327c416715f6e42b46d3a02021bcade6754f5b00ac7c51af529e5`
+- `PiNT-Live-v0.8.0-macOS-Apple-Silicon.dmg` SHA-256 `00d898091078c9516cf41dd4fd4636b07382872bd2fb3da910da405320a836c8`
+- `PiNT-Live-v0.8.0-macOS-Intel.dmg` SHA-256 `37be4cf53a5e064307297ae2c8e3ef32ac4c563cac2296fd7ac8af33ccf9ba1c`
+- Builds remain unsigned by a publisher and are not Apple-notarised. The weekly allowance was 74% remaining after verification. No changes to previous releases or stable branches.
+
 ## Checkpoint, local application updates, 18 December 2026
 
 - Local branch `codex/application-updates` starts at `3eed0aa`. Keep previous release evidence and the untracked Finder file intact.

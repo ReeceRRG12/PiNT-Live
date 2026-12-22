@@ -3,10 +3,10 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable** is the stable v0.9.1 maintenance release on GitHub: a better opening size and a comparison table that fills the window.
+- **Current deliverable** is the stable v0.9.2 maintenance release on GitHub: MACs learned on Ruckus LAGs, and a results table that fills the window.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.1 manually. Open findings for Codex are listed below.
+- **Release in progress.** See the v0.9.2 checkpoint below. Open findings for Codex are also listed below.
 
 ## Open findings for Codex, 22 December 2026
 
@@ -21,7 +21,7 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 5. Ruckus model: community posts show `HW: Stackable ICX7150-...`, but `_parse_version` accepts only `HW: Ruckus` or `HW: ICX`. **Confirmed on real output, 22 December 2026:** the `Stackable` line leaves the model blank.
 6. Ruckus LLDP: `Chassis ID (MAC address)` and `Port ID (MAC address)` are not mapped, so a neighbour without a system name has a blank ID. This label format is in the existing test fixture.
 7. Ruckus LLDP: two neighbours under one `Local port` heading merge into one entry, and the first is lost.
-8. Ruckus ports reporting `Disable` rather than `Disabled` count as Down, and so do `ERR-DIS` ports. **Confirmed on real output, 22 December 2026.** The other half of this finding, MACs learned on `lgN` missing from results and exports, is **fixed but not released**. See the LAG checkpoint below.
+8. Ruckus ports reporting `Disable` rather than `Disabled` count as Down, and so do `ERR-DIS` ports. **Confirmed on real output, 22 December 2026.** The other half of this finding, MACs learned on `lgN` missing from results and exports, is **fixed in v0.9.2**. See the LAG checkpoint below.
 9. Ruckus tagged ports with no configured untagged VLAN stay blank even when a PVID is reported. Check what FastIron means by the PVID on a tagged port.
 10. Cisco ports with status `monitoring` or `suspended` are dropped, because `_INTF_RE` does not list those words.
 11. Logins that need an enable secret are not supported. v0.8.1 reports the refused command but cannot elevate.
@@ -42,10 +42,16 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 **Added 22 December 2026, from real Ruckus output**
 
 19. Ruckus switches without CDP support refuse `show cdp neighbors detail`, so v0.8.1 marks each of them ⚠ incomplete even when everything else was collected. On a site where no switch supports it, every switch is marked and the warning stops being useful.
-20. **Fixed 22 December 2026, not released.** The results table had fixed column widths. See the results table widths checkpoint below.
+20. **Fixed in v0.9.2.** The results table had fixed column widths. See the results table widths checkpoint below.
 21. DHCP imports have never been checked against a real Windows export (Address Leases or Reservations, **Export List**). Carried over from the v0.7.0 entry, now in the archive.
 
 The most useful next step is one sanitised capture each from an HP switch with a LAG, a Cisco switch and a Ruckus stack.
+
+## Active checkpoint, v0.9.2 release, 23 December 2026
+
+- Reece approved releasing v0.9.2 on 22 December 2026, after Claude set out what that covers: committing the LAG fix, merging it and the table widths into `main`, new Windows and Mac builds on GitHub, and the website update.
+- A maintenance release of the changes in the next two checkpoints. Version, workflow default, build usage text, README and release notes agree on 0.9.2.
+- **Next action:** merge and tag once local packaged builds pass, verify the published files, then update PiNetworkTools.com.
 
 ## Checkpoint, MACs learned on Ruckus LAGs, 22 December 2026
 
@@ -63,8 +69,7 @@ The most useful next step is one sanitised capture each from an HP switch with a
   - A LAG with 5,000 MACs exports in full, over three rows.
 - Not tested: live switches, a packaged build, or Windows. Nothing in the change is specific to Windows, and the release workflow runs these tests there.
 - Still open: ports reporting `Disable` or `ERR-DIS` (finding 8). HP trunks have the same MAC fault with made-up output, and need real output first (finding 1).
-- Committed on the local branch `fix/results-table-widths`, after `7ee440f`. The version is unchanged.
-- **Next action:** release this with the table widths as v0.9.2, which Reece approved on 22 December 2026.
+- Committed on `fix/results-table-widths` at `2e361d5`, and released in v0.9.2. See the checkpoint above.
 
 ## Checkpoint, results table widths, 22 December 2026
 
@@ -82,8 +87,7 @@ The most useful next step is one sanitised capture each from an HP switch with a
 - Trade-off: with names that long, the opening size shows about 126 pixels of Tagged VLANs instead of 200, 125 of MAC(s) instead of 160 and 140 of Description instead of 180.
 - On a 1728-pixel Windows screen at 125%, the opening window still scrolls a little and cuts off long names. Maximised, they fit.
 - Not tested: live switches, a packaged build, and Windows scaling other than 125%.
-- Committed on the local branch `fix/results-table-widths`, from `b6ef71a`. Not pushed, merged or released, and the version is unchanged.
-- **Next action:** Reece chose to fix the LAG MACs before a release. See the checkpoint above. The next action from v0.9.0 below still stands.
+- Committed on `fix/results-table-widths` at `7ee440f`, and released in v0.9.2. See the v0.9.2 checkpoint above.
 
 ## Active checkpoint, v0.9.1 release, 22 December 2026
 
@@ -198,19 +202,3 @@ The most useful next step is one sanitised capture each from an HP switch with a
 - Fixtures are synthetic and no live switches were contacted. Real HP stack, Cisco and Ruckus LAG output remains to be checked.
 - Handover: this work was done by Claude in `~/PiNT_Live`, not the checkout under Documents. Reece approved a local commit on `fix/parser-data-loss`. It has not been pushed or merged into `main`.
 - **Next action:** check the fixes against real switch output, then ask Reece about merging, pushing and a release.
-
-## Active checkpoint, v0.8.0 release, 18 December 2026
-
-- Reece authorised committing, pushing, updating the notes and publishing v0.8.0 after the local implementation. Use the normal stable workflow for the agreed version.
-- Local and GitHub main matched at `3eed0aa` before the release commit. GitHub showed v0.7.0 as Latest, with no v0.8.0 tag or release. The weekly allowance was 78% remaining at preflight.
-- The release job requires all three native builds, frozen startup checks and a complete set of SHA-256 files. Keep automatic checks off by default. Existing v0.7.0 installations need one manual upgrade.
-- All 137 tests and dependency checks passed on a clean export of the staged code. The application, package and workflow agree on 0.8.0. Release job dependencies and shell syntax passed preflight.
-- The cloud-backed checkout interrupted the first local fast-forward. Checked the five partial files against the branch, restored those paths, retried successfully and verified all 63 tracked files in the worktree and commit archive against the staged source and final documentation edits.
-- Pushed main and annotated tag `v0.8.0` together at `98ec39fde46e3ac2a1de6cc9564c4cb156da8fb6`. GitHub confirmed the draft title and stable classification. [Native run 50305317175](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/50305317175) started on all three targets. Weekly allowance at that point was 76% remaining.
-- All three native jobs passed 137 tests each, packaging, architecture verification and frozen startup. Each startup report confirmed version 0.8.0, the correct updater target and no callback errors. The publication job verified all six assets and succeeded.
-- GitHub published [v0.8.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.0) as Latest on 18 December 2026. The release is neither a draft nor a prerelease. Its title, notes and tagged commit match the prepared release.
-- The updater found v0.8.0 when given an installed version of 0.7.0 and correctly returned no update for 0.8.0. Downloaded the three actual release packages through the updater without executing them. Each matched the published size, SHA-256 file and GitHub digest. Verified Windows x64 PE headers and both DMGs with `hdiutil verify`. Checksums, downloads, API responses and native job evidence are in ignored `dist/release/v0.8.0/`.
-- `PiNT-Live-v0.8.0-Windows-x64.exe` SHA-256 `521a6e9104d327c416715f6e42b46d3a02021bcade6754f5b00ac7c51af529e5`
-- `PiNT-Live-v0.8.0-macOS-Apple-Silicon.dmg` SHA-256 `00d898091078c9516cf41dd4fd4636b07382872bd2fb3da910da405320a836c8`
-- `PiNT-Live-v0.8.0-macOS-Intel.dmg` SHA-256 `37be4cf53a5e064307297ae2c8e3ef32ac4c563cac2296fd7ac8af33ccf9ba1c`
-- Builds remain unsigned by a publisher and are not Apple-notarised. The weekly allowance was 74% remaining after verification. No changes to previous releases or stable branches.

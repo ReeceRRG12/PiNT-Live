@@ -2,17 +2,40 @@
 
 ---
 
-## Unreleased
+## v0.9.2 (Stable) · MACs learned on Ruckus LAGs
+
+Released 23 December 2026. [Download v0.9.2](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.2) for Windows x64, Apple Silicon or Intel Mac.
+
+This maintenance release shows the MAC addresses that earlier versions left out on Ruckus LAGs, and fills a wide window with the results table.
+
+**Upgrading from v0.8.0 or later?** Use **About → Check for updates**. From v0.7.0 or earlier, download the v0.9.2 package for your computer and install it manually.
 
 ### Fixed
 
-- Ruckus: MAC addresses learned on a LAG were missing from the results and the Excel export. Each LAG now has its own row after the switch's ports, such as `lg1`, with its MACs, link, speed, VLANs and name. Port totals still count ports only. Polls saved by v0.9.0 or v0.9.1 show these rows too, but without the LAG's speed or duplex.
+- Ruckus: MAC addresses learned on a LAG were missing from the results and the Excel export. Each LAG now has its own row after the switch's ports, such as `lg1`, with its MACs, link, speed, VLANs and name. Port totals still count ports only.
 - In a wide window, the results table left empty space while switch names and long lists were cut off. It now fills the window, as the comparison table does. Names and addresses get the room they need first.
 
 ### Changed
 
 - The results columns start narrower, so a small window needs less sideways scrolling. Where long switch names need the room, Tagged VLANs, MAC(s) and Description show less than before.
 - When comparing polls, a column you drag to a new width now keeps it when you resize the window.
+
+### Excel files you already have
+
+Files exported by earlier versions are still missing the MACs learned on Ruckus LAGs. Poll the switches again, or open a poll saved by v0.9.0 or v0.9.1 and export it. Those polls hold the MACs, but not a LAG's speed or duplex.
+
+### Installation
+
+Save or export any results you want to keep, then quit PiNT Live before switching versions.
+
+- **Windows x64** users can run the new portable EXE.
+- **Mac** users should choose the Apple Silicon or Intel DMG, open it and drag PiNT Live into Applications.
+
+Each package has a matching SHA-256 file. The builds are not publisher-signed or Apple-notarised. Follow your operating system’s security prompts.
+
+### Validation
+
+Checked on macOS and Windows 11 with synthetic data, and with Ruckus output collected earlier. Not checked on live switches.
 
 ---
 
