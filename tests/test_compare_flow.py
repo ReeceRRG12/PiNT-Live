@@ -11,7 +11,7 @@ from pint_live.models import (
     InterfaceEntry, MacEntry, ParsedSwitchData, Poll, UnpolledSwitch,
 )
 from pint_live.saved_poll import load_poll, save_poll
-from pint_live.ui.compare_view import CompareTable, CompareView, _summary, comparison_warnings
+from pint_live.ui.compare_view import _COLUMNS, CompareTable, CompareView, _summary, comparison_warnings
 from tests.test_retry_flow import _app, _config, _switch
 
 BEFORE = datetime(2026, 10, 13, 14, 12, tzinfo=timezone.utc)
@@ -259,6 +259,60 @@ class CompareViewTests(unittest.TestCase):
         view._empty.place_forget.assert_not_called()
         view._select("switches")
         view._empty.place_forget.assert_called_once()
+
+    def _widths(self, kind, available, name="SW-01", scale=1):
+        """Column widths for a table this many pixels wide, if each character of a name takes 10."""
+        table = self._table()
+        del table._configure_columns    # use the real one
+        table._kind, tree = kind, table._tree
+        table._get_widget_scaling = Mock(return_value=scale)
+        columns = ["#0", *(f"value_{index}" for index in range(1, len(_COLUMNS[kind])))]
+        tree.__getitem__.return_value = columns[1:]
+        tree.winfo_width.return_value = available
+        tree.get_children.return_value = ("X", name)
+        tree.item.side_effect = lambda row, option: row
+        with patch("pint_live.ui.compare_view.tkfont.Font") as font:
+            font.return_value.measure.side_effect = lambda text: 10 * len(text)
+            table._configure_columns()
+        widths = {call.args[0]: call.kwargs["width"] for call in tree.column.call_args_list}
+        return [widths[column] for column in columns]
+
+    def test_spare_width_goes_to_the_columns_that_are_cut_off(self):
+        for kind, available, scale, expected in (
+            ("ports", 600, 1, [190, 125, 195, 195, 140]),       # too narrow, so it scrolls
+            ("ports", 845, 1, [190, 125, 195, 195, 140]),       # the default window
+            ("ports", 1345, 1, [190, 125, 395, 395, 240]),
+            ("macs", 1344, 1, [190, 457, 457, 240]),
+            ("switches", 1345, 1, [260, 145, 940]),
+            ("ports", 1690, 2, [380, 250, 390, 390, 280]),      # the default window at 200%
+            ("ports", 2690, 2, [380, 250, 790, 790, 480]),
+        ):
+            with self.subTest(kind=kind, available=available, scale=scale):
+                self.assertEqual(self._widths(kind, available, scale=scale), expected)
+
+    def test_long_switch_names_get_spare_width_first(self):
+        name = "N" * 30     # 300 pixels, plus 28 for the indent
+        self.assertEqual(self._widths("ports", 945, name), [290, 125, 195, 195, 140])
+        self.assertEqual(self._widths("ports", 1345, name), [328, 125, 339, 340, 213])
+        self.assertEqual(self._widths("switches", 1345, name), [328, 145, 872])
+        self.assertEqual(self._widths("ports", 1790, name, scale=2), [380, 250, 430, 430, 300])
+
+    def test_widths_follow_the_rows_and_the_window(self):
+        table, rows_added = self._table(), []
+        table._configure_columns.side_effect = lambda: rows_added.append(table._tree.insert.call_count)
+        for kind in _COLUMNS:
+            table._tree.insert.reset_mock()
+            table.show(kind, self._compare().switches)
+        self.assertTrue(all(rows_added) and len(rows_added) == 3, rows_added)
+
+        def build(table, master, **kwargs):
+            table._tree = MagicMock()
+
+        with patch("pint_live.ui.compare_view.TreeTable.__init__", build):
+            table = CompareTable(None, on_select=Mock())
+        table._fill_width = Mock()
+        dict(call.args for call in table._tree.bind.call_args_list)["<Configure>"](None)
+        table._fill_width.assert_called_once_with()
 
     def test_misleading_comparisons_are_called_out(self):
         self.assertEqual(comparison_warnings(self._compare()), [])

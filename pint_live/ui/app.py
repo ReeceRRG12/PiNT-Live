@@ -34,7 +34,7 @@ from pint_live.vendors      import REGISTRY as VENDORS
 
 from pint_live.ui            import theme
 from pint_live.ui            import assets
-from pint_live.ui.scale_manager import initial_window_size
+from pint_live.ui.scale_manager import initial_window
 from pint_live.ui.sidebar       import Sidebar
 from pint_live.ui.results_table import ResultsTable
 from pint_live.ui.about_panel   import AboutPanel
@@ -66,8 +66,8 @@ class PintLiveApp(ctk.CTk):
         super().__init__()
 
         self.title("PiNT Live")
-        width, height = initial_window_size(self)
-        self.geometry(f"{width}x{height}")
+        width, height, position = initial_window(self)
+        self.geometry(f"{width}x{height}{position}")
         self.minsize(min(980, width), min(620, height))
         self.resizable(True, True)
         self.configure(fg_color=theme.BG)

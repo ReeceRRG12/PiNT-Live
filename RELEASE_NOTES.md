@@ -2,6 +2,14 @@
 
 ---
 
+## Unreleased
+
+- The comparison table now fills a wide window, so long switch names fit and more of each VLAN or MAC list shows.
+- The app opens wider where the screen has room, so every results column shows without scrolling sideways unless ARP or DHCP files are loaded.
+- Windows: with display scaling above 100%, the app no longer opens smaller than it should.
+
+---
+
 ## v0.9.0 (Stable) · Save and compare polls
 
 Released 22 December 2026. [Download v0.9.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.0) for Windows x64, Apple Silicon or Intel Mac.

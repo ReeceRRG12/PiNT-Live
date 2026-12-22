@@ -42,9 +42,31 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 **Added 22 December 2026, from real Ruckus output**
 
 19. Ruckus switches without CDP support refuse `show cdp neighbors detail`, so v0.8.1 marks each of them ⚠ incomplete even when everything else was collected. On a site where no switch supports it, every switch is marked and the warning stops being useful.
-20. The comparison table keeps fixed column widths. In a window wider than about 1,240 pixels it leaves empty space on the right while long Before and After values stay clipped. Selecting a row shows them in full. Letting those two columns stretch (`ui/tree_table.py`) would use the space.
+20. The results table still has fixed column widths. Every column fits at the new opening size, but a wider window leaves empty space on the right, and long switch names are cut off. `CompareTable` in `ui/compare_view.py` shows one way to share the width.
 
 The most useful next step is one sanitised capture each from an HP switch with a LAG, a Cisco switch and a Ruckus stack.
+
+## Checkpoint, comparison columns and opening size, 22 December 2026
+
+- Reece asked Claude to fix the comparison table columns in wide windows, then to open the app wider so long switch names fit. Reece then asked for a commit. A push, version change or release was not part of these requests.
+- **Columns**, in `ui/compare_view.py`: `CompareTable` works out its column widths again whenever the window, the display scaling or the list changes.
+  - Switch names get the width they need first. The rest is shared between Before and After, MACs gone and New MACs, or Details. Description gets a smaller share, because the real ones fitted but only just.
+  - Without spare width, the columns and sideways scrolling are as before. The results table is unchanged.
+  - Tk's own `stretch` option was tested and not used. It cannot put names first, and by itself it squeezed Before and After to about 66 pixels in the smallest window instead of scrolling.
+  - A column dragged by hand goes back to its set width when the window is resized. It already did when changing lists.
+- **Opening size**, in `ui/scale_manager.py`: the app opens at 1570 × 820 where the screen has room, instead of 1240 × 820. Every results column then shows without scrolling, unless ARP or DHCP files add more.
+  - **Bug found and fixed:** with Windows display scaling, the screen size was scaled twice, because Tk measures the screen before customtkinter makes the app DPI aware. The published v0.9.0 EXE opened at 1041 × 525 on a 125% screen with room for 1240 × 681. The app now asks Windows for the usable area.
+  - Windows starts each new window further from the corner, so a wide one could open partly off the screen. The app now centres it in the usable area. macOS still chooses the position.
+- Checked:
+  - 211 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14.8 under emulation, 125% scaling).
+  - Comparison table, with invented polls: no empty space at 1240, 1512 and 1900 pixels wide on macOS, or maximised on Windows. v0.9.0 left 663 pixels empty at 1900. At 980 × 620 it still scrolls.
+  - Opening size: four launches in a row on Windows were fully on screen at 1318 × 680, the most that screen allows. On macOS it opened at 1570 × 820, fully on a 1728 × 1117 screen.
+  - The macOS checks used Tk 9.0.3 and Tk 8.6.16, taken from the published Mac app.
+  - On real Ruckus polls collected earlier, v0.9.0 cut off most switch names at every width. All of them fit at the new opening size. A screen 1512 pixels wide opens the app at 1448, which cut off one name. A screen 1440 wide opens it at 1376, which cut off up to three. Very long VLAN and MAC lists are still clipped, and selecting a row shows them in full.
+- Started from a background shell, Tk can place the Mac window mostly below the screen. The published app opened normally does not, so check positions that way.
+- Not tested: a packaged build of these changes. Windows scaling other than 125% is covered by unit tests only.
+- Committed on `fix/wide-windows`, from `59490dc`. Not pushed or merged. The oldest log entry moved to the archive to keep this file under 30 KB.
+- **Next action:** push and merge once Reece approves, and include it in the next release. The next action from v0.9.0 below still stands.
 
 ## Active checkpoint, v0.9.0 release, 22 December 2026
 
@@ -173,19 +195,3 @@ The most useful next step is one sanitised capture each from an HP switch with a
 - Release notes now record the verified outcome. Source package/app versions are 0.7.0. No live switches or real DHCP servers were contacted; real Windows exports, interactive Windows/high-DPI checks and visual inspection remain outstanding. Builds remain unsigned/not notarised.
 - Final visible weekly allowance is 43% remaining. No model change or reset consumed.
 - **Current stage: requested latest stable release complete. Next action:** use the published binaries; collect a real Windows Address Leases/Reservations Export List file for compatibility validation when available. No release work remains.
-
-## Checkpoint: DHCP imports, 25 October 2026
-
-- Started from clean local `main`; work is on `codex/dhcp-imports`. No remote fetch, push or release is part of this request.
-- Shared address lookup retains the existing later-imported-IP/last-nonblank-hostname rule. Known assignment survives an unclassified refresh of the same MAC/IP; DHCP reserved takes precedence over DHCP lease for the same binding. Changing IP drops old assignment evidence.
-- DHCP imports accept tabular TXT/CSV/TSV and active-sheet XLSX, Windows UTF-16/UTF-8/cp1252, GUI Unique ID and PowerShell ClientId columns, and reservation flags/states. Source selector defaults to Leases and can be set to Reservations for files without classification fields.
-- Excel always includes IP assignment; no imports or no assignment evidence produces Unknown for each MAC. Imported IP/hostname/assignment fields use neutral headings and positional alignment. Results search includes assignment. Export uses the data already loaded in the UI.
-- Explicit inactive/offered/expired/declined ordinary rows are skipped; inactive reservations are retained. Regional expiry timestamps are not parsed. Only one IP per MAC is retained, so use contemporary exports from the same site.
-- [Microsoft DHCP client information](https://learn.microsoft.com/en-us/windows/win32/api/dhcpsapi/ns-dhcpsapi-dhcp_client_info_vq) separates protocol and reservation flags; Type=DHCP/BOOTP does not classify reservation status. MMC fixtures remain synthetic pending a real user export.
-- Historical temporary Python environment expired and repository `.venv` imports stalled on cloud-backed files. Verification uses `/private/tmp/pint-dhcp-20261025/bin/python` with matching project dependency versions; repository dependencies are unchanged.
-- Native weekly allowance was 82% remaining at start and 68% at the verification boundary; no second active window exposed. No model change or reset consumed.
-- Independent review reproduced two edge cases, both fixed: explicit uncertainty now survives a merge instead of reviving an old label, and an import default cannot contradict agreeing explicit lease fields. Regression tests cover both and later resolution of uncertainty.
-- Verification: **110 tests passed** (81 existing plus 29 new), `compileall`, `pip check` and `git diff --check` passed. macOS ARM64 source startup reported no callback errors. An offline real-Tk 980×620 workflow imported synthetic UTF-16 Windows TXT, verified display and saved workbook assignments, checked Poll/Export bounds, selected Reservations and cleared imports successfully.
-- QA script, synthetic fixture, sample workbook and JSON reports are under ignored `build/qa-dhcp/`. Screenshot capture failed at the macOS screen API, so no visual inspection is claimed. No live switches or DHCP servers contacted; real export compatibility and interactive Windows checks remain outstanding.
-- Delivery is local on `codex/dhcp-imports`, with no version change, GitHub push, release or native package rebuild. Final visible weekly allowance is 59% remaining.
-- **Current stage: requested source feature complete. Resume action:** start the source app with `PYTHONPATH=. /private/tmp/pint-dhcp-20261025/bin/python -m pint_live.ui.app`, import a real Windows Address Leases/Reservations Export List file, and compare known bindings/classifications with the Excel export. Recreate the temporary environment from the existing dependency versions if it has expired.

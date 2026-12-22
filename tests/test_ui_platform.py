@@ -1,13 +1,14 @@
+import ctypes
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
 from pint_live.ui import assets
-from pint_live.ui.scale_manager import initial_window_size
+from pint_live.ui.scale_manager import initial_window
 
 
 class _Screen:
@@ -23,21 +24,44 @@ class _Screen:
     def _reverse_window_scaling(self, value):
         return int(value / self.scale)
 
+    def _apply_window_scaling(self, value):
+        return int(value * self.scale)
+
 
 class WindowSizingTests(unittest.TestCase):
-    def test_large_screen_keeps_preferred_logical_size(self):
-        self.assertEqual(initial_window_size(_Screen(1920, 1080)), (1240, 820))
+    def _on_windows(self, usable, scale):
+        """Open on a Windows screen with this usable area, in real pixels."""
+        def report(action, _, area, __):
+            self.assertEqual(action, 0x30)
+            area._obj.left, area._obj.top, area._obj.right, area._obj.bottom = usable
 
-    def test_small_laptop_leaves_space_for_title_bar_and_taskbar(self):
-        self.assertEqual(initial_window_size(_Screen(1280, 800)), (1216, 704))
+        user32 = Mock()
+        user32.SystemParametersInfoW.side_effect = report
+        tk_screen = _Screen(int(1920 / scale), int(1080 / scale), scale)    # what Tk says, already scaled
+        with patch.object(sys, "platform", "win32"), \
+                patch.object(ctypes, "windll", Mock(user32=user32), create=True):
+            return initial_window(tk_screen)
 
-    def test_windows_dpi_is_accounted_for_once(self):
-        # 4K at 200% and full-HD at 100% have the same usable logical area.
-        self.assertEqual(
-            initial_window_size(_Screen(3840, 2160, 2)),
-            initial_window_size(_Screen(1920, 1080)),
-        )
-        self.assertEqual(initial_window_size(_Screen(1920, 1080, 1.5)), (1216, 624))
+    def test_mac_window_fits_the_screen_and_macos_places_it(self):
+        for screen, expected in (
+            ((1920, 1080), (1570, 820, "")),
+            ((1512, 982), (1448, 820, "")),
+            ((1280, 800), (1216, 704, "")),
+        ):
+            with self.subTest(screen), patch.object(sys, "platform", "darwin"):
+                self.assertEqual(initial_window(_Screen(*screen)), expected)
+
+    def test_windows_scaling_is_applied_once_and_the_window_stays_on_screen(self):
+        for usable, scale, expected in (
+            ((0, 0, 1920, 1032), 1, (1570, 820, "+175+90")),
+            ((0, 0, 3840, 2064), 2, (1570, 820, "+350+180")),   # the same screen at 200%
+            ((0, 0, 1920, 1020), 1.25, (1472, 768, "+40+10")),
+            ((0, 0, 1920, 1008), 1.5, (1216, 624, "+48+12")),
+            ((0, 48, 1920, 1080), 1, (1570, 820, "+175+138")),  # taskbar at the top
+            ((62, 0, 1920, 1080), 1, (1570, 820, "+206+114")),  # taskbar on the left
+        ):
+            with self.subTest(usable=usable, scale=scale):
+                self.assertEqual(self._on_windows(usable, scale), expected)
 
 
 class AssetTests(unittest.TestCase):
