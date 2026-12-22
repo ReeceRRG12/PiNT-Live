@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 
-from pint_live.parsers.hp_aruba import _expand_hp_port_range, parse
+from pint_live.parsers.hp_aruba import _expand_hp_port_range, _split_actmode, parse
 
 
 def _raw(ports, config):
@@ -47,6 +47,14 @@ class HpPortRangeTests(unittest.TestCase):
 
 
 class HpParserTests(unittest.TestCase):
+    def test_multigigabit_speeds_are_not_rounded_down(self):
+        for mode, speed in [
+            ("100FDx", "100M"), ("1000FDx", "1G"), ("2500FDx", "2.5G"),
+            ("5000FDx", "5G"), ("10000FDx", "10G"),
+        ]:
+            with self.subTest(mode=mode):
+                self.assertEqual(_split_actmode(mode), (speed, "Full"))
+
     def test_stacked_switch_keeps_ports_and_vlans(self):
         config = (
             'vlan 1\n   name "DEFAULT_VLAN"\n   no untagged 1/1-1/2\n   untagged 2/1-2/2\n   exit\n'

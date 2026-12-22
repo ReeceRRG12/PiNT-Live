@@ -70,6 +70,48 @@ class CiscoParserTests(unittest.TestCase):
                     [("Gi1/0/1", name, link, "20", "A-full", "a-1000")],
                 )
 
+    def _trunk_port(self, port, config):
+        raw = _raw(config)
+        raw.interfaces_output = f"{port:<9} {'':<18} connected    trunk      a-full a-1000\n"
+        interface = parse(raw).interfaces[0]
+        return interface.untagged_vlan, interface.tagged_vlans
+
+    def test_every_interface_type_is_matched_to_its_configuration(self):
+        for port, name in [
+            ("Po1", "Port-channel1"),
+            ("Fa0/1", "FastEthernet0/1"),
+            ("Gi1/0/1", "GigabitEthernet1/0/1"),
+            ("Tw1/0/1", "TwoGigabitEthernet1/0/1"),
+            ("Fi1/0/1", "FiveGigabitEthernet1/0/1"),
+            ("Te1/1/1", "TenGigabitEthernet1/1/1"),
+            ("Twe1/0/1", "TwentyFiveGigE1/0/1"),
+            ("Ap1/0/1", "AppGigabitEthernet1/0/1"),
+        ]:
+            with self.subTest(name=name):
+                config = (
+                    f"interface {name}\n switchport trunk native vlan 99\n"
+                    " switchport trunk allowed vlan 10,20\n!\n"
+                )
+                self.assertEqual(self._trunk_port(port, config), ("99", "10, 20"))
+
+    def test_trunk_defaults_need_a_readable_configuration(self):
+        header = "interface GigabitEthernet1/0/1\n switchport mode trunk\n"
+        for config, expected in [
+            (header + "!\n", ("1", "All (1-4094)")),
+            (header + " switchport trunk allowed vlan 10\n!\n", ("1", "10")),
+            (header + " switchport trunk allowed vlan 10-\n!\n", ("1", "")),
+            ("", ("", "")),
+            ("% Invalid input detected at '^' marker.\n", ("", "")),
+        ]:
+            with self.subTest(config=config):
+                self.assertEqual(self._trunk_port("Gi1/0/1", config), expected)
+
+    def test_full_description_replaces_the_truncated_status_name(self):
+        full = "Reception desk PC1 patched to panel B port 14"
+        raw = _raw(f"interface GigabitEthernet1/0/1\n description {full}\n!\n")
+        raw.interfaces_output = f"Gi1/0/1   {full[:18]} connected    20         a-full a-1000\n"
+        self.assertEqual(parse(raw).interfaces[0].description, full)
+
     def test_add_remove_ranges_preserve_prior_list_and_vlan_names(self):
         config = (
             "vlan 10\n name USERS\n!\nvlan 20\n name SERVERS\n!\n"

@@ -272,8 +272,10 @@ def _enrich_interfaces_with_vlans(data: ParsedSwitchData) -> None:
 
     # Build lookup: port -> list of (vlan_id, name, is_tagged)
     port_vlans: dict[str, list[tuple[str, str, bool]]] = {}
+    labels: dict[str, str] = {}
     for vlan in data.vlans:
         label = f"{vlan.vlan_id}" + (f" ({vlan.name})" if vlan.name else "")
+        labels[vlan.vlan_id] = label
         for port in with_members(vlan.untagged_ports, vlan.untagged_lags):
             port_vlans.setdefault(port, []).append((vlan.vlan_id, label, False))
         for port in with_members(vlan.tagged_ports, vlan.tagged_lags):
@@ -285,6 +287,11 @@ def _enrich_interfaces_with_vlans(data: ParsedSwitchData) -> None:
         trunk  = [label for _, label, tagged in entries if tagged]
         intf.untagged_vlan = access[0] if access else ""
         intf.tagged_vlans  = ", ".join(trunk)
+        # The configuration need not list a port's VLAN (the default VLAN, for
+        # example). Use the PVID the switch reported, but only for untagged
+        # ports: on a tagged port it does not prove an untagged VLAN is in use.
+        if not entries and intf.tag.lower() == "no" and intf.pvid.isdecimal():
+            intf.untagged_vlan = labels.get(intf.pvid, intf.pvid)
 
 
 def _enrich_lags_with_vlans(data: ParsedSwitchData) -> None:

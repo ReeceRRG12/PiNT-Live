@@ -1,5 +1,6 @@
 """Workbook round-trip checks for literal data and worksheet navigation."""
 
+from datetime import datetime
 from pathlib import Path
 import tempfile
 import unittest
@@ -126,6 +127,60 @@ class ExcelExportTests(unittest.TestCase):
                 self.assertEqual(workbook["SW-01 Raw"]["C5"].value, "versiontext")
             finally:
                 workbook.close()
+
+    def test_title_shows_when_the_switch_was_polled(self):
+        for polled_at, expected in [
+            (datetime(2026, 1, 2, 3, 4), "Polled: 2026-01-02 03:04"), (None, "Polled: Unknown"),
+        ]:
+            with self.subTest(polled_at=polled_at), tempfile.TemporaryDirectory() as folder:
+                data = ParsedSwitchData("192.0.2.1", interfaces=[_interface()], polled_at=polled_at)
+                workbook = load_workbook(export([data], Path(folder) / "out.xlsx"))
+                self.assertTrue(workbook["192.0.2.1"]["A2"].value.endswith(expected))
+                workbook.close()
+
+    def test_incomplete_collection_is_explained_on_the_summary(self):
+        complete = ParsedSwitchData("192.0.2.1", interfaces=[_interface()])
+        partial = ParsedSwitchData(
+            "192.0.2.2", interfaces=[_interface()], warnings=["show running-config was refused"],
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            workbook = load_workbook(export([complete, partial], Path(folder) / "out.xlsx"))
+            summary = workbook["Summary"]
+            self.assertEqual(summary["L1"].value, "Collection notes")
+            self.assertFalse(summary["L2"].value)
+            self.assertEqual(summary["L3"].value, "Incomplete: show running-config was refused")
+            workbook.close()
+
+    def test_busy_port_continues_on_more_rows_with_every_mac_aligned(self):
+        macs = [f"0000.{i >> 16:04X}.{i & 0xFFFF:04X}" for i in range(5000)]
+        data = ParsedSwitchData(
+            "192.0.2.1", interfaces=[_interface(port="1/1/1"), _interface(port="1/1/2")],
+            mac_table=[MacEntry(mac, "1/1/1", "1", "Dynamic") for mac in macs],
+        )
+        # Long hostnames reach the limit well before the MAC column does.
+        hosts = {mac: f"host-{i}-{'x' * 40}" for i, mac in enumerate(macs) if i % 3}
+        arp = ArpTable(entries=[ArpEntry(f"ip-{mac}", mac, name) for mac, name in hosts.items()])
+        for table in (None, arp):
+            with self.subTest(arp=table is not None), tempfile.TemporaryDirectory() as folder:
+                workbook = load_workbook(export([data], Path(folder) / "out.xlsx", arp_table=table))
+                sheet = workbook["192.0.2.1"]
+                headers = [cell.value for cell in sheet[4]]
+                rows = [dict(zip(headers, row)) for row in sheet.iter_rows(min_row=5, values_only=True)]
+                workbook.close()
+                busy = [row for row in rows if row["Interface"] == "1/1/1"]
+                self.assertGreater(len(busy), 1)
+                self.assertEqual(len(rows), len(busy) + 1)
+
+                def column(name):
+                    return [value for row in busy for value in row[name].split(", ")]
+
+                self.assertEqual(column("MAC (from table)"), macs)
+                self.assertEqual(len(column("IP assignment")), len(macs))
+                if table is not None:
+                    self.assertEqual(column("Hostname"), [hosts.get(mac, "") for mac in macs])
+                    self.assertEqual(
+                        column("IP address"), [f"ip-{mac}" if mac in hosts else "" for mac in macs],
+                    )
 
     def test_empty_export_still_has_a_summary(self):
         with tempfile.TemporaryDirectory() as directory:

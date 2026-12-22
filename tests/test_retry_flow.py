@@ -1,11 +1,13 @@
 """Exercise poll/retry application state without Tk or live connections."""
 
+import queue
 import threading
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from pint_live.models import InterfaceEntry, ParsedSwitchData
+from pint_live.ui import theme
 from pint_live.ui.app import PintLiveApp, VENDORS
 
 
@@ -200,6 +202,37 @@ class RetryFlowTests(unittest.TestCase):
             [first, second, third], Path("/tmp/retry-export.xlsx"),
             arp_table=None, include_raw_outputs=False,
         )
+
+    def test_address_import_during_a_retry_redraws_retained_rows(self):
+        self.app._poll_results = [_parsed("192.0.2.1", "SW-01")]
+        self.app._polling = True
+        table = Mock()
+        self.app._apply_arp_table(table)
+        self.assertEqual(
+            [call[0] for call in self.app._results_table.method_calls], ["set_arp_table", "populate"],
+        )
+        self.app._results_caption.configure.assert_not_called()
+
+    def test_incomplete_switch_is_named_with_its_reason(self):
+        parsed = _parsed("192.0.2.1", "SW-01")
+        parsed.warnings = ["show running-config was refused"]
+        self.app._poll_order = ["a"]
+        self._finish({"a": (parsed, None)})
+        text, colour = self.app._sidebar.set_status.call_args.args
+        self.assertIn("1 incomplete: SW-01 (show running-config was refused)", text)
+        self.assertEqual(colour, theme.WARNING)
+
+    def test_handler_error_does_not_stop_later_updates(self):
+        self.app._msg_queue = queue.Queue()
+        self.app.after = Mock()
+        self.app._sidebar.set_status.side_effect = [RuntimeError("display"), None]
+        self.app._msg_queue.put(("status", "first", "red"))
+        self.app._msg_queue.put(("status", "second", "red"))
+        with self.assertRaisesRegex(RuntimeError, "display"):
+            self.app._drain_message_queue()
+        self.app.after.assert_called_once_with(100, self.app._drain_message_queue)
+        self.app._drain_message_queue()
+        self.assertEqual(self.app._sidebar.set_status.call_args.args, ("second", "red"))
 
     def test_retry_without_failed_rows_does_not_start_a_worker_or_clear_success(self):
         switch = _switch("row-1", "192.0.2.1")

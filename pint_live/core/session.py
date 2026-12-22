@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from netmiko import ConnectHandler, NetmikoAuthenticationException, NetmikoTimeoutException
+from netmiko.exceptions import ReadTimeout
 
 
 @dataclass
@@ -41,5 +42,9 @@ def open_session(target: SwitchTarget, device_type: str = "ruckus_fastiron"):
         raise SessionError(f"Authentication failed for {target.host} — check username/password")
     except NetmikoTimeoutException:
         raise SessionError(f"Connection to {target.host} timed out — is the host reachable?")
+    except ReadTimeout:
+        # Prompt detection can time out while connecting. The poller retries
+        # this error once on a fresh connection, so do not disguise it.
+        raise
     except Exception as exc:
         raise SessionError(f"Could not connect to {target.host}: {exc}") from exc

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Callable
+from datetime import datetime
 
 from netmiko.exceptions import ReadTimeout
 
@@ -20,6 +22,30 @@ def friendly_poll_error(exc: Exception) -> str:
         return "Timed out waiting for the switch response"
     message = next((line.strip() for line in str(exc).splitlines() if line.strip()), "")
     return message or type(exc).__name__
+
+
+_REFUSED_RE = re.compile(
+    r"^%\s*(invalid|incomplete|ambiguous|unknown|unrecognized|bad|authorization|permission)\b"
+    r"|^(invalid|incomplete|ambiguous)\s+(input|command)\b"
+    r"|\bauthorization failed\b|\bnot authorized\b|\bpermission denied\b",
+    re.IGNORECASE,
+)
+
+
+def collection_warnings(raw_outputs: dict[str, str]) -> list[str]:
+    """Describe commands the switch refused, which would otherwise look blank.
+
+    A refusal is only a few lines long. Longer output is real data, even if a
+    banner or description within it happens to resemble an error.
+    """
+    warnings = []
+    for command, output in raw_outputs.items():
+        lines = [line.strip() for line in output.splitlines() if line.strip()]
+        if len(lines) <= 6 and any(_REFUSED_RE.search(line) for line in lines):
+            warnings.append(f"{command} was refused")
+        elif command == "show running-config" and not lines:
+            warnings.append(f"{command} returned nothing")
+    return warnings
 
 
 def run_poll(
@@ -77,8 +103,14 @@ def run_poll(
                 parsed = job["parser"].parse(raw)
                 if not parsed.interfaces:
                     raise ValueError("No interfaces were recognised in the switch output")
+                parsed.polled_at = datetime.now()
+                parsed.warnings = collection_warnings(parsed.raw_outputs)
                 up = sum(interface.link.lower() == "up" for interface in parsed.interfaces)
-                notify(on_status, f"✓ {host}: {up}/{len(parsed.interfaces)} ports up", "success")
+                ports = f"{host}: {up}/{len(parsed.interfaces)} ports up"
+                if parsed.warnings:
+                    notify(on_status, f"⚠ {ports}, incomplete: {'; '.join(parsed.warnings)}", "warning")
+                else:
+                    notify(on_status, f"✓ {ports}", "success")
                 return parsed, None
             except PollCancelled:
                 cancelled.set()

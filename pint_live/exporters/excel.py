@@ -1,6 +1,5 @@
 """Excel workbook exporter using openpyxl."""
 
-from datetime import datetime
 from pathlib import Path
 import re
 
@@ -10,7 +9,7 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
 from pint_live.arp    import ArpTable
-from pint_live.models import ParsedSwitchData, InterfaceEntry
+from pint_live.models import ParsedSwitchData
 
 
 # ---------------------------------------------------------------------------
@@ -26,6 +25,10 @@ COLOUR_WARNING    = "FFF2CC"
 
 THIN = Side(style="thin", color="CCCCCC")
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+
+
+# Excel's limit for one cell. openpyxl silently cuts longer text.
+MAX_CELL_CHARS = 32_767
 
 
 def _clean_text(value: str) -> str:
@@ -111,6 +114,25 @@ _INTF_HEADERS_ARP  = ["IP address", "Hostname"]
 _INTF_WIDTHS_ARP   = [22,              26]
 
 
+def _split_to_fit(*columns: list[str]) -> list[tuple[list[str], ...]]:
+    """Split parallel lists at the same positions so each fits in one cell.
+
+    MACs, IPs, hostnames and assignments align by position, so they must always
+    break together. Returns one group of slices per worksheet row.
+    """
+    groups = []
+    start = 0
+    lengths = [0] * len(columns)
+    for index, values in enumerate(zip(*columns)):
+        lengths = [length + len(value) + 2 for length, value in zip(lengths, values)]
+        if index > start and max(lengths) > MAX_CELL_CHARS:
+            groups.append(tuple(column[start:index] for column in columns))
+            start = index
+            lengths = [len(value) + 2 for value in values]
+    groups.append(tuple(column[start:] for column in columns))
+    return groups
+
+
 def _write_interfaces_sheet(
     wb: Workbook,
     data: ParsedSwitchData,
@@ -132,7 +154,8 @@ def _write_interfaces_sheet(
     col_span = f"A2:{get_column_letter(num_cols)}2"
     ws.merge_cells(col_span)
     title_cell = ws["A2"]
-    _set_literal_text(title_cell, f"{data.model or 'Unknown model'}  |  {data.hostname or data.host}  |  {data.host}  |  Polled: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+    polled = data.polled_at.strftime("%Y-%m-%d %H:%M") if data.polled_at else "Unknown"
+    _set_literal_text(title_cell, f"{data.model or 'Unknown model'}  |  {data.hostname or data.host}  |  {data.host}  |  Polled: {polled}")
     title_cell.font = Font(bold=True, size=11, color=COLOUR_HEADER)
     title_cell.alignment = Alignment(horizontal="left", vertical="center")
     ws.row_dimensions[2].height = 22
@@ -156,44 +179,42 @@ def _write_interfaces_sheet(
     # --- Data rows ---
     for intf in data.interfaces:
         macs_list = port_macs.get(intf.port, [])
-        macs = ", ".join(macs_list)
-        neighbors = port_neighbors.get(intf.port, [])
-        row = [
-            intf.port,
-            intf.link,
-            intf.state,
-            intf.duplex,
-            intf.speed,
-            intf.untagged_vlan,
-            intf.tagged_vlans,
-            macs,
-        ]
+        address_columns = [macs_list]
         if arp_table is not None:
-            ips       = arp_table.resolve_ips(macs_list)
-            hostnames = arp_table.resolve_hostnames(macs_list)
-            row.append(", ".join(ips))
-            row.append(", ".join(hostnames))
-            assignments = arp_table.resolve_assignments(macs_list)
+            address_columns += [
+                arp_table.resolve_ips(macs_list),
+                arp_table.resolve_hostnames(macs_list),
+                arp_table.resolve_assignments(macs_list),
+            ]
         else:
-            assignments = ["Unknown"] * len(macs_list)
-        row.append(", ".join(assignments))
-        row.extend([
-            ", ".join(n.protocol for n in neighbors),
-            ", ".join(n.device_id for n in neighbors),
-            ", ".join(n.management_ip for n in neighbors),
-            ", ".join(n.remote_port for n in neighbors),
-            ", ".join(n.platform for n in neighbors),
-        ])
-        row.append(intf.description)
-        _append_literal_row(ws, row)
-        row_idx = ws.max_row
+            address_columns.append(["Unknown"] * len(macs_list))
+        neighbors = port_neighbors.get(intf.port, [])
         fill = _link_fill(intf.link)
-        for col in range(1, len(row) + 1):
-            cell = ws.cell(row=row_idx, column=col)
-            cell.fill = fill
-            cell.border = BORDER
-            cell.alignment = Alignment(vertical="center")
-            cell.font = Font(size=10)
+
+        # A busy uplink can hold more MACs than one cell allows. Continue on
+        # further rows for the same port rather than losing the remainder.
+        for addresses in _split_to_fit(*address_columns):
+            _append_literal_row(ws, [
+                intf.port,
+                intf.link,
+                intf.state,
+                intf.duplex,
+                intf.speed,
+                intf.untagged_vlan,
+                intf.tagged_vlans,
+                *(", ".join(values) for values in addresses),
+                ", ".join(n.protocol for n in neighbors),
+                ", ".join(n.device_id for n in neighbors),
+                ", ".join(n.management_ip for n in neighbors),
+                ", ".join(n.remote_port for n in neighbors),
+                ", ".join(n.platform for n in neighbors),
+                intf.description,
+            ])
+            for cell in ws[ws.max_row]:
+                cell.fill = fill
+                cell.border = BORDER
+                cell.alignment = Alignment(vertical="center")
+                cell.font = Font(size=10)
 
     _set_col_widths(ws, widths)
     ws.freeze_panes = "A5"
@@ -294,9 +315,9 @@ def _write_summary_sheet(
 
     headers = [
         "Switch", "Host", "Model", "Firmware", "Total Ports", "Up", "Down",
-        "Disabled", "Main", "RAW", "LAG",
+        "Disabled", "Main", "RAW", "LAG", "Collection notes",
     ]
-    widths = [20, 18, 24, 16, 12, 8, 8, 10, 10, 10, 10]
+    widths = [20, 18, 24, 16, 12, 8, 8, 10, 10, 10, 10, 50]
 
     ws.append(headers)
     for col, h in enumerate(headers, start=1):
@@ -320,6 +341,7 @@ def _write_summary_sheet(
             "",
             "",
             "",
+            f"Incomplete: {'; '.join(data.warnings)}" if data.warnings else "",
         ])
         row_idx = ws.max_row
         for col in range(1, len(headers) + 1):

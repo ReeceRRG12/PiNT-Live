@@ -86,7 +86,7 @@ def _split_actmode(actmode: str) -> tuple[str, str]:
     speed_mbps = int(m.group(1))
     duplex = "Full" if m.group(2).upper() == "FDX" else "Half"
     if speed_mbps >= 1000:
-        speed = f"{speed_mbps // 1000}G"
+        speed = f"{speed_mbps / 1000:g}G"  # keeps 2.5G distinct from 2G
     else:
         speed = f"{speed_mbps}M"
     return speed, duplex

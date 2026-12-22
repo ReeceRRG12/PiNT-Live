@@ -1,6 +1,7 @@
 """Shared data models used across all vendor collectors and parsers."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Optional
 
 
@@ -74,3 +75,5 @@ class ParsedSwitchData:
     lags: list[LagEntry] = field(default_factory=list)
     neighbors: list[NeighborEntry] = field(default_factory=list)
     raw_outputs: dict[str, str] = field(default_factory=dict)
+    polled_at: Optional[datetime] = None
+    warnings: list[str] = field(default_factory=list)   # why data may be incomplete

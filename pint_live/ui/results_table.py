@@ -106,7 +106,8 @@ class ResultsTable(ctk.CTkFrame):
                 if not _matches_row(switch, row_values, query, link_filter):
                     continue
                 if parent is None:
-                    name = switch.hostname or switch.host
+                    # The mark goes first because long headings are clipped.
+                    name = ("⚠ " if switch.warnings else "") + (switch.hostname or switch.host)
                     details = " · ".join(
                         value for value in (switch.host if switch.hostname else "", switch.model) if value
                     )

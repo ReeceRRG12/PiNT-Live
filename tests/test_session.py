@@ -2,8 +2,9 @@ import unittest
 from unittest.mock import patch
 
 from netmiko import ConnectHandler
+from netmiko.exceptions import ReadTimeout
 
-from pint_live.core.session import Credentials, SwitchTarget, open_session
+from pint_live.core.session import Credentials, SessionError, SwitchTarget, open_session
 from pint_live.vendors import REGISTRY
 
 
@@ -35,6 +36,17 @@ class SessionPortTests(unittest.TestCase):
                     target, REGISTRY["Ruckus"][f"device_type_{protocol}"],
                 )
                 self.assertEqual(connection.port, 2223)
+
+    def test_read_timeout_while_connecting_stays_retryable(self):
+        target = SwitchTarget("192.0.2.1", Credentials("user", "password"))
+        for raised, expected in [
+            (ReadTimeout("prompt not found"), ReadTimeout),
+            (RuntimeError("no matching key exchange"), SessionError),
+        ]:
+            with self.subTest(raised=raised), patch(
+                "pint_live.core.session.ConnectHandler", side_effect=raised,
+            ), self.assertRaises(expected):
+                open_session(target)
 
 
 if __name__ == "__main__":

@@ -43,6 +43,31 @@ class RuckusVlanNameTests(unittest.TestCase):
                 )
 
 
+class RuckusReportedPvidTests(unittest.TestCase):
+    CONFIG = (
+        "vlan 1 name DEFAULT-VLAN by port\n!\n"
+        "vlan 10 name USERS by port\n untagged ethe 1/1/20\n!\n"
+        "vlan 20 name SERVERS by port\n tagged ethe 1/1/21\n!\n"
+    )
+
+    def test_unlisted_port_uses_the_pvid_the_switch_reported(self):
+        ports = {i.port: (i.untagged_vlan, i.tagged_vlans) for i in parse(_raw(self.CONFIG)).interfaces}
+        self.assertEqual(ports, {
+            "1/1/1": ("1 (DEFAULT-VLAN)", ""),
+            "1/1/20": ("10 (USERS)", ""),
+            "1/1/21": ("", "20 (SERVERS)"),
+        })
+
+    def test_tagged_or_missing_pvid_is_not_reported_as_an_untagged_vlan(self):
+        for tag, pvid in [("Yes", "1"), ("No", "N/A"), ("No", "None")]:
+            with self.subTest(tag=tag, pvid=pvid):
+                raw = _raw(self.CONFIG, ports=("1/1/1",))
+                raw.interfaces_output = raw.interfaces_output.replace("No  1 ", f"{tag}  {pvid} ")
+                interface = parse(raw).interfaces[0]
+                self.assertEqual((interface.tag, interface.pvid), (tag, pvid))
+                self.assertEqual(interface.untagged_vlan, "")
+
+
 _LAG = "lag UPLINK dynamic id 6\n ports ethe 1/1/20 to 1/1/21\n!\n"
 
 
@@ -71,7 +96,8 @@ class RuckusLagMemberVlanTests(unittest.TestCase):
             lag_output='=== LAG "UPLINK" ID 6 (dynamic Deployed) ===\n   Ports: e 1/1/20 to 1/1/21\n',
         ))
         self.assertEqual(self._vlans(data)["1/1/21"], ("", "20 (SERVERS)"))
-        self.assertEqual(self._vlans(data)["1/1/1"], ("", ""))
+        # Not listed under any VLAN, so the PVID the switch reported is used.
+        self.assertEqual(self._vlans(data)["1/1/1"], ("1", ""))
 
     def test_vlan_listing_both_the_lag_and_its_ports_is_reported_once(self):
         data = parse(_raw(

@@ -386,7 +386,10 @@ class PintLiveApp(ctk.CTk):
                     self._on_poll_finished(msg[1], msg[2], msg[3], msg[4])
         except queue.Empty:
             pass
-        self.after(100, self._drain_message_queue)
+        finally:
+            # Keep draining after a handler error, which Tk still reports.
+            # Otherwise the app would stay on "Polling…" until restarted.
+            self.after(100, self._drain_message_queue)
 
     def _on_poll_finished(
         self,
@@ -420,10 +423,18 @@ class PintLiveApp(ctk.CTk):
                 f"Stopped: {len(self._poll_results)} switch(es) completed"
                 if stopped else f"Done: {len(self._poll_results)} switch(es) collected"
             )
+            incomplete = [switch for switch in self._poll_results if switch.warnings]
+            if len(incomplete) == 1:
+                switch = incomplete[0]
+                summary += (
+                    f", 1 incomplete: {switch.hostname or switch.host} ({'; '.join(switch.warnings)})"
+                )
+            elif incomplete:
+                summary += f", {len(incomplete)} incomplete (marked ⚠, reasons in the Excel Summary)"
             if errors:
                 summary += f", {len(errors)} failed"
             self._sidebar.set_status(
-                summary, theme.WARNING if stopped or errors else theme.LINK_UP,
+                summary, theme.WARNING if stopped or errors or incomplete else theme.LINK_UP,
             )
         else:
             message = (
@@ -450,7 +461,13 @@ class PintLiveApp(ctk.CTk):
     def _apply_arp_table(self, table: ArpTable | None) -> None:
         """Push the combined ARP/DHCP address table into the results view."""
         self._results_table.set_arp_table(table)
-        if self._poll_results:
+        if self._polling:
+            # A retry keeps earlier results on screen. Redraw their rows to
+            # match the new columns without disturbing the polling status.
+            self._results_table.populate(
+                self._poll_results, self._search.get(), self._link_filter.get(),
+            )
+        elif self._poll_results:
             self._refresh_results()
 
     def _load_arp_file(self) -> ArpTable | None:

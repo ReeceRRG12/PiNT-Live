@@ -189,6 +189,10 @@ def _normalize_port(name: str) -> str:
         ("TwentyFiveGigE", "Twe"),
         ("FortyGigabitEthernet", "Fo"),
         ("HundredGigE", "Hu"),
+        ("TwoGigabitEthernet", "Tw"),
+        ("FiveGigabitEthernet", "Fi"),
+        ("AppGigabitEthernet", "Ap"),
+        ("Port-channel", "Po"),
     ]
     for full, short in abbrevs:
         if name.lower().startswith(full.lower()):
@@ -252,7 +256,7 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
                 except ValueError:
                     # A malformed/truncated line must not discard port data
                     # or replace a previously recognised allowed-VLAN list.
-                    pass
+                    cfg["allowed_unreadable"] = True
         dm = _DESC_RE.match(line)
         if dm:
             intf_config[current_intf]["description"] = dm.group(1).strip()
@@ -264,9 +268,16 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
 
     for intf in data.interfaces:
         cfg = intf_config.get(intf.port, {})
-        # Backfill description from running config if not already set
-        if not intf.description and cfg.get("description"):
+        # The status table truncates names to 18 characters, so prefer the
+        # full description from the running config when there is one.
+        if cfg.get("description"):
             intf.description = cfg["description"]
+        # IOS omits default trunk settings from the running config. Only assume
+        # them when this port's configuration was collected and understood.
+        if intf.tag == "Yes" and intf.port in intf_config:
+            cfg.setdefault("native", "1")
+            if not cfg.get("allowed_unreadable"):
+                cfg.setdefault("allowed", set(_ALL_VLANS))
         # Access and trunk settings can coexist in the saved configuration.
         # Use the observed port mode so an inactive access setting cannot
         # override a trunk's native VLAN, or vice versa. The status table also

@@ -1,11 +1,12 @@
 import threading
 import unittest
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 from netmiko.exceptions import ReadTimeout
 
-from pint_live.core.polling import PollCancelled, run_poll
+from pint_live.core.polling import PollCancelled, collection_warnings, run_poll
 from pint_live.core.session import Credentials
 from pint_live.models import InterfaceEntry, ParsedSwitchData
 
@@ -29,6 +30,48 @@ def _job(host, collect, row_id=None):
     if row_id is not None:
         job["row_id"] = row_id
     return job
+
+
+class IncompleteCollectionTests(unittest.TestCase):
+    def test_refused_commands_are_recognised_for_each_vendor(self):
+        for output in [
+            "show running-config\n         ^\n% Invalid input detected at '^' marker.\n",
+            "% Authorization failed.",
+            "Command authorization failed",
+            "Invalid input -> running-config\nType ? for a list",
+            "Invalid input: running-config",
+        ]:
+            with self.subTest(output=output):
+                self.assertEqual(
+                    collection_warnings({"show running-config": output}),
+                    ["show running-config was refused"],
+                )
+
+    def test_real_output_and_empty_optional_tables_are_not_flagged(self):
+        config = "hostname SW\nbanner motd ^\nNot authorized? Permission denied.\n^\n" + "!\n" * 10
+        self.assertEqual(collection_warnings({"show running-config": config, "show lag": ""}), [])
+        self.assertEqual(
+            collection_warnings({"show running-config": " \n"}),
+            ["show running-config returned nothing"],
+        )
+
+    def test_partial_switch_is_kept_but_not_announced_as_a_success(self):
+        def collect(connection, host, stop_requested):
+            parsed = _parsed(host)
+            parsed.raw_outputs = {"show running-config": "% Invalid input detected"}
+            return parsed
+
+        statuses = []
+        before = datetime.now()
+        results, errors, _, _ = run_poll(
+            [_job("192.0.2.1", collect)], threading.Event(), 1, lambda *args, **kwargs: Mock(),
+            lambda text, level: statuses.append((text, level)), lambda progress: None,
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(results[0].warnings, ["show running-config was refused"])
+        self.assertTrue(before <= results[0].polled_at <= datetime.now())
+        self.assertEqual(statuses[-1][1], "warning")
+        self.assertIn("show running-config was refused", statuses[-1][0])
 
 
 class ConcurrentPollingTests(unittest.TestCase):
