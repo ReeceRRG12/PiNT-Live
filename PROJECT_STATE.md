@@ -6,7 +6,7 @@
 - **Current deliverable** is the stable v0.9.0 release on GitHub: save, reopen and compare polls.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release in progress.** See the v0.9.0 checkpoint below. Open findings for Codex are also listed below.
+- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.0 manually. Open findings for Codex are listed below.
 
 ## Open findings for Codex, 22 December 2026
 
@@ -42,6 +42,7 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 **Added 22 December 2026, from real Ruckus output**
 
 19. Ruckus switches without CDP support refuse `show cdp neighbors detail`, so v0.8.1 marks each of them ⚠ incomplete even when everything else was collected. On a site where no switch supports it, every switch is marked and the warning stops being useful.
+20. The comparison table keeps fixed column widths. In a window wider than about 1,240 pixels it leaves empty space on the right while long Before and After values stay clipped. Selecting a row shows them in full. Letting those two columns stretch (`ui/tree_table.py`) would use the space.
 
 The most useful next step is one sanitised capture each from an HP switch with a LAG, a Cisco switch and a Ruckus stack.
 
@@ -55,6 +56,14 @@ The most useful next step is one sanitised capture each from an HP switch with a
   - The real Windows file dialogs opened and saved a poll. They added the `.json` extension and handled a path containing `£`.
   - The packaged x64 EXE built, passed its startup check and contains the new modules.
 - A capture taller than the guest's screen showed a white strip. It was only the part off the screen, and it painted normally once moved into view.
+- `main` was fast-forwarded to the branch. `main`, the branch and annotated tag `v0.9.0` were pushed together at `40475ae`.
+- [Native run 51178062098](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51178062098) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 209 tests and started the packaged app with the correct update target.
+- Published at 21:53 UTC on 22 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.0 for the right processor. The published Apple Silicon app passed its startup check on this Mac.
+- The updater in v0.8.0 and v0.8.1 offers v0.9.0 for all three packages. v0.8.1 downloaded and verified the Apple Silicon DMG.
+- Evidence is in the ignored `dist/release/v0.9.0/`.
+- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.0 at 21:55 UTC, from website commit `dc4298d`. It adds a Compare polls section and a screenshot made from invented sample data.
+- Not tested: live switches. The published Windows EXE and Intel DMG were started only by their build jobs.
+- **Next action:** compare two live polls around the next real cutover. Then agree with Reece which open findings to take on.
 
 ## Checkpoint, save and compare polls, 22 December 2026
 

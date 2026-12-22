@@ -42,6 +42,8 @@ Each package has a matching SHA-256 file. The builds are not publisher-signed or
 
 Comparisons were checked with synthetic data and with Ruckus output collected earlier, not on live switches. HP/Aruba and Cisco comparisons have only been tested with synthetic data.
 
+[All three native builds](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51178062098) passed 209 tests each and started the packaged app with the correct update target. The published downloads matched their sizes, SHA-256 files and GitHub digests. Both Mac disk images passed integrity checks.
+
 ---
 
 ## v0.8.1 (Stable) · More accurate switch data
