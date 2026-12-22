@@ -18,8 +18,9 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 - **Multi-switch polling** — provide a list of IPs and credentials, PiNT Live connects to each one automatically over SSH (or Telnet, with a warning)
 - **Mixed-vendor polling in one run** — each switch can be set to **Ruckus**, **Cisco IOS / IOS-XE**, or **HP/Aruba ProCurve** independently, with the correct command set used for each
-- **Per-switch or shared credentials** — use one username/password for the whole site, or override per switch via the **Configure all switches…** modal
+- **Per-switch or shared credentials** — use one username/password for the whole site, or override per switch in **Credentials & vendors…**
 - **Resilient site polling** — a failed switch is recorded without breaking the chain; transient read timeouts receive one clean reconnect/retry, and every session is closed reliably
+- **Incomplete data is marked**: if a switch refuses a command, its other data is kept, it is marked ⚠ in the results, and the reason appears under **Collection notes** on the Excel Summary
 - **Stop control** — cooperatively stop between commands or switches while preserving completed results
 - **Live data collection** — collects version/system, interface, MAC-table, running configuration, and Ruckus LAG and LLDP/CDP neighbour information using vendor-appropriate commands
 - **Ruckus LAG visibility** — maps LAG names and IDs to physical members, member health, and tagged/untagged VLANs
@@ -35,19 +36,19 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v0.8.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.0). No Python installation needed.
+[**Download PiNT Live v0.8.1 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.1). No Python installation needed.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 10/11, x64 | `PiNT-Live-v0.8.0-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS, Apple Silicon (M-series) | `PiNT-Live-v0.8.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS, Intel | `PiNT-Live-v0.8.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 10/11, x64 | `PiNT-Live-v0.8.1-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS, Apple Silicon (M-series) | `PiNT-Live-v0.8.1-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS, Intel | `PiNT-Live-v0.8.1-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The macOS build workflow targets macOS 15; older versions are not yet validated. Live-switch, real Windows DHCP export and interactive Windows validation remain outstanding.
 
 ### Checking for updates
 
-If you have v0.7.0 or earlier, download and install v0.8.0 manually first. You can then check for future releases from PiNT Live.
+If you have v0.8.0, you can get v0.8.1 from **About → Check for updates**. If you have v0.7.0 or earlier, download and install v0.8.1 manually first. You can then check for future releases from PiNT Live.
 
 1. Open **About** and select **Check for updates**. **Check automatically on launch** is off by default. If enabled, it checks once in the background each time the app starts. Automatic checks stay quiet when offline or up to date.
 2. Review the installed and available versions, notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Not now** to dismiss the offer or **Download update** to choose a folder.
@@ -156,7 +157,7 @@ Optional raw-output worksheets can contain the complete running configuration, i
 pint-live/
 ├── core/           # SSH connections, session management
 ├── collectors/     # Per-vendor command sets and data collection
-├── parsers/        # TextFSM / NAPALM output parsing
+├── parsers/        # Per-vendor CLI output parsing
 ├── exporters/      # Excel workbook generation
 └── ui/             # Desktop GUI and reusable interface components
 ```
@@ -165,7 +166,7 @@ pint-live/
 
 ## 🚧 Status
 
-**v0.8.0 (stable)** adds optional checks for stable releases and verified downloads. Installation remains manual. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
+**v0.8.1 (stable)** fixes missing or misleading VLAN, description and MAC data in results and exports, and marks switches whose data is incomplete. The fixes are tested with synthetic switch output only. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
 
 ---
 

@@ -6,7 +6,7 @@ on:
       tag:
         description: Existing release tag to build
         required: true
-        default: v0.8.0
+        default: v0.8.1
       publish:
         description: Publish the release after all native builds pass
         type: boolean

@@ -2,14 +2,54 @@
 
 ---
 
-## Unreleased
+## v0.8.1 (Stable) · More accurate switch data
 
-- HP/Aruba: stacked and modular port ranges such as `1/1-1/24` no longer make the whole switch fail. A range spanning different modules keeps its two end ports instead of guessing the ports between them.
-- Cisco: ports whose names fill the 18-character column are no longer missing from results and exports.
-- Ruckus: quoted VLAN names containing spaces, such as `"Guest WiFi"`, are read in full and without the quotes.
-- Ruckus: VLANs assigned to a LAG now also appear on its member ports in the results and port worksheet.
+Released 22 December 2026. [Download v0.8.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.1) for Windows x64, Apple Silicon or Intel Mac.
 
-Tested with synthetic switch output only.
+This maintenance release fixes ports, VLANs, descriptions and MAC addresses that could be missing or misleading in results and Excel exports. If you documented a site with an earlier version, poll it again to pick up the corrections.
+
+**Upgrading from v0.8.0?** Use **About → Check for updates**. From v0.7.0 or earlier, download the v0.8.1 package for your computer and install it manually.
+
+### All vendors
+
+- Refused commands are no longer hidden. If a switch rejects a command such as `show running-config`, its other data is kept, it is marked ⚠ in the results, and the reason appears in a new **Collection notes** column on the Excel Summary.
+- A response timeout while connecting now gets the same single retry as one during collection.
+
+### Cisco IOS
+
+- Ports whose names fill the 18-character column are no longer missing, and longer descriptions are exported in full.
+- Port-channel, 2.5G and 5G interfaces now show their trunk VLANs. Trunks left on default settings show native VLAN 1 and all VLANs allowed instead of blanks.
+
+### Ruckus ICX
+
+- Untagged ports that the configuration does not list under a VLAN now show the PVID reported by the switch.
+- VLANs assigned to a LAG now also appear on its member ports.
+- Quoted VLAN names containing spaces, such as `"Guest WiFi"`, are read in full and without the quotes.
+
+### HP/Aruba
+
+- Stacked and modular port ranges such as `1/1-1/24` no longer make the whole switch fail. A range spanning different modules keeps its two end ports instead of guessing the ports between them.
+- 2.5G links are no longer shown as 2G.
+
+### Excel and app
+
+- The **Polled** time is when the switch was polled, not when the workbook was exported.
+- A port with more MAC addresses than one cell can hold continues on further rows instead of losing the rest.
+- Loading ARP or DHCP files during a retry no longer shows values under the wrong headings.
+- An error while updating the display no longer stops later progress and results from appearing.
+
+### Installation
+
+Export any results you want to keep and quit PiNT Live before switching versions.
+
+- **Windows x64** users can run the new portable EXE.
+- **Mac** users should choose the Apple Silicon or Intel DMG, open it and drag PiNT Live into Applications.
+
+Each package has a matching SHA-256 file. The builds are not publisher-signed or Apple-notarised. Follow your operating system’s security prompts.
+
+### Validation
+
+These fixes are tested with synthetic switch output only. They have not been checked against live switches. Cisco IOS support has not yet been tested on real hardware in any version.
 
 ---
 
