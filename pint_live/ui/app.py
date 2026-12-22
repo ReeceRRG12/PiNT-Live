@@ -290,8 +290,10 @@ class PintLiveApp(ctk.CTk):
         shown = self._results_table.populate(
             self._poll_results, self._search.get(), self._link_filter.get(),
         )
-        total = sum(len(switch.interfaces) for switch in self._poll_results)
-        self._results_caption.configure(text=f"{shown:,} of {total:,} ports shown\nExport includes all results")
+        ports = sum(len(switch.interfaces) for switch in self._poll_results)
+        total = sum(len(switch.ports_and_lags) for switch in self._poll_results)
+        rows = "ports" if total == ports else "ports and LAGs"
+        self._results_caption.configure(text=f"{shown:,} of {total:,} {rows} shown\nExport includes all results")
         if shown:
             self._empty_state.place_forget()
         elif self._poll_results:

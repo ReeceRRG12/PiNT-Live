@@ -177,7 +177,7 @@ def _write_interfaces_sheet(
         port_neighbors.setdefault(neighbor.local_port, []).append(neighbor)
 
     # --- Data rows ---
-    for intf in data.interfaces:
+    for intf in data.ports_and_lags:
         macs_list = port_macs.get(intf.port, [])
         address_columns = [macs_list]
         if arp_table is not None:

@@ -93,7 +93,8 @@ class ExcelExportTests(unittest.TestCase):
                     (main, "J5", "=arp-host"), (main, "L5", "=protocol"),
                     (main, "M5", "=device"), (main, "N5", "=address"),
                     (main, "O5", "=port"), (main, "P5", "=platform"),
-                    (main, "Q5", "=1+1"), (lag, "B3", "=lag"),
+                    (main, "Q5", "=1+1"), (main, "A6", "=interface"),
+                    (main, "Q6", "=lag"), (lag, "B3", "=lag"),
                     (lag, "C3", "=mode"), (lag, "E3", "=interface"),
                     (raw, "A5", "=command"), (raw, "C5", "=raw-output"),
                     (raw, "C6", "#N/A"),
@@ -105,8 +106,33 @@ class ExcelExportTests(unittest.TestCase):
                     self.assertEqual(summary[address].value, expected)
                     self.assertEqual(summary[address].data_type, "n")
                 self.assertEqual(raw["B5"].data_type, "n")
-                self.assertEqual(main.auto_filter.ref, "A4:Q5")
+                self.assertEqual(main.auto_filter.ref, "A4:Q6")
                 self.assertEqual(main["A2"].data_type, "s")
+            finally:
+                workbook.close()
+
+    def test_macs_learned_on_a_lag_are_exported_against_the_lag(self):
+        device = ParsedSwitchData(
+            host="10.0.0.1", hostname="SW-01", interfaces=[_interface(), _interface(port="1/1/2")],
+            mac_table=[MacEntry("0000.0000.0001", "lg6", "20", "Dynamic")],
+            lags=[LagEntry(
+                "6", "UPLINK", interface="lg6", members=["1/1/2"], untagged_vlan="1",
+                tagged_vlans="20 (SERVERS)", link="Up", state="Forward", duplex="Full", speed="2G",
+            )],
+        )
+        arp = ArpTable(entries=[ArpEntry("10.0.0.5", "000000000001", "ap-01", "DHCP lease")])
+        with tempfile.TemporaryDirectory() as directory:
+            workbook = load_workbook(export([device], Path(directory) / "lag.xlsx", arp_table=arp))
+            try:
+                rows = [[cell.value for cell in row] for row in workbook["SW-01"].iter_rows(min_row=5)]
+                self.assertEqual([row[0] for row in rows], ["1/1/1", "1/1/2", "lg6"])
+                self.assertEqual(rows[2][:11], [
+                    "lg6", "Up", "Forward", "Full", "2G", "1", "20 (SERVERS)",
+                    "0000.0000.0001", "10.0.0.5", "ap-01", "DHCP lease",
+                ])
+                self.assertEqual(rows[2][-1], "UPLINK")
+                # Port totals count real ports only.
+                self.assertEqual([cell.value for cell in workbook["Summary"][2][4:8]], [2, 2, 0, 0])
             finally:
                 workbook.close()
 

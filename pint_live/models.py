@@ -52,6 +52,11 @@ class LagEntry:
     member_states: dict[str, str] = field(default_factory=dict)
     untagged_vlan: str = ""
     tagged_vlans: str = ""
+    # Reported for the LAG as a whole. Polls saved by older versions lack these.
+    link: str = ""
+    state: str = ""
+    duplex: str = ""
+    speed: str = ""
 
 
 @dataclass
@@ -79,6 +84,24 @@ class ParsedSwitchData:
     raw_outputs: dict[str, str] = field(default_factory=dict)
     polled_at: Optional[datetime] = None
     warnings: list[str] = field(default_factory=list)   # why data may be incomplete
+
+    @property
+    def ports_and_lags(self) -> list[InterfaceEntry]:
+        """The ports, then a row for each LAG.
+
+        MACs learned on a LAG are listed against the LAG, not against its ports.
+        LAGs stay out of ``interfaces`` so that port totals count only real ports.
+        """
+        up = {interface.port for interface in self.interfaces if interface.link == "Up"}
+        return self.interfaces + [
+            InterfaceEntry(
+                port=lag.interface,
+                link=lag.link or ("Down" if up.isdisjoint(lag.members) else "Up"),
+                state=lag.state, duplex=lag.duplex, speed=lag.speed, tag="", pvid="",
+                description=lag.name, untagged_vlan=lag.untagged_vlan, tagged_vlans=lag.tagged_vlans,
+            )
+            for lag in sorted(self.lags, key=lambda lag: int(lag.lag_id)) if lag.interface
+        ]
 
 
 @dataclass

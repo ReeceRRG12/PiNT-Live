@@ -22,7 +22,10 @@ def _poll():
             interfaces=[InterfaceEntry("1/1/1", "Up", "Forward", "Full", "1G", "No", "1", "=1+1", "10 (USERS)", "20")],
             mac_table=[MacEntry("0000.0000.0001", "1/1/1", "10", "Dynamic")],
             vlans=[VlanEntry("10", "USERS", ["1/1/2"], ["1/1/1"], ["1"], [])],
-            lags=[LagEntry("1", "UPLINK", "Dynamic", True, "lg1", members=["1/1/1"], member_states={"1/1/1": "Up"})],
+            lags=[LagEntry(
+                "1", "UPLINK", "Dynamic", True, "lg1", members=["1/1/1"], member_states={"1/1/1": "Up"},
+                link="Up", state="Forward", duplex="Full", speed="1G",
+            )],
             neighbors=[NeighborEntry("LLDP", "1/1/1", "CORE", "192.0.2.250", "1/1/48")],
             raw_outputs={"show running-config": "enable super-user-password SECRET-HASH"},
             polled_at=datetime(2026, 10, 13, 14, 12, 18, 5), warnings=["show lag was refused"],
@@ -81,6 +84,30 @@ class SavedPollTests(unittest.TestCase):
         self.path.write_text(json.dumps(document), encoding="utf-8-sig")
         loaded = load_poll(self.path)
         self.assertEqual((loaded.unpolled, loaded.switches[0].lags), ([], []))
+
+    def test_lag_in_an_older_poll_takes_its_link_from_its_ports(self):
+        document = self._document()
+        switch = document["switches"][0]
+        for name in ("link", "state", "duplex", "speed"):
+            del switch["lags"][0][name]
+        for link, expected in (("Up", "Up"), ("Down", "Down"), ("Disabled", "Down")):
+            with self.subTest(link=link):
+                switch["interfaces"][0]["link"] = link
+                self.path.write_text(json.dumps(document), encoding="utf-8")
+                row = load_poll(self.path).switches[0].ports_and_lags[-1]
+                self.assertEqual((row.port, row.link, row.speed, row.description), ("lg1", expected, "", "UPLINK"))
+
+    def test_lag_an_older_poll_left_unnamed_is_matched_to_its_macs(self):
+        document = self._document()
+        switch = document["switches"][0]
+        switch["lags"][0]["interface"] = ""
+        # Older FastIron lists the MACs against a port, so that LAG has no row.
+        for port, expected in (("lg1", ["1/1/1", "lg1"]), ("1/1/1", ["1/1/1"])):
+            with self.subTest(port=port):
+                switch["mac_table"][0]["port"] = port
+                self.path.write_text(json.dumps(document), encoding="utf-8")
+                rows = load_poll(self.path).switches[0].ports_and_lags
+                self.assertEqual([row.port for row in rows], expected)
 
     def test_newer_format_asks_for_an_update(self):
         self._document(format_version=2)

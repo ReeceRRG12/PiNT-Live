@@ -31,9 +31,10 @@ def _parse_version(output: str, data: ParsedSwitchData) -> None:
 # Port    Link    State   Dupl Speed Trunk Tag Pvid Pri MAC             Name
 # 1/1/1   Up      Forward Full 1G    None  No  1    0   cc4e.24ab.cdef
 # 1/1/48  Up      Forward Full 1G    1     No  1    0   cc4e.24ab.cdef uplink-sw2
+# lg1     Up      Forward Full 2G    1     Yes N/A  0   cc4e.24ab.cdef
 
 _INTF_RE = re.compile(
-    r"^(?P<port>\d+/\d+/\d+)\s+"
+    r"^(?P<port>\d+/\d+/\d+|lg(?P<lag_id>\d+))\s+"
     r"(?P<link>\S+)\s+"
     r"(?P<state>\S+)\s+"
     r"(?P<duplex>\S+)\s+"
@@ -51,7 +52,7 @@ _INTF_RE = re.compile(
 def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
     for line in output.splitlines():
         m = _INTF_RE.match(line.strip())
-        if not m:
+        if not m or m.group("lag_id"):
             continue
         data.interfaces.append(InterfaceEntry(
             port=m.group("port"),
@@ -217,6 +218,27 @@ def _parse_lag_config(output: str, data: ParsedSwitchData) -> None:
             members = _parse_port_list(stripped[6:])
             if members:
                 current.members = members
+
+
+def _parse_lag_interfaces(output: str, data: ParsedSwitchData) -> None:
+    """Add what ``show interfaces brief`` reports for each LAG as a whole.
+
+    The lgN name is what ties a LAG to its MACs, and ``show lag`` can be empty.
+    """
+    lag_map = {lag.lag_id: lag for lag in data.lags}
+    for line in output.splitlines():
+        m = _INTF_RE.match(line.strip())
+        if not m or not m.group("lag_id"):
+            continue
+        lag = lag_map.get(m.group("lag_id"))
+        if lag is None:
+            lag = LagEntry(lag_id=m.group("lag_id"), name=(m.group("name") or "").strip())
+            data.lags.append(lag)
+        lag.interface = m.group("port")
+        lag.link = m.group("link").capitalize()
+        lag.state = m.group("state").capitalize()
+        lag.duplex = m.group("duplex")
+        lag.speed = m.group("speed")
 
 
 def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
@@ -410,6 +432,7 @@ def parse(raw) -> ParsedSwitchData:
     _parse_mac_table(raw.mac_table_output, data)
     _parse_lag_output(getattr(raw, "lag_output", ""), data)
     _parse_lag_config(raw.running_config_output, data)
+    _parse_lag_interfaces(raw.interfaces_output, data)
     _parse_running_config(raw.running_config_output, data)
     _parse_neighbors(getattr(raw, "lldp_neighbors_output", ""), "LLDP", data)
     _parse_neighbors(getattr(raw, "cdp_neighbors_output", ""), "CDP", data)

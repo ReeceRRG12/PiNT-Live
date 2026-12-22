@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- Ruckus: MAC addresses learned on a LAG were missing from the results and the Excel export. Each LAG now has its own row after the switch's ports, such as `lg1`, with its MACs, link, speed, VLANs and name. Port totals still count ports only. Polls saved by v0.9.0 or v0.9.1 show these rows too, but without the LAG's speed or duplex.
 - In a wide window, the results table left empty space while switch names and long lists were cut off. It now fills the window, as the comparison table does. Names and addresses get the room they need first.
 
 ### Changed

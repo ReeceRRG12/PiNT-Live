@@ -73,6 +73,12 @@ def load_poll(path: Path) -> Poll:
             raise ValueError("A poll needs at least one switch, each with a time")
     except (TypeError, ValueError) as exc:
         raise SavedPollError("This saved poll is damaged and cannot be opened.") from exc
+    for switch in poll.switches:
+        learned_on = {entry.port for entry in switch.mac_table}
+        for lag in switch.lags:
+            # v0.9.1 and earlier left this blank when ``show lag`` was empty.
+            if not lag.interface and f"lg{lag.lag_id}" in learned_on:
+                lag.interface = f"lg{lag.lag_id}"
     return poll
 
 

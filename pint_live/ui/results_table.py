@@ -75,7 +75,7 @@ class ResultsTable(TreeTable):
             port_macs = _build_port_mac_index(switch)
             parent = None
 
-            for intf in switch.interfaces:
+            for intf in switch.ports_and_lags:
                 macs_list = port_macs.get(intf.port, [])
                 macs      = ", ".join(macs_list)
                 row_values = [

@@ -21,7 +21,7 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 5. Ruckus model: community posts show `HW: Stackable ICX7150-...`, but `_parse_version` accepts only `HW: Ruckus` or `HW: ICX`. **Confirmed on real output, 22 December 2026:** the `Stackable` line leaves the model blank.
 6. Ruckus LLDP: `Chassis ID (MAC address)` and `Port ID (MAC address)` are not mapped, so a neighbour without a system name has a blank ID. This label format is in the existing test fixture.
 7. Ruckus LLDP: two neighbours under one `Local port` heading merge into one entry, and the first is lost.
-8. Ruckus ports reporting `Disable` rather than `Disabled` count as Down. MACs learned on `lgN` match no port row. **Both confirmed on real output, 22 December 2026.** `ERR-DIS` ports count as Down too. Over a tenth of the MAC entries were on `lgN`, and results and exports leave them out.
+8. Ruckus ports reporting `Disable` rather than `Disabled` count as Down, and so do `ERR-DIS` ports. **Confirmed on real output, 22 December 2026.** The other half of this finding, MACs learned on `lgN` missing from results and exports, is **fixed but not released**. See the LAG checkpoint below.
 9. Ruckus tagged ports with no configured untagged VLAN stay blank even when a PVID is reported. Check what FastIron means by the PVID on a tagged port.
 10. Cisco ports with status `monitoring` or `suspended` are dropped, because `_INTF_RE` does not list those words.
 11. Logins that need an enable secret are not supported. v0.8.1 reports the refused command but cannot elevate.
@@ -47,6 +47,25 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 
 The most useful next step is one sanitised capture each from an HP switch with a LAG, a Cisco switch and a Ruckus stack.
 
+## Checkpoint, MACs learned on Ruckus LAGs, 22 December 2026
+
+- Reece asked Claude to fix the missing LAG MACs (finding 8) before releasing the table widths. A commit, push, version change or release was not part of this request.
+- **Cause:** FastIron lists these MACs against the LAG's own interface, `lgN`. `show interfaces brief` has a line for each one beside the ports, but the parser skipped it, so the MACs had no row to appear on.
+- **Fix:** `_parse_lag_interfaces()` reads those lines into `LagEntry`, which gains `link`, `state`, `duplex` and `speed`. `ParsedSwitchData.ports_and_lags` lists the ports, then a row for each LAG. The results table and the main Excel sheet use it.
+- LAGs stay out of `interfaces`, so port totals, links up and comparisons don't change. Their MACs are not copied onto the member ports, because the switch doesn't say which member it learned them on.
+- It also works when `show lag` returns nothing, which one real switch did. Older FastIron has no `lgN` interfaces and lists these MACs against a port, so it gets no LAG rows.
+- **Saved polls:** the format version is unchanged, and v0.9.1 opens files saved by the new code. Files saved by v0.9.0 or v0.9.1 show the LAG rows too. Their link comes from the member ports, and speed and duplex stay blank.
+- Checked:
+  - 224 tests pass on macOS ARM64. They fail for each of 19 faults added on purpose.
+  - On four real Ruckus polls collected earlier, every MAC line in the raw output now appears on the right row, in the results table and in the export. v0.9.1 left out 10% to 13% of them. Port totals are the same.
+  - Comparing those polls gives exactly the results v0.9.1 gave, including with a baseline saved by v0.9.1.
+  - The app itself on Tk 9.0.3 and 8.6.16, with made-up polls: opening old and new files, searching for a LAG's MAC, the Down filter and comparing.
+  - A LAG with 5,000 MACs exports in full, over three rows.
+- Not tested: live switches, a packaged build, or Windows. Nothing in the change is specific to Windows, and the release workflow runs these tests there.
+- Still open: ports reporting `Disable` or `ERR-DIS` (finding 8). HP trunks have the same MAC fault with made-up output, and need real output first (finding 1).
+- Committed on the local branch `fix/results-table-widths`, after `7ee440f`. The version is unchanged.
+- **Next action:** release this with the table widths as v0.9.2, which Reece approved on 22 December 2026.
+
 ## Checkpoint, results table widths, 22 December 2026
 
 - Reece asked Claude to make the main results table fill wide windows too, then to commit it. A push, version change or release was not part of these requests.
@@ -64,7 +83,7 @@ The most useful next step is one sanitised capture each from an HP switch with a
 - On a 1728-pixel Windows screen at 125%, the opening window still scrolls a little and cuts off long names. Maximised, they fit.
 - Not tested: live switches, a packaged build, and Windows scaling other than 125%.
 - Committed on the local branch `fix/results-table-widths`, from `b6ef71a`. Not pushed, merged or released, and the version is unchanged.
-- **Next action:** Reece to decide whether to release this. The next action from v0.9.0 below still stands.
+- **Next action:** Reece chose to fix the LAG MACs before a release. See the checkpoint above. The next action from v0.9.0 below still stands.
 
 ## Active checkpoint, v0.9.1 release, 22 December 2026
 
@@ -195,16 +214,3 @@ The most useful next step is one sanitised capture each from an HP switch with a
 - `PiNT-Live-v0.8.0-macOS-Apple-Silicon.dmg` SHA-256 `00d898091078c9516cf41dd4fd4636b07382872bd2fb3da910da405320a836c8`
 - `PiNT-Live-v0.8.0-macOS-Intel.dmg` SHA-256 `37be4cf53a5e064307297ae2c8e3ef32ac4c563cac2296fd7ac8af33ccf9ba1c`
 - Builds remain unsigned by a publisher and are not Apple-notarised. The weekly allowance was 74% remaining after verification. No changes to previous releases or stable branches.
-
-## Checkpoint, local application updates, 18 December 2026
-
-- Local branch `codex/application-updates` starts at `3eed0aa`. Keep previous release evidence and the untracked Finder file intact.
-- The public GitHub API confirms v0.7.0, three uploaded binaries and matching checksum files. Beta 4 and 5 both have `prerelease=false`, so require stable tags as well as both flags. PyInstaller builds native Windows x64 and separate Apple Silicon and Intel Mac packages.
-- Apple Silicon verification uses an isolated Python 3.14 environment in `/private/tmp/pint-live-updates-20261218`. The repository environments have cloud-backed files. Weekly allowance started at 89% remaining.
-- Reece confirmed v0.8.0 for the local app and package. Publication was deferred until separate approval.
-- This iCloud-backed workspace adds Finder metadata to .app folders, so use byte-checked source copies under `/private/tmp/pint-live-build-20261218` for macOS builds. The local Windows 11 guest is ARM64 and runs the x64 Python interpreter under emulation.
-- v0.8.0 passed 137 tests on both desktops. Mac and Windows Tk checks covered About at 980 × 620, progress at 480 × 400, opt-in persistence, silent offline checks, dismissal, cancellation, failed verification, retry and completion. On the Mac the updater downloaded all three real v0.7.0 assets for a simulated older install, verified the published sizes, digests and checksums, then discarded them without execution.
-- The first Windows frozen test wrote a successful report but timed out on exit. A repeat reported ARM64 for the same x64 binary. Both the packager and updater now check the Windows interpreter ABI with `sysconfig.get_platform()` so an existing x64 process consistently uses x64 while native ARM64 remains unsupported. The corrected guest reported `ARM64`, `win-amd64` and `Windows-x64.exe` together. All 53 build inputs matched between the two build folders and the working tree.
-- The Intel Mac toolchain was unavailable locally. The 19 updater tests requiring only the standard library passed with Intel Python 3.12 under Rosetta, which selected the Apple Silicon package. A full Intel package needs x86_64 static OpenSSL and Rust for cryptography. Keep the existing cryptography version and normal Intel release job.
-- The final Apple Silicon frozen app passed startup and About, version and platform checks, deep ad hoc signature verification and DMG verification. Local SHA-256 is `343c4804622cd398ee8013145049498a4c9fcdfaebd0d6c057b9a388502c4d6c`. The existing release gates remain in place. The final Windows x64 build passed the PE check, frozen startup, About controls and normal exit within the original 90-second limit. SHA-256 is `57289fb4f3801110e5845a7b0db754b875b57c6c4f6a6fe552150a1ec07ba6e5`. Both copied packages passed checksum verification and a simulated v0.7.0 to v0.8.0 download using the actual new package bytes and checksum files.
-- Test packages are separate from published downloads in ignored `dist/local-updates/v0.8.0/`. Reports and Mac view snapshots are under ignored `build/qa-updates/`. Weekly allowance was 80% remaining at the final verification stage. No version tag, push, release or dependency change.

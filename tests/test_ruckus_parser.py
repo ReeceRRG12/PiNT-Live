@@ -71,6 +71,44 @@ class RuckusReportedPvidTests(unittest.TestCase):
 _LAG = "lag UPLINK dynamic id 6\n ports ethe 1/1/20 to 1/1/21\n!\n"
 
 
+class RuckusLagInterfaceTests(unittest.TestCase):
+    def _parse(self, config):
+        raw = _raw(config)
+        raw.interfaces_output += (
+            "lg6     Up      Forward Full 2G    6     Yes N/A  0   cc4e.24ab.cdef\n"
+            "lg10    Down    None    None None  10    Yes N/A  0   cc4e.24ab.cdef\n"
+        )
+        raw.mac_table_output = "0000.0000.0001  lg6     Dynamic   20\n"
+        return parse(raw)
+
+    def test_lag_keeps_its_macs_when_show_lag_is_empty(self):
+        data = self._parse(_LAG + "vlan 20 name SERVERS by port\n tagged lag 6\n!\n")
+        lag = data.lags[0]
+        self.assertEqual((lag.lag_id, lag.name, lag.members), ("6", "UPLINK", ["1/1/20", "1/1/21"]))
+        row = data.ports_and_lags[3]
+        self.assertEqual(row.port, data.mac_table[0].port)
+        self.assertEqual(
+            (row.port, row.link, row.state, row.duplex, row.speed, row.tagged_vlans, row.description),
+            ("lg6", "Up", "Forward", "Full", "2G", "20 (SERVERS)", "UPLINK"),
+        )
+
+    def test_lag_known_only_from_the_interface_list_still_has_a_row(self):
+        data = self._parse("")
+        self.assertEqual(
+            [(row.port, row.link, row.description) for row in data.ports_and_lags[3:]],
+            [("lg6", "Up", ""), ("lg10", "Down", "")],
+        )
+
+    def test_lags_are_not_counted_as_ports(self):
+        self.assertEqual([port.port for port in self._parse(_LAG).interfaces], ["1/1/1", "1/1/20", "1/1/21"])
+
+    def test_lag_the_switch_does_not_name_as_an_interface_has_no_row(self):
+        # Older FastIron lists the MACs against the LAG's first port instead.
+        data = parse(_raw(_LAG))
+        self.assertEqual(len(data.lags), 1)
+        self.assertEqual(data.ports_and_lags, data.interfaces)
+
+
 class RuckusLagMemberVlanTests(unittest.TestCase):
     def _vlans(self, data):
         return {i.port: (i.untagged_vlan, i.tagged_vlans) for i in data.interfaces}

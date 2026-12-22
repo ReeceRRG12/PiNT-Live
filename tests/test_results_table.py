@@ -2,8 +2,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from pint_live.arp import ArpEntry, ArpTable
-from pint_live.models import InterfaceEntry, MacEntry, ParsedSwitchData
+from pint_live.models import InterfaceEntry, LagEntry, MacEntry, ParsedSwitchData
 from pint_live.ui.results_table import ResultsTable
+from tests.test_retry_flow import _app
 
 
 def _interface(port):
@@ -62,6 +63,39 @@ class ResultsTableTests(unittest.TestCase):
         self.assertEqual(len(_render_rows([switch], arp, query="lobby-ap", link_filter="Up")), 1)
         self.assertEqual(_render_rows([switch], arp, query="lobby-ap", link_filter="Down"), [])
         self.assertEqual(len(switch.interfaces), 1)  # Filtering never changes export data.
+
+    def test_macs_learned_on_a_lag_are_shown_and_found_against_the_lag(self):
+        switch = ParsedSwitchData(
+            host="192.0.2.1", interfaces=[_interface("1/1/1")],
+            mac_table=[MacEntry("0000.0000.0001", "lg6", "20", "Dynamic")],
+            lags=[
+                LagEntry("10", "SPARE", interface="lg10", link="Down"),
+                LagEntry("6", "UPLINK", interface="lg6", link="Up", duplex="Full", speed="2G",
+                         untagged_vlan="1", tagged_vlans="20 (SERVERS)"),
+            ],
+        )
+        rows = _render_rows([switch])
+        self.assertEqual([row["text"] for row in rows], ["1/1/1", "lg6", "lg10"])
+        self.assertEqual(
+            rows[1]["values"], ["Up", "2G", "Full", "1", "20 (SERVERS)", "0000.0000.0001", "UPLINK"],
+        )
+        self.assertEqual([row["tags"] for row in rows[1:]], [("up",), ("down",)])
+        self.assertEqual([row["text"] for row in _render_rows([switch], query="0000.0000.0001")], ["lg6"])
+        self.assertEqual([row["text"] for row in _render_rows([switch], link_filter="Down")], ["lg10"])
+
+    def test_caption_mentions_lags_only_when_they_have_rows(self):
+        app = _app()
+        for lags, caption in (
+            ([], "1 of 1 ports shown"),
+            ([LagEntry("6", "UPLINK")], "1 of 1 ports shown"),
+            ([LagEntry("6", "UPLINK", interface="lg6")], "1 of 2 ports and LAGs shown"),
+        ):
+            with self.subTest(caption=caption, lags=len(lags)):
+                app._poll_results = [ParsedSwitchData(host="192.0.2.1", interfaces=[_interface("1/1/1")], lags=lags)]
+                app._refresh_results()
+                self.assertEqual(app._results_caption.configure.call_args.kwargs["text"].splitlines()[0], caption)
+                app._update_metrics()
+                app._metric_values["ports"].configure.assert_called_with(text="1")
 
     def test_empty_switch_groups_are_omitted(self):
         table = object.__new__(ResultsTable)
