@@ -3,11 +3,10 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable** is the stable v0.8.1 maintenance release on GitHub.
+- **Current deliverable** is the stable v0.9.0 release on GitHub: save, reopen and compare polls.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **In progress for the next version:** save, reopen and compare polls, on a local branch. See the first checkpoint below.
-- **Release complete.** Users on v0.8.0 can update from About. Users on v0.7.0 or earlier install v0.8.1 manually. Open findings for Codex are listed below.
+- **Release in progress.** See the v0.9.0 checkpoint below. Open findings for Codex are also listed below.
 
 ## Open findings for Codex, 22 December 2026
 
@@ -46,10 +45,21 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 
 The most useful next step is one sanitised capture each from an HP switch with a LAG, a Cisco switch and a Ruckus stack.
 
-## Active checkpoint, save and compare polls, 22 December 2026
+## Active checkpoint, v0.9.0 release, 22 December 2026
+
+- Reece asked Claude to push the feature branch, make Windows and macOS builds and update the website. Asked which version, Reece chose v0.9.0 stable, which covers the merge into `main`, the tag, the GitHub release and the website update.
+- `feature/compare-polls` was pushed at `50b5942`. Version, workflow default, build usage text, README and release notes agree on 0.9.0.
+- Checked on Windows 11 before the merge, using x64 Python 3.14.8 under emulation on the local ARM64 guest at 125% scaling:
+  - All 209 tests pass, and they pass on macOS ARM64 too.
+  - The app was driven through save, reopen and compare at 1240 × 820 and 980 × 620 with no callback errors.
+  - The real Windows file dialogs opened and saved a poll. They added the `.json` extension and handled a path containing `£`.
+  - The packaged x64 EXE built, passed its startup check and contains the new modules.
+- A capture taller than the guest's screen showed a white strip. It was only the part off the screen, and it painted normally once moved into view.
+
+## Checkpoint, save and compare polls, 22 December 2026
 
 - Reece asked Claude to add saving a poll, reopening it and showing what changed after a cutover. MAC-only differences go in a separate list, and a switch that failed to poll must show as unknown, not removed. A commit, push, version change or release was not part of the request.
-- Work is on local branch `feature/compare-polls`, from `525c85d`. Reece approved a local commit on 22 December 2026. It has not been pushed or merged into `main`, and the version is still 0.8.1.
+- Built on `feature/compare-polls`, from `525c85d`, and released in v0.9.0. See the checkpoint above.
 - New files: `saved_poll.py` (the file format), `compare.py` (matching and differences, without Tk), `ui/compare_view.py`, and `ui/tree_table.py`, which holds the table styling moved out of `ui/results_table.py`. Changed: `models.py` gains `Poll` and `UnpolledSwitch`, and `ui/app.py` gains the footer actions and remembers which switches were not polled.
 - Decisions:
   - A saved poll is a versioned JSON file. It leaves out raw CLI output and never holds credentials. It records every switch that failed or was not reached, with the reason, and the app version that collected it.
@@ -62,9 +72,8 @@ The most useful next step is one sanitised capture each from an HP switch with a
   - Private October 2026 exports with raw sheets were parsed again with the current parsers, saved, reopened and compared as three pairs. An independent count agreed on every pair, and the saved files held none of the configuration secrets. No client data is in this repository.
   - Exports made before v0.8.1 undercount VLAN changes on LAG members, because they left those VLANs blank.
   - The app was driven with anonymised copies at 1240 × 820 and 980 × 620 with no callback errors. The offline source startup check passed.
-- Not tested: live switches, Windows, packaged builds, the native file dialogs, and HP or Cisco comparisons with real output.
+- Not tested: live switches, and HP or Cisco comparisons with real output.
 - Suggested later, not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison.
-- **Next action:** before a release, compare two live polls, check Windows and agree the version number with Reece. The README already describes the feature, so merge the branch as part of that release.
 
 ## Active checkpoint, v0.8.1 release, 22 December 2026
 

@@ -2,21 +2,45 @@
 
 ---
 
-## Unreleased
+## v0.9.0 (Stable) · Save and compare polls
 
-Save a poll, reopen it later and see what changed after a cutover.
+Released 22 December 2026. [Download v0.9.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.0) for Windows x64, Apple Silicon or Intel Mac.
+
+Save a poll before a cutover, poll again afterwards, and PiNT Live lists what changed on each switch and port.
+
+**Upgrading from v0.8.0 or later?** Use **About → Check for updates**. From v0.7.0 or earlier, download the v0.9.0 package for your computer and install it manually.
+
+### Save and reopen
 
 - **Save poll…** keeps the results on screen in a file. **Open poll…** brings them back to search, export or compare.
+- Saved polls leave out credentials and raw CLI output. They still hold addresses, names, VLANs and port descriptions, so handle them as confidential.
+- Excel exports cannot be opened as polls. Save a poll with this version before your next change, because the next poll replaces the results on screen.
+
+### Compare
+
 - **Compare…** checks the results on screen against a saved poll. The earlier poll is always shown as Before.
-- Link, VLAN, speed, LAG, neighbour and description changes are listed by port. Ports where only the MAC addresses differ have their own list, because MAC tables age out.
-- A switch that failed to poll, or that Stop left unreached, shows as Unknown with the reason. It is never reported as removed. Details a switch refused to give are not counted as changes.
+- Link, VLAN, speed, LAG, neighbour and description changes are listed by port. Select a row to read it in full.
+- Ports where only the MAC addresses differ have their own list. MAC tables age out, so a quiet device can look gone without having moved.
+- A switch that failed to poll, or that Stop left unreached, shows as Unknown with the reason. It is never reported as removed.
+- Details a switch refused to give are not counted as changes.
 - Switches are matched by name as well as address, so one given a new management address is still compared.
-- Saved polls leave out credentials and raw CLI output. They still hold addresses, names and VLANs, so handle them as confidential.
+
+### Also changed
+
 - The search box no longer loses its hint when a poll starts.
 
-Excel exports cannot be opened as polls. To compare against today's network after your next change, save a poll with this version first.
+### Installation
 
-Tested with synthetic data and with real Ruckus output collected earlier. Not yet tested on live switches or on Windows.
+Export any results you want to keep and quit PiNT Live before switching versions.
+
+- **Windows x64** users can run the new portable EXE.
+- **Mac** users should choose the Apple Silicon or Intel DMG, open it and drag PiNT Live into Applications.
+
+Each package has a matching SHA-256 file. The builds are not publisher-signed or Apple-notarised. Follow your operating system’s security prompts.
+
+### Validation
+
+Comparisons were checked with synthetic data and with Ruckus output collected earlier, not on live switches. HP/Aruba and Cisco comparisons have only been tested with synthetic data.
 
 ---
 
