@@ -32,7 +32,9 @@ Each package has a matching SHA-256 file. The builds are not publisher-signed or
 
 ### Validation
 
-Checked on macOS and Windows 11 with synthetic data, and with Ruckus output collected earlier. Not checked on live switches.
+Checked on macOS and Windows 11 with synthetic data, and with Ruckus output collected earlier. Not checked on live switches. On Windows, the opening size was checked at 125% display scaling only.
+
+[All three native builds](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51189488376) passed 211 tests each and started the packaged app with the correct update target. The published downloads matched their sizes, SHA-256 files and GitHub digests. Both Mac disk images passed integrity checks.
 
 ---
 

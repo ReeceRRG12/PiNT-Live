@@ -6,7 +6,7 @@
 - **Current deliverable** is the stable v0.9.1 maintenance release on GitHub: a better opening size and a comparison table that fills the window.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release in progress.** See the v0.9.1 checkpoint below. Open findings for Codex are also listed below.
+- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.1 manually. Open findings for Codex are listed below.
 
 ## Open findings for Codex, 22 December 2026
 
@@ -51,7 +51,18 @@ The most useful next step is one sanitised capture each from an HP switch with a
 
 - Reece approved releasing v0.9.1 after Claude set out what that covers: merging `fix/wide-windows` into `main`, the tag, new Windows and Mac builds, and the website update.
 - A maintenance release of the changes in the next checkpoint. Version, workflow default, build usage text, README and release notes agree on 0.9.1.
-- **Next action:** merge and tag once local packaged builds pass, verify the published files, then update PiNetworkTools.com.
+- Checked before the merge, from a clean export of `4e3ecad`: all 211 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14 under emulation). Packaged builds made on both start, report 0.9.1 and open fully on screen.
+- `main` was fast-forwarded to `4e3ecad` and pushed together with annotated tag `v0.9.1`. The branch `fix/wide-windows` is local only and holds nothing that is not on `main`.
+- [Native run 51189488376](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51189488376) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 211 tests and started the packaged app with the correct update target.
+- Published at 22:51 UTC on 22 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.1 for the right processor.
+- The published files were opened on screen, not only started by their build jobs:
+  - Apple Silicon app, which bundles Tk 8.6: 1570 × 820 on a 1728 × 1117 screen, with every results column showing.
+  - Windows EXE at 125% scaling: 1318 × 680, fully on screen, twice in a row. v0.9.0 opened at 1041 × 525 there.
+- The updater in v0.8.0, v0.8.1 and v0.9.0 offers v0.9.1 for all three packages. v0.9.0 downloaded and verified the Apple Silicon DMG.
+- Evidence is in the ignored `dist/release/v0.9.1/`.
+- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.1 at 22:52 UTC, from website commit `325c061`. The Compare screenshot was retaken, with the same invented sample data, because the old one showed the empty strip this release removes.
+- Not tested: live switches, and Windows scaling other than 125%. The Intel DMG was started only by its build job.
+- **Next action:** none for this release. The next action from v0.9.0 below still stands.
 
 ## Checkpoint, comparison columns and opening size, 22 December 2026
 
@@ -71,7 +82,7 @@ The most useful next step is one sanitised capture each from an HP switch with a
   - The macOS checks used Tk 9.0.3 and Tk 8.6.16, taken from the published Mac app.
   - On real Ruckus polls collected earlier, v0.9.0 cut off most switch names at every width. All of them fit at the new opening size. A screen 1512 pixels wide opens the app at 1448, which cut off one name. A screen 1440 wide opens it at 1376, which cut off up to three. Very long VLAN and MAC lists are still clipped, and selecting a row shows them in full.
 - Started from a background shell, Tk can place the Mac window mostly below the screen. The published app opened normally does not, so check positions that way.
-- Not tested: a packaged build of these changes. Windows scaling other than 125% is covered by unit tests only.
+- Not tested: Windows scaling other than 125%, which is covered by unit tests only.
 - Committed on `fix/wide-windows` at `fdb7d5c`, and released in v0.9.1. See the checkpoint above.
 
 ## Active checkpoint, v0.9.0 release, 22 December 2026
