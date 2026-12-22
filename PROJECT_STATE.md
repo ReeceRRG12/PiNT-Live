@@ -6,13 +6,57 @@
 - **Current deliverable** is the stable v0.8.1 maintenance release on GitHub.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release in progress.** See the v0.8.1 checkpoint below.
+- **Release complete.** Users on v0.8.0 can update from About. Users on v0.7.0 or earlier install v0.8.1 manually. Open findings for Codex are listed below.
+
+## Open findings for Codex, 22 December 2026
+
+Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewed by Codex. None is approved for a change yet, so confirm each one, then agree the scope with Reece.
+
+**Needs real, sanitised switch output first.** The parser behaviour is reproduced with synthetic input. What the switch really prints is not confirmed.
+
+1. HP LAG members: forum output lists them as `B4-Trk1`. `parsers/hp_aruba.py` keeps that whole text as the port, so it matches neither the `Trk1` VLANs nor the member's MACs.
+2. HP `show system`: if two columns share a line, the firmware field also takes `Base MAC Addr`. The model stays blank when there is no `Chassis` line.
+3. HP `show interfaces brief`: a port with a blank Type is dropped, for example an empty SFP slot.
+4. HP `show mac-address`: a VLAN column, if present, is ignored.
+5. Ruckus model: community posts show `HW: Stackable ICX7150-...`, but `_parse_version` accepts only `HW: Ruckus` or `HW: ICX`.
+6. Ruckus LLDP: `Chassis ID (MAC address)` and `Port ID (MAC address)` are not mapped, so a neighbour without a system name has a blank ID. This label format is in the existing test fixture.
+7. Ruckus LLDP: two neighbours under one `Local port` heading merge into one entry, and the first is lost.
+8. Ruckus ports reporting `Disable` rather than `Disabled` count as Down. MACs learned on `lgN` match no port row.
+9. Ruckus tagged ports with no configured untagged VLAN stay blank even when a PVID is reported. Check what FastIron means by the PVID on a tagged port.
+10. Cisco ports with status `monitoring` or `suspended` are dropped, because `_INTF_RE` does not list those words.
+11. Logins that need an enable secret are not supported. v0.8.1 reports the refused command but cannot elevate.
+
+**Confirmed gaps in the code**
+
+12. HP port names are never read, so HP descriptions are always blank. `_PORT_NAME_RE` is unused and does not match the `interface` block format.
+13. Each MAC's VLAN is parsed for Cisco and Ruckus but not shown or exported. Cisco voice VLANs are not parsed. LLDP/CDP neighbours are exported but not shown in the app.
+14. ARP import fails on an XLSX whose stored sheet dimension is wrong, reproduced with `A1`. Some non-Excel tools may write these. `ws.reset_dimensions()` is a likely fix. The DHCP XLSX import reads files the same way but was not tested.
+15. `hdiutil create` failed once with `Resource busy` on the hosted Apple Silicon runner during this release. A short retry in `scripts/build_release.py` would avoid a manual rerun.
+
+**Tidying and structure**
+
+16. Move job creation from `ui/app.py` `_start_poll` into `core/` before starting the headless CLI or scheduled polling.
+17. Move the three dialogs out of `ui/sidebar.py` (1,038 lines). Share the HP and Ruckus VLAN-to-port code. Consider renaming `ArpTable`, which also holds DHCP data.
+18. Unused: `theme.font_small`, `theme.font_symbol`, `assets.load_image` (tests only), `RawSwitchData.error`, `field` in the Ruckus collector and the `supported` key in `vendors.py`. The HP `_normalise_mac` docstring describes the wrong format. `.DS_Store` is not in `.gitignore`.
+
+The most useful next step is one sanitised capture each from an HP switch with a LAG, a Cisco switch and a Ruckus stack.
 
 ## Active checkpoint, v0.8.1 release, 22 December 2026
 
 - Reece asked Claude to push the fixes, publish v0.8.1, update the README and release notes, build a new EXE and DMGs, and leave remaining findings for Codex. Normal stable workflow.
 - Local and GitHub main matched at `31e224c`, with no v0.8.1 tag or release. The release contains both parser and code review checkpoints below.
 - Fixes and release preparation are separate commits. Version, workflow default, build usage text, README and release notes agree on 0.8.1.
+- All 162 tests, dependency checks and source startup passed on a clean export. Pushed main and annotated tag `v0.8.1` together at `4e2f2d6`.
+- [Native run 51028460045](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51028460045) needed two attempts. On the first, Windows and Intel Mac passed, but `hdiutil create` returned `Resource busy` on the Apple Silicon runner after its tests, packaging and startup check had passed. Publication was skipped. Rerunning only that job from the same tag succeeded.
+- All three native jobs passed 162 tests, packaging, architecture and frozen startup checks, reporting version 0.8.1, the correct update target and no errors.
+- GitHub published [v0.8.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.1) as Latest on 22 December 2026, neither draft nor prerelease, with six assets.
+- Downloaded every package. Sizes, SHA-256 files and GitHub digests match. The Windows file is an x64 PE and both DMGs passed `hdiutil verify`. The published Apple Silicon app passed signature and startup checks locally. The updater offered and downloaded v0.8.1 for a simulated v0.8.0 install on all three targets, and offered nothing for v0.8.1. Evidence is in ignored `dist/release/v0.8.1/`.
+- `PiNT-Live-v0.8.1-Windows-x64.exe` SHA-256 `35c766607354731d0b419027bf0ff7a7741529d25abeb46383d83810e69edbaa`
+- `PiNT-Live-v0.8.1-macOS-Apple-Silicon.dmg` SHA-256 `d060467cd158f8b018279a8928311ae7155ee4831fbf0f540d2842b9d8e63507`
+- `PiNT-Live-v0.8.1-macOS-Intel.dmg` SHA-256 `f7500531e493619a04c14975e269d4e49170a177e4e539a947115744f71692a4`
+- Not tested: live switches, interactive use on Windows, and the published Windows and Intel Mac apps outside the native runners. Builds remain unsigned by a publisher and not notarised.
+- Website step **pending Reece's approval**. The update is prepared, uncommitted, in ignored `build/release-081-site/` on top of site commit `3ee2393`. Local links, 600 layout checks, the Live filter, version search and old and new release links passed, and all v0.8.1 links respond.
+- **Next action:** publish the website update once Reece approves it, then Codex reviews the open findings above.
 
 ## Checkpoint, code review fixes, 22 December 2026
 
@@ -123,45 +167,3 @@
 - User's source-app approval is recorded above; Codex did not contact live switches. Live-switch validation and interactive Windows/high-DPI checks remain outstanding. Builds remain unsigned/not notarised.
 - Final visible weekly allowance: 92% remaining; no model change or reset consumed.
 - **Current stage: requested beta release complete.** Next action: supported-switch and interactive Windows validation before considering stable promotion.
-
-
-## Checkpoint: bulk polling and retries, 12 October 2026
-
-- User requested pulling the latest GitHub code, reviewing it and implementing bulk address paste, 1 to 20 simultaneous polls and failed-only retries after correcting credentials.
-- Clean `main` pulled with `git pull --ff-only`: already current at `4f9c81fd615f556ac11260cd35d706134f567140`. Work is on `codex/bulk-poll-retry`.
-- Baseline: all 53 tests passed using the existing temporary Python environment documented below.
-- Design: default concurrency remains 1; each switch row has a stable identity so retries also handle duplicate hosts safely. Retry reads current IP/vendor/protocol/credentials and preserves earlier successes and original result order. Cancelled/unstarted switches are not labelled failures.
-- Implemented bulk paste with duplicate filtering and preserved settings; a session-level 1 to 20 concurrency selector; visible failed rows and a persistent Retry failed control. The default remains 1. Settings are read afresh for each retry and sessions use independent daemon workers with cooperative Stop.
-- Independent final review found and fixed stale failure identity when a paste reused a cleared row. New pasted targets receive new identities, preventing previous failures from making them retry candidates.
-- Verification: **81 tests passed** (53 existing plus 28 new), covering concurrency 1/2/20, ordered results, cleanup, Stop/timeout behaviour, corrected credentials, duplicate hosts, removed/reused rows, retained results and export data. `compileall`, `pip check` and `git diff --check` passed.
-- macOS ARM64 source startup passed with no callback errors. Offline desktop workflow passed at 980×620: pasted/deduplicated addresses, simulated an authentication failure, corrected its credentials, retried only that switch and exported all three switches in original order. Run/export controls were verified in the window bounds. Screenshot inspection was unavailable because the computer-use app lookup timed out.
-- Reproducible desktop check script and JSON reports are saved under ignored `build/qa-bulk-polling/`. The existing temporary interpreter remains `/var/folders/_4/3qdmz6ps78v9hs0l7qf6jy180000gn/T/pint-review-20261010-3e3zoic8/venv/bin/python`; set `PYTHONPATH=.` when running scripts outside the package root.
-- Delivery is local on `codex/bulk-poll-retry`; no GitHub push, release or native binary rebuild performed. Source documentation marks these features unreleased. No live hardware contacted; Windows interactive validation remains outstanding.
-- Native usage at completion: visible weekly window has 92% remaining; no second active window was exposed. No model change or reset consumed.
-- **Current stage: requested source changes complete.** Next action is live-switch validation of the source, or a separately requested beta release using the existing native build workflow.
-
-## Checkpoint — bug-fix release, 10 October 2026
-
-- User explicitly authorized fixing the review findings, pushing to `main` as a new version, and publishing the release. The fixes are already implemented; release target is `v0.7.0-beta.4`, package/app version `0.7.0b4`.
-- Remote recheck confirmed `origin/main` at `0f82fb6` and no beta 4 tag/release. Preserve beta classification and existing stable branches; live-switch validation remains outstanding.
-- Local verification complete: all 53 tests pass, tag/package/app versions agree at `0.7.0b4`, and ARM64 source-GUI startup reports `ok: true` with no callback errors.
-- Committed fixes/version/docs at `44f8883ee0e50e1f6341d42d02b88b154ebe8328`, fast-forwarded main, and successfully pushed main and annotated tag `v0.7.0-beta.4` atomically.
-- Published [PiNT Live v0.7.0 Beta 4 — Polling and Data Accuracy](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.7.0-beta.4). GitHub confirms published prerelease with three native downloads and three checksum files; v0.6.1 remains stable.
-- [Native release run 38066502696](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/38066502696) succeeded on the tagged commit. All three platforms passed automated tests, native packaging, frozen-app startup and architecture checks; publication/checksum job succeeded.
-- Download verification: all three binaries match both published SHA-256 files and GitHub asset digests and sizes. Both DMGs passed local `hdiutil verify`. Downloads and CI startup reports are saved under `dist/release/v0.7.0-beta.4/` (ignored by Git).
-- Final SHA-256: Windows `de3e8a14e186892cc9d920bb3aeb521bc514bb63fa23ebb301c94b6a17e80185`; Apple Silicon `34e53a7824dd89ab84a1af4bb83c902131cb3f150d7075e048b03c83872256ee`; Intel `672d3a2f911666e5dca46476327144e865e953eb3fb7bab9d778c34584131416`.
-- **Current stage: requested bug-fix release complete.** Release notes updated from pending to verified. No live switches contacted; interactive Windows/high-DPI testing and live-switch validation remain outstanding. Builds remain unsigned/not notarized as documented.
-- User explicitly authorized continuing through the usage reserve on 10 October and has a reset token ready; this overrode the reserve for completing this release. No model change and no reset token consumed by this task. Normal reserve policy applies to future work.
-
-## Checkpoint — bug review, 10 October 2026
-
-- User requested pulling the latest code and ensuring it is free from bugs. Scope interpreted as review, reproducible fixes, and proportionate verification; no claim that all possible bugs have been eliminated.
-- Clean `main`; `git pull --ff-only` successfully reached GitHub and returned **Already up to date** at `0f82fb6`. Local fixes are on `codex/bug-review-2026-10-10`; no push or release performed.
-- Fixed Cisco VLAN reporting: observed trunk mode selects native VLAN rather than stale access settings; access VLANs come from the interface status even if omitted from configuration; inactive trunk allowed lists are ignored on access/routed ports. Semantics verified against [Cisco's command reference](https://www.cisco.com/c/en/us/td/docs/switches/connectedgrid/cgs2520/software/release/12_2_53_ex/command/reference/cr2520/cli3.pdf), PDF page 94. Default trunk VLAN omission behavior is unchanged.
-- Fixed ARP display/export alignment: missing hostname slots now remain aligned with the corresponding MAC/IP slots in both the results table and saved Excel workbook.
-- Fixed polling Stop handling: a final read timeout after Stop no longer creates a false failure; Stop during retry cleanup prevents reconnection; late Stop preserves completed results and reports Stopped. This resolves the prior backlog item.
-- Verification: **53 tests passed**, including nine new regression tests; `compileall`, `pip check`, and `git diff --check` passed. Workbook alignment includes a save/reload check. Polling regressions reproduced four failing assertions before the fix and passed afterward. Independent reviews covered polling/session/collectors, data paths, sidebar credentials, and packaging helpers.
-- macOS ARM64 source-GUI startup check passed with `ok: true`, version `0.7.0b3`, and no callback errors. No binaries rebuilt, no Windows interactive test, and no live switches contacted.
-- Environment: the existing `.venv` had cloud-offloaded (`dataless`) dependency files that stalled imports. Verification used a temporary environment with the exact installed dependency versions (no project dependency upgrades). Interpreter: `/var/folders/_4/3qdmz6ps78v9hs0l7qf6jy180000gn/T/pint-review-20261010-3e3zoic8/venv/bin/python`; source smoke report alongside it at `desktop-smoke.json`. The temporary environment can expire; recreate from project dependencies if necessary.
-- **Current stage: local review and fixes complete.** Next action remains supported-switch and interactive Windows/high-DPI validation; publication or stable promotion requires a separate delivery decision.
-- Native usage checkpoint: 70% used / 30% remaining in the visible weekly window; secondary window unavailable. No model change or active routing exception.

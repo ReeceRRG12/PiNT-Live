@@ -51,6 +51,8 @@ Each package has a matching SHA-256 file. The builds are not publisher-signed or
 
 These fixes are tested with synthetic switch output only. They have not been checked against live switches. Cisco IOS support has not yet been tested on real hardware in any version.
 
+[All three native builds](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51028460045) passed 162 tests each and started the packaged app with the correct update target. The published downloads matched their sizes, SHA-256 files and GitHub digests. Both Mac disk images passed integrity checks.
+
 ---
 
 ## v0.8.0 (Stable) · In-app updates
