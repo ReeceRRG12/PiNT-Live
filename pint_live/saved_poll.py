@@ -1,0 +1,110 @@
+"""Save a poll to a file and read it back, so it can be compared later.
+
+The file is JSON with the same details as an ordinary Excel export: switch names,
+addresses, ports, VLANs, MACs, LAGs and neighbours. Raw command output is left
+out because it includes whole running configurations. Credentials are never part
+of a poll.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, fields, is_dataclass
+from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional, get_args, get_origin, get_type_hints
+
+from pint_live.models import Poll
+
+_FORMAT = "pint-live-poll"
+_FORMAT_VERSION = 1     # raise only when older versions could misread the file
+
+
+class SavedPollError(Exception):
+    """Raised when a file cannot be opened as a saved poll."""
+
+
+def save_poll(poll: Poll, path: Path) -> Path:
+    """Write the poll, leaving any existing file untouched if that fails."""
+    path = Path(path)
+    switches = []
+    for switch in poll.switches:
+        record = asdict(switch)
+        del record["raw_outputs"]
+        record["polled_at"] = switch.polled_at.astimezone().isoformat()
+        switches.append(record)
+    text = json.dumps({
+        "format": _FORMAT,
+        "format_version": _FORMAT_VERSION,
+        "app_version": poll.app_version,
+        "switches": switches,
+        "unpolled": [asdict(switch) for switch in poll.unpolled],
+    })
+    # A baseline cannot be collected again after a cutover, so never leave a
+    # half-written file where a good one was.
+    pending = path.with_name(path.name + ".part")
+    try:
+        pending.write_text(text, encoding="utf-8")
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+    return path
+
+
+def load_poll(path: Path) -> Poll:
+    """Read a saved poll, or raise SavedPollError with a message for the user."""
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except OSError as exc:
+        raise SavedPollError(f"Could not open the file: {exc.strerror or exc}") from exc
+    except (ValueError, RecursionError) as exc:
+        raise SavedPollError("This is not a saved PiNT Live poll.") from exc
+    if not isinstance(document, dict) or document.get("format") != _FORMAT:
+        raise SavedPollError("This is not a saved PiNT Live poll.")
+    version = document.get("format_version")
+    if isinstance(version, int) and version > _FORMAT_VERSION:
+        raise SavedPollError(
+            "This poll was saved by a newer version of PiNT Live. Update PiNT Live to open it."
+        )
+    try:
+        poll = _decode(Poll, document)
+        if not poll.switches or any(switch.polled_at is None for switch in poll.switches):
+            raise ValueError("A poll needs at least one switch, each with a time")
+    except (TypeError, ValueError) as exc:
+        raise SavedPollError("This saved poll is damaged and cannot be opened.") from exc
+    return poll
+
+
+@lru_cache(maxsize=None)
+def _field_types(kind) -> dict:
+    hints = get_type_hints(kind)
+    return {item.name: hints[item.name] for item in fields(kind)}
+
+
+def _decode(kind, value):
+    """Rebuild a value of the given type, refusing anything that does not match.
+
+    Fields missing from an older file take their defaults, and fields added by
+    a later version are ignored.
+    """
+    if is_dataclass(kind):
+        if not isinstance(value, dict):
+            raise ValueError(f"Expected details of a {kind.__name__}")
+        return kind(**{
+            name: _decode(field_type, value[name])
+            for name, field_type in _field_types(kind).items() if name in value
+        })
+    if get_origin(kind) is list:
+        if not isinstance(value, list):
+            raise ValueError("Expected a list")
+        return [_decode(get_args(kind)[0], item) for item in value]
+    if get_origin(kind) is dict:
+        if not isinstance(value, dict):
+            raise ValueError("Expected named values")
+        return {key: _decode(get_args(kind)[1], item) for key, item in value.items()}
+    if kind == Optional[datetime]:
+        return datetime.fromisoformat(value).astimezone()
+    if not isinstance(value, kind):
+        raise ValueError(f"Expected {kind.__name__}")
+    return value

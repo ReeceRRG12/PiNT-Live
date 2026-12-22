@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
 
+from pint_live import __version__
+
 
 @dataclass
 class InterfaceEntry:
@@ -77,3 +79,23 @@ class ParsedSwitchData:
     raw_outputs: dict[str, str] = field(default_factory=dict)
     polled_at: Optional[datetime] = None
     warnings: list[str] = field(default_factory=list)   # why data may be incomplete
+
+
+@dataclass
+class UnpolledSwitch:
+    """A switch that was due to be polled but returned nothing."""
+    host: str
+    reason: str
+
+
+@dataclass
+class Poll:
+    """One polling run: the switches that answered and those that did not."""
+    switches: list[ParsedSwitchData]
+    unpolled: list[UnpolledSwitch] = field(default_factory=list)
+    app_version: str = __version__      # parsing can differ between versions
+
+    @property
+    def taken_at(self) -> datetime:
+        """When the first switch answered, with a UTC offset so polls sort correctly."""
+        return min(switch.polled_at.astimezone() for switch in self.switches)

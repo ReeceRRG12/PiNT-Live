@@ -42,6 +42,11 @@ def _app():
     app._results_by_row = {}
     app._failed_row_ids = set()
     app._poll_order = []
+    app._job_hosts = {}
+    app._unpolled_by_row = {}
+    app._unpolled = []
+    app._poll_version = "1.0.0"
+    app._unsaved = False
     app._polling = False
     app._stop_event = threading.Event()
     app._search_after = None
@@ -53,6 +58,11 @@ def _app():
     app._link_filter = Mock()
     app._link_filter.get.return_value = "All ports"
     app._export_btn = Mock()
+    app._save_btn = Mock()
+    app._compare_btn = Mock()
+    app._open_btn = Mock()
+    app._compare_view = Mock()
+    app._subtitle = Mock()
     app._empty_title = Mock()
     app._empty_description = Mock()
     app._empty_state = Mock()
@@ -123,6 +133,7 @@ class RetryFlowTests(unittest.TestCase):
         self._finish({"old-good": (old, None), "old-failed": (None, "No connection")})
         self.app._results_table.clear.reset_mock()
         self.app._search.delete.reset_mock()
+        self.app._search.get.return_value = "vlan 20"
         self.app._stop_event.set()
 
         self.app._start_poll(_config([_switch("new-row", "192.0.2.3")], max_workers=1))

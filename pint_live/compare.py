@@ -1,0 +1,364 @@
+"""Compare two polls and report what changed on each switch and port.
+
+Missing evidence is never reported as a change. A switch that was not polled is
+Unknown, and a blank detail counts only if the switch answered the command that
+supplies it.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+
+from pint_live.models import InterfaceEntry, ParsedSwitchData, Poll, UnpolledSwitch
+
+
+COMPARED    = "Compared"
+UNKNOWN     = "Unknown"
+ONLY_BEFORE = "Only polled before"   # not "removed": the later poll never asked
+ONLY_AFTER  = "Only polled after"
+
+NOTHING = "—"
+
+_CONFIG = "show running-config"
+_MACS = "show mac"                   # each vendor's MAC command starts with this
+_NEIGHBOUR_COMMANDS = {
+    "LLDP": "show lldp neighbors detail",
+    "CDP": "show cdp neighbors detail",
+}
+
+
+@dataclass
+class Change:
+    """One detail of a port that differs between the polls."""
+    kind: str
+    before: str
+    after: str
+
+
+@dataclass
+class PortChange:
+    """A port that differs, with its MAC differences kept apart from the rest."""
+    port: str
+    description: str = ""
+    changes: list[Change] = field(default_factory=list)
+    macs_gone: list[str] = field(default_factory=list)
+    macs_new: list[str] = field(default_factory=list)
+
+    def add(self, kind: str, before: str, after: str) -> None:
+        self.changes.append(Change(kind, before or NOTHING, after or NOTHING))
+
+
+@dataclass
+class SwitchComparison:
+    name: str
+    host: str
+    status: str = COMPARED
+    notes: list[str] = field(default_factory=list)
+    changed: list[PortChange] = field(default_factory=list)
+    # MAC tables age out, so these say little on their own and are listed apart.
+    mac_only: list[PortChange] = field(default_factory=list)
+    port_count: int = 0
+
+
+@dataclass
+class Comparison:
+    before: Poll
+    after: Poll
+    switches: list[SwitchComparison]
+
+
+def compare_polls(one: Poll, other: Poll) -> Comparison:
+    """Compare two polls, given in either order. The earlier one is 'before'."""
+    before, after = sorted((one, other), key=lambda poll: poll.taken_at)
+    return Comparison(before, after, [
+        _compare_switch(earlier, later) for earlier, later in _match(before, after)
+    ])
+
+
+# ── Matching switches ──────────────────────────────────────────────────────
+
+_Entry = ParsedSwitchData | UnpolledSwitch
+
+
+def _entries(poll: Poll) -> dict[str, _Entry]:
+    """Index one entry per address, in poll order.
+
+    An address can be polled twice in one run. The latest result is used, and
+    a failure only counts when no attempt succeeded.
+    """
+    entries: dict[str, _Entry] = {}
+    for item in [*poll.switches, *poll.unpolled]:
+        key = item.host.casefold()
+        kept = entries.get(key)
+        if kept is None or (
+            isinstance(item, ParsedSwitchData)
+            and item.polled_at.astimezone() >= kept.polled_at.astimezone()
+        ):
+            entries[key] = item
+    return entries
+
+
+def _unique_names(entries: dict[str, _Entry]) -> dict[str, str]:
+    """Map each switch name used at only one address to that address."""
+    names = [(_name(entry), key) for key, entry in entries.items() if _name(entry)]
+    uses = Counter(name for name, _ in names)
+    return {name: key for name, key in names if uses[name] == 1}
+
+
+def _name(entry: _Entry | None) -> str:
+    return getattr(entry, "hostname", "").casefold()
+
+
+def _match(before: Poll, after: Poll) -> list[tuple[_Entry | None, _Entry | None]]:
+    """Pair the entries for each switch, with None where a poll did not include it.
+
+    A cutover can move a switch to a new management address, or give its old
+    address to a different switch, so a unique name outranks the address. The
+    address then covers switches that were renamed, replaced or not polled.
+    """
+    earlier, later = _entries(before), _entries(after)
+    earlier_names, later_names = _unique_names(earlier), _unique_names(later)
+    matches: dict[str, str] = {}    # later address -> earlier address
+    used: set[str] = set()
+
+    def match(later_key: str, earlier_key: str | None) -> None:
+        if earlier_key in earlier and later_key not in matches and earlier_key not in used:
+            matches[later_key] = earlier_key
+            used.add(earlier_key)
+
+    for key in later:
+        if _name(later[key]) and _name(later[key]) == _name(earlier.get(key)):
+            match(key, key)
+    for name, key in later_names.items():
+        match(key, earlier_names.get(name))
+    for key in later:
+        match(key, key)
+
+    pairs = [(earlier.get(matches.get(key)), entry) for key, entry in later.items()]
+    pairs += [(entry, None) for key, entry in earlier.items() if key not in used]
+    return pairs
+
+
+# ── Comparing one switch ───────────────────────────────────────────────────
+
+def _compare_switch(before: _Entry | None, after: _Entry | None) -> SwitchComparison:
+    polled = [item for item in (after, before) if isinstance(item, ParsedSwitchData)]
+    shown = polled[0] if polled else after or before
+    result = SwitchComparison(
+        name=next((switch.hostname for switch in polled if switch.hostname), shown.host),
+        host=shown.host,
+    )
+    for poll, item in (("earlier", before), ("later", after)):
+        if item is None:
+            result.notes.append(f"Not in the {poll} poll's switch list")
+        elif isinstance(item, UnpolledSwitch):
+            result.notes.append(f"Not polled in the {poll} poll: {item.reason}")
+    if len(polled) < 2:
+        if isinstance(before, UnpolledSwitch) or isinstance(after, UnpolledSwitch):
+            result.status = UNKNOWN
+        else:
+            result.status = ONLY_AFTER if before is None else ONLY_BEFORE
+        return result
+
+    result.notes += _switch_notes(before, after)
+    ports = {interface.port for interface in before.interfaces}
+    if ports.isdisjoint(interface.port for interface in after.interfaces):
+        # Typically replacement hardware that numbers its ports differently.
+        result.status = UNKNOWN
+        result.notes.append("No port names in common, so the ports could not be compared")
+        return result
+    _compare_ports(before, after, result)
+    return result
+
+
+def _missing(switch: ParsedSwitchData, command: str) -> bool:
+    """Whether the poll recorded that this command gave nothing usable."""
+    return any(warning.startswith(command) for warning in switch.warnings)
+
+
+def _known(value: str, switch: ParsedSwitchData, *commands: str) -> bool:
+    """A blank value means 'none' only if a command that supplies it worked."""
+    return bool(value) or not all(_missing(switch, command) for command in commands)
+
+
+def _switch_notes(before: ParsedSwitchData, after: ParsedSwitchData) -> list[str]:
+    """Describe differences that belong to the switch rather than to one port."""
+    notes = []
+    for label, old, new in (
+        ("Address", before.host, after.host),
+        ("Name", before.hostname, after.hostname),
+        ("Model", before.model, after.model),
+        ("Firmware", before.firmware, after.firmware),
+    ):
+        if old and new and old.casefold() != new.casefold():
+            notes.append(f"{label} changed from {old} to {new}")
+
+    if not _missing(before, _CONFIG) and not _missing(after, _CONFIG):
+        old_vlans = {vlan.vlan_id: vlan.name for vlan in before.vlans}
+        new_vlans = {vlan.vlan_id: vlan.name for vlan in after.vlans}
+        for label, found in (
+            ("added", [_vlan_label(i, name) for i, name in new_vlans.items() if i not in old_vlans]),
+            ("removed", [_vlan_label(i, name) for i, name in old_vlans.items() if i not in new_vlans]),
+            ("renamed", [
+                f"{_vlan_label(i, name)} to {_vlan_label(i, new_vlans[i])}"
+                for i, name in old_vlans.items() if i in new_vlans and name != new_vlans[i]
+            ]),
+        ):
+            if found:
+                notes.append(f"VLANs {label}: {', '.join(found)}")
+
+    # Some switches never support LLDP or CDP. Mention that only when it could
+    # explain a difference, not when both polls went without it.
+    routine = {
+        warning for warning in set(before.warnings) & set(after.warnings)
+        if warning.startswith(tuple(_NEIGHBOUR_COMMANDS.values()))
+    }
+    for poll, switch in (("earlier", before), ("later", after)):
+        warnings = [warning for warning in switch.warnings if warning not in routine]
+        if warnings:
+            notes.append(
+                f"Incomplete in the {poll} poll: {'; '.join(warnings)}. "
+                "Missing details are not counted as changes"
+            )
+    return notes
+
+
+def _compare_ports(
+    before: ParsedSwitchData, after: ParsedSwitchData, result: SwitchComparison,
+) -> None:
+    old_ports = {interface.port: interface for interface in before.interfaces}
+    new_ports = {interface.port: interface for interface in after.interfaces}
+    old_lags, new_lags = _lag_members(before), _lag_members(after)
+    protocols = [
+        protocol for protocol, command in _NEIGHBOUR_COMMANDS.items()
+        if not _missing(before, command) and not _missing(after, command)
+    ]
+    old_seen, new_seen = _neighbours(before, protocols), _neighbours(after, protocols)
+    macs_known = not _missing(before, _MACS) and not _missing(after, _MACS)
+    old_macs = _macs(before) if macs_known else {}
+    new_macs = _macs(after) if macs_known else {}
+    result.port_count = len(old_ports.keys() | new_ports.keys())
+
+    # MACs learned on a LAG are listed against the LAG, which has no port row.
+    lag_names = {lag.interface: lag.name for lag in [*before.lags, *after.lags]}
+    for port in dict.fromkeys([*new_ports, *old_ports, *new_macs, *old_macs]):
+        old, new = old_ports.get(port), new_ports.get(port)
+        was_macs, now_macs = old_macs.get(port, {}), new_macs.get(port, {})
+        found = PortChange(
+            port, (new or old).description if new or old else lag_names.get(port, ""),
+            macs_gone=[mac for mac in was_macs if mac not in now_macs],
+            macs_new=[mac for mac in now_macs if mac not in was_macs],
+        )
+        if old and new:
+            _compare_interface(old, new, before, after, found)
+            (old_id, old_lag), (new_id, new_lag) = (
+                lags.get(port, ("", "")) for lags in (old_lags, new_lags)
+            )
+            if (old_id != new_id and _known(old_id, before, "show lag", _CONFIG)
+                    and _known(new_id, after, "show lag", _CONFIG)):
+                found.add("LAG", old_lag, new_lag)
+            was, now = old_seen.get(port, []), new_seen.get(port, [])
+            if set(was) != set(now):
+                found.add("Neighbour", ", ".join(was), ", ".join(now))
+        elif new:
+            found.add("Port", "Not present", f"Present, {new.link}")
+        elif old:
+            found.add("Port", f"Present, {old.link}", "Not present")
+
+        if found.changes:
+            result.changed.append(found)
+        elif found.macs_gone or found.macs_new:
+            result.mac_only.append(found)
+
+
+def _compare_interface(
+    old: InterfaceEntry, new: InterfaceEntry,
+    before: ParsedSwitchData, after: ParsedSwitchData, found: PortChange,
+) -> None:
+    if old.link.casefold() != new.link.casefold():
+        found.add("Link", old.link, new.link)
+    elif old.link.casefold() == "up":
+        # These always change with the link, so they matter only if it stayed up.
+        was, now = f"{old.speed} {old.duplex}".strip(), f"{new.speed} {new.duplex}".strip()
+        if was != now:
+            found.add("Speed", was, now)
+        if old.state != new.state:
+            found.add("State", old.state, new.state)
+
+    # Compare VLANs by ID, so renaming one does not flag every port that uses it.
+    if (old.untagged_vlan.split(" ")[0] != new.untagged_vlan.split(" ")[0]
+            and _known(old.untagged_vlan, before, _CONFIG)
+            and _known(new.untagged_vlan, after, _CONFIG)):
+        found.add("Untagged VLAN", old.untagged_vlan, new.untagged_vlan)
+
+    old_scope, old_tags = _tagged(old.tagged_vlans)
+    new_scope, new_tags = _tagged(new.tagged_vlans)
+    if ((old_scope, old_tags.keys()) != (new_scope, new_tags.keys())
+            and _known(old.tagged_vlans, before, _CONFIG)
+            and _known(new.tagged_vlans, after, _CONFIG)):
+        if old_scope or new_scope:
+            found.add("Tagged VLANs", old.tagged_vlans, new.tagged_vlans)
+        else:
+            # Trunks can carry dozens of VLANs, so show only the differences.
+            removed = [label for i, label in old_tags.items() if i not in new_tags]
+            added = [label for i, label in new_tags.items() if i not in old_tags]
+            found.add(
+                "Tagged VLANs",
+                f"Removed: {', '.join(removed)}" if removed else "",
+                f"Added: {', '.join(added)}" if added else "",
+            )
+
+    # Cisco descriptions are cut short without the running configuration.
+    if (old.description != new.description
+            and not _missing(before, _CONFIG) and not _missing(after, _CONFIG)):
+        found.add("Description", old.description, new.description)
+
+
+# ── Per-port lookups ───────────────────────────────────────────────────────
+
+_TAGGED_RE = re.compile(r"(\d+)(?: \((.*?)\))?(?=, \d|$)")
+
+
+def _vlan_label(vlan_id: str, name: str) -> str:
+    return f"{vlan_id} ({name})" if name else vlan_id
+
+
+def _tagged(text: str) -> tuple[str, dict[str, str]]:
+    """Split a tagged VLAN list into IDs and labels.
+
+    Cisco trunks can also read 'All (1-4094)' or 'All except 5, 6', which the
+    first value returned identifies.
+    """
+    scope = next((words for words in ("All except", "All") if text.startswith(words)), "")
+    return scope, {found.group(1): found.group(0) for found in _TAGGED_RE.finditer(text)}
+
+
+def _macs(switch: ParsedSwitchData) -> dict[str, dict[str, None]]:
+    """Index port to MACs, in order. One MAC can be listed once per VLAN."""
+    ports: dict[str, dict[str, None]] = {}
+    for entry in switch.mac_table:
+        ports.setdefault(entry.port, {})[entry.mac] = None
+    return ports
+
+
+def _lag_members(switch: ParsedSwitchData) -> dict[str, tuple[str, str]]:
+    """Index port to the ID and label of the LAG it belongs to."""
+    return {
+        port: (lag.lag_id, f"LAG {_vlan_label(lag.lag_id, lag.name)}")
+        for lag in switch.lags for port in lag.members
+    }
+
+
+def _neighbours(switch: ParsedSwitchData, protocols: list[str]) -> dict[str, list[str]]:
+    ports: dict[str, list[str]] = {}
+    for neighbour in switch.neighbors:
+        if neighbour.protocol in protocols:
+            device = neighbour.device_id or neighbour.platform or "Unnamed device"
+            label = " ".join(part for part in (
+                device, neighbour.remote_port,
+                f"({neighbour.management_ip})" if neighbour.management_ip else "",
+            ) if part)
+            ports.setdefault(neighbour.local_port, []).append(label)
+    return ports

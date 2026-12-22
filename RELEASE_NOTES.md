@@ -2,6 +2,24 @@
 
 ---
 
+## Unreleased
+
+Save a poll, reopen it later and see what changed after a cutover.
+
+- **Save poll…** keeps the results on screen in a file. **Open poll…** brings them back to search, export or compare.
+- **Compare…** checks the results on screen against a saved poll. The earlier poll is always shown as Before.
+- Link, VLAN, speed, LAG, neighbour and description changes are listed by port. Ports where only the MAC addresses differ have their own list, because MAC tables age out.
+- A switch that failed to poll, or that Stop left unreached, shows as Unknown with the reason. It is never reported as removed. Details a switch refused to give are not counted as changes.
+- Switches are matched by name as well as address, so one given a new management address is still compared.
+- Saved polls leave out credentials and raw CLI output. They still hold addresses, names and VLANs, so handle them as confidential.
+- The search box no longer loses its hint when a poll starts.
+
+Excel exports cannot be opened as polls. To compare against today's network after your next change, save a poll with this version first.
+
+Tested with synthetic data and with real Ruckus output collected earlier. Not yet tested on live switches or on Windows.
+
+---
+
 ## v0.8.1 (Stable) · More accurate switch data
 
 Released 22 December 2026. [Download v0.8.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.1) for Windows x64, Apple Silicon or Intel Mac.

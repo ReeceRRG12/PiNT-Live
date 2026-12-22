@@ -7,6 +7,7 @@ individual UI modules; this file only:
   • Wires the sidebar callbacks to the polling logic
   • Runs the background thread and message queue
   • Handles the Excel export flow
+  • Saves, opens and compares polls
 """
 
 from __future__ import annotations
@@ -21,11 +22,13 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 from pint_live.arp          import ArpTable, load_arp_xlsx_many
+from pint_live.compare      import compare_polls
 from pint_live.dhcp         import load_dhcp_many
 from pint_live.core.session import Credentials, open_session
 from pint_live.core.polling import friendly_poll_error, run_poll
 from pint_live.exporters    import excel as excel_exporter
-from pint_live.models       import ParsedSwitchData
+from pint_live.models       import ParsedSwitchData, Poll, UnpolledSwitch
+from pint_live.saved_poll   import SavedPollError, load_poll, save_poll
 from pint_live import __version__
 from pint_live.vendors      import REGISTRY as VENDORS
 
@@ -35,7 +38,11 @@ from pint_live.ui.scale_manager import initial_window_size
 from pint_live.ui.sidebar       import Sidebar
 from pint_live.ui.results_table import ResultsTable
 from pint_live.ui.about_panel   import AboutPanel
+from pint_live.ui.compare_view  import CompareView, poll_time
 from pint_live.ui.update_controller import UpdateController
+
+_LIVE_SUBTITLE = "Live switch data. Clear network documentation."
+_POLL_FILES = [("PiNT Live poll", "*.json")]
 
 
 class PintLiveApp(ctk.CTk):
@@ -49,9 +56,9 @@ class PintLiveApp(ctk.CTk):
     │  (fixed)    │  (fills remaining space)      │
     │             │                               │
     │  Logo       │  ResultsTable  ← poll view    │
-    │  Config     │  AboutPanel    ← about view   │
-    │  form       │                               │
-    │  Nav        │  [ Export to Excel ]          │
+    │  Config     │  CompareView   ← compare view │
+    │  form       │  AboutPanel    ← about view   │
+    │  Nav        │  [ Poll files ]  [ Export ]   │
     └─────────────┴───────────────────────────────┘
     """
 
@@ -70,6 +77,11 @@ class PintLiveApp(ctk.CTk):
         self._results_by_row: dict[str, ParsedSwitchData] = {}
         self._failed_row_ids: set[str] = set()
         self._poll_order: list[str] = []
+        self._job_hosts: dict[str, str] = {}
+        self._unpolled_by_row: dict[str, UnpolledSwitch] = {}
+        self._unpolled: list[UnpolledSwitch] = []    # failed or never reached
+        self._poll_version = __version__             # a saved poll keeps its own
+        self._unsaved = False
         self._arp_table: ArpTable | None = None
         self._msg_queue: queue.Queue = queue.Queue()
         self._stop_event = threading.Event()
@@ -114,7 +126,7 @@ class PintLiveApp(ctk.CTk):
         self._content = ctk.CTkFrame(self, fg_color=theme.BG, corner_radius=0)
         self._content.pack(side="left", fill="both", expand=True)
 
-        # Results view = table + export button
+        # Results view = table + file actions
         self._results_view = ctk.CTkFrame(self._content, fg_color=theme.BG, corner_radius=0)
         self._results_view.place(relwidth=1, relheight=1)
 
@@ -129,10 +141,11 @@ class PintLiveApp(ctk.CTk):
             header, text="Network overview", font=theme.font_heading(28),
             text_color=theme.TEXT_PRIMARY, anchor="w",
         ).pack(fill="x")
-        ctk.CTkLabel(
-            header, text="Live switch data. Clear network documentation.",
+        self._subtitle = ctk.CTkLabel(
+            header, text=_LIVE_SUBTITLE,
             font=theme.font_body(13), text_color=theme.TEXT_MUTED, anchor="w",
-        ).pack(fill="x", pady=(4, 0))
+        )
+        self._subtitle.pack(fill="x", pady=(4, 0))
 
         metrics = ctk.CTkFrame(self._results_view, fg_color="transparent")
         metrics.pack(fill="x", padx=24, pady=(0, 20))
@@ -189,7 +202,7 @@ class PintLiveApp(ctk.CTk):
         # reachable even when the window is reduced to its minimum height.
         footer.pack(side="bottom", fill="x", padx=24, pady=(0, 20), before=self._table_area)
         self._results_caption = ctk.CTkLabel(
-            footer, text="Ready for your first poll", anchor="w",
+            footer, text="Ready for your first poll", anchor="w", justify="left",
             font=theme.font_body(12), text_color=theme.TEXT_MUTED,
         )
         self._results_caption.pack(side="left", fill="x", expand=True)
@@ -207,10 +220,35 @@ class PintLiveApp(ctk.CTk):
             command=self._export,
         )
         self._export_btn.pack(side="right", padx=(12, 0), before=self._results_caption)
+        self._compare_btn = self._add_footer_button(footer, "Compare…", self._compare_poll)
+        self._save_btn = self._add_footer_button(footer, "Save poll…", self._save_poll)
+        self._open_btn = self._add_footer_button(footer, "Open poll…", self._open_poll)
+
+        # Compare view
+        self._compare_view = CompareView(self._content, on_close=lambda: self._navigate("poll"))
+        self._compare_view.place(relwidth=1, relheight=1)
 
         # About view
         self._about_view = AboutPanel(self._content)
         self._about_view.place(relwidth=1, relheight=1)
+        self._refresh_actions()
+
+    def _add_footer_button(self, footer, text: str, command) -> ctk.CTkButton:
+        """Add a poll file action to the left of those already in the footer."""
+        button = ctk.CTkButton(
+            footer, text=text, width=90, height=40, font=theme.font_body(13),
+            fg_color=theme.NAV_INACTIVE_BG, hover_color=theme.NAV_ACTIVE_BG,
+            corner_radius=theme.CORNER_R, command=command,
+        )
+        button.pack(side="right", padx=(8, 0), before=self._results_caption)
+        return button
+
+    def _refresh_actions(self) -> None:
+        """Enable the file actions that suit what is on screen."""
+        ready = "normal" if self._poll_results and not self._polling else "disabled"
+        for button in (self._save_btn, self._compare_btn, self._export_btn):
+            button.configure(state=ready)
+        self._open_btn.configure(state="disabled" if self._polling else "normal")
 
     # ── Navigation ─────────────────────────────────────────────────────────
 
@@ -219,6 +257,8 @@ class PintLiveApp(ctk.CTk):
         self._sidebar.set_nav_active(key)
         if key == "about":
             self._about_view.tkraise()
+        elif key == "compare":
+            self._compare_view.tkraise()
         else:
             self._results_view.tkraise()
 
@@ -235,6 +275,12 @@ class PintLiveApp(ctk.CTk):
             self.after_cancel(self._search_after)
         self._search_after = self.after(180, self._refresh_results)
 
+    def _clear_filters(self) -> None:
+        # CTkEntry loses its hint if it is cleared before it has ever had focus.
+        if self._search.get():
+            self._search.delete(0, "end")
+        self._link_filter.set("All ports")
+
     def _refresh_results(self) -> None:
         if self._search_after is not None:
             self.after_cancel(self._search_after)
@@ -245,7 +291,7 @@ class PintLiveApp(ctk.CTk):
             self._poll_results, self._search.get(), self._link_filter.get(),
         )
         total = sum(len(switch.interfaces) for switch in self._poll_results)
-        self._results_caption.configure(text=f"{shown:,} of {total:,} ports shown · Export includes all results")
+        self._results_caption.configure(text=f"{shown:,} of {total:,} ports shown\nExport includes all results")
         if shown:
             self._empty_state.place_forget()
         elif self._poll_results:
@@ -299,15 +345,24 @@ class PintLiveApp(ctk.CTk):
             })
         if not jobs:
             return
+        self._job_hosts = {job["row_id"]: job["host"] for job in jobs}
 
         if not retry_failed:
             self._results_by_row = {}
             self._failed_row_ids = set()
             self._poll_order = [job["row_id"] for job in jobs]
             self._poll_results = []
+            # Whatever Stop leaves unreached keeps this reason.
+            self._unpolled_by_row = {
+                row_id: UnpolledSwitch(host, "The poll was stopped first")
+                for row_id, host in self._job_hosts.items()
+            }
+            self._unpolled = []
+            self._poll_version = __version__
+            self._unsaved = False
+            self._subtitle.configure(text=_LIVE_SUBTITLE)
             self._results_table.clear()
-            self._search.delete(0, "end")
-            self._link_filter.set("All ports")
+            self._clear_filters()
             self._sidebar.set_failed_switches(set())
             self._update_metrics()
 
@@ -319,7 +374,7 @@ class PintLiveApp(ctk.CTk):
             f"{'Retrying' if retry_failed else 'Polling'} {len(jobs)} switch(es), "
             f"up to {max_workers} at once…", theme.ACCENT,
         )
-        self._export_btn.configure(state="disabled")
+        self._refresh_actions()
         if not self._poll_results:
             self._empty_title.configure(
                 text="Retrying failed switches…" if retry_failed else "Discovering your network…",
@@ -329,7 +384,7 @@ class PintLiveApp(ctk.CTk):
             )
             self._empty_state.place(relx=0.5, rely=0.5, anchor="center")
         self._results_caption.configure(
-            text="Retrying failed switches; previous results retained" if retry_failed else "Polling in progress",
+            text="Retrying failed switches\nPrevious results retained" if retry_failed else "Polling in progress",
         )
         self._navigate("poll")
         threading.Thread(
@@ -404,21 +459,28 @@ class PintLiveApp(ctk.CTk):
                 if parsed is not None:
                     self._results_by_row[row_id] = parsed
                     self._failed_row_ids.discard(row_id)
+                    self._unpolled_by_row.pop(row_id, None)
                 elif error is not None:
                     self._failed_row_ids.add(row_id)
+                    self._unpolled_by_row[row_id] = UnpolledSwitch(self._job_hosts[row_id], error)
             self._poll_results = [
                 self._results_by_row[row_id] for row_id in self._poll_order
                 if row_id in self._results_by_row
             ]
+            self._unpolled = [
+                self._unpolled_by_row[row_id] for row_id in self._poll_order
+                if row_id in self._unpolled_by_row
+            ]
         else:
             self._poll_results = results
+        self._unsaved = self._unsaved or bool(results)
         self._sidebar.set_failed_switches(self._failed_row_ids)
         self._sidebar.set_busy(False)
         self._update_metrics()
+        self._refresh_actions()
 
         if self._poll_results:
             self._refresh_results()
-            self._export_btn.configure(state="normal")
             summary = (
                 f"Stopped: {len(self._poll_results)} switch(es) completed"
                 if stopped else f"Done: {len(self._poll_results)} switch(es) collected"
@@ -445,7 +507,6 @@ class PintLiveApp(ctk.CTk):
             self._empty_title.configure(text="Poll stopped" if stopped else "No data collected")
             self._empty_description.configure(text=message)
             self._results_caption.configure(text="No results to export")
-            self._export_btn.configure(state="disabled")
 
         if errors:
             error_text = "\n".join(f"• {host}: {msg}" for host, msg in errors)
@@ -547,6 +608,83 @@ class PintLiveApp(ctk.CTk):
             label = f"{n_files} files · {n_rows} entries"
         self._sidebar.set_arp_status(label, loaded=True)
 
+    # ── Saved polls ────────────────────────────────────────────────────────
+
+    def _current_poll(self) -> Poll:
+        return Poll(self._poll_results, self._unpolled, self._poll_version)
+
+    def _save_poll(self) -> None:
+        if self._polling or not self._poll_results:
+            return
+        poll = self._current_poll()
+        path = filedialog.asksaveasfilename(
+            defaultextension=".json", filetypes=_POLL_FILES, title="Save poll",
+            initialfile=f"pint_live_poll_{poll.taken_at:%Y%m%d_%H%M%S}.json",
+        )
+        if not path:
+            return
+        try:
+            saved = save_poll(poll, Path(path))
+        except Exception as exc:
+            messagebox.showerror("Poll Not Saved", str(exc), parent=self)
+            return
+        self._unsaved = False
+        messagebox.showinfo("Poll Saved", f"Poll saved:\n{saved}", parent=self)
+
+    def _choose_poll(self, title: str) -> Poll | None:
+        path = filedialog.askopenfilename(filetypes=_POLL_FILES, title=title)
+        if not path:
+            return None
+        try:
+            return load_poll(Path(path))
+        except SavedPollError as exc:
+            messagebox.showerror("Poll Not Opened", f"{Path(path).name}\n\n{exc}", parent=self)
+            return None
+
+    def _open_poll(self) -> None:
+        """Show a saved poll in place of the results on screen."""
+        if self._polling:
+            return
+        poll = self._choose_poll("Open a saved poll")
+        if poll is None:
+            return
+        if self._unsaved and not messagebox.askyesno(
+            "Replace Results",
+            "The results on screen have not been saved as a poll. Opening this one replaces them."
+            "\n\nContinue?",
+            icon="warning", parent=self,
+        ):
+            return
+        # The sidebar rows belong to the results being replaced, so nothing
+        # here can be retried.
+        self._results_by_row, self._poll_order, self._unpolled_by_row = {}, [], {}
+        self._failed_row_ids = set()
+        self._sidebar.set_failed_switches(set())
+        self._poll_results = poll.switches
+        self._unpolled = poll.unpolled
+        self._poll_version = poll.app_version
+        self._unsaved = False
+        self._clear_filters()
+        summary = f"Saved poll from {poll_time(poll)}"
+        if poll.unpolled:
+            summary += f" · {len(poll.unpolled)} not polled"
+        self._subtitle.configure(text=summary)
+        self._sidebar.set_status(f"Opened: {len(poll.switches)} switch(es)")
+        self._update_metrics()
+        self._refresh_actions()
+        self._refresh_results()
+        self._navigate("poll")
+
+    def _compare_poll(self) -> None:
+        """Compare the results on screen with a saved poll, whichever came first."""
+        if self._polling or not self._poll_results:
+            return
+        saved = self._choose_poll("Compare with a saved poll")
+        if saved is None:
+            return
+        self._compare_view.show(compare_polls(saved, self._current_poll()))
+        self._navigate("compare")
+
     # ── Export ─────────────────────────────────────────────────────────────
 
     def _export(self) -> None:
@@ -574,7 +712,12 @@ class PintLiveApp(ctk.CTk):
                 arp_table=arp_table,
                 include_raw_outputs=self._sidebar.include_raw_outputs,
             )
-            messagebox.showinfo("Export Complete", f"Workbook saved:\n{saved}")
+            message = f"Workbook saved:\n{saved}"
+            if self._sidebar.include_raw_outputs and not any(
+                switch.raw_outputs for switch in self._poll_results
+            ):
+                message += "\n\nSaved polls do not keep raw CLI output, so there are no raw sheets."
+            messagebox.showinfo("Export Complete", message)
         except Exception as exc:
             messagebox.showerror("Export Failed", str(exc))
 

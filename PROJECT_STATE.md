@@ -6,6 +6,7 @@
 - **Current deliverable** is the stable v0.8.1 maintenance release on GitHub.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
+- **In progress for the next version:** save, reopen and compare polls, on a local branch. See the first checkpoint below.
 - **Release complete.** Users on v0.8.0 can update from About. Users on v0.7.0 or earlier install v0.8.1 manually. Open findings for Codex are listed below.
 
 ## Open findings for Codex, 22 December 2026
@@ -18,10 +19,10 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 2. HP `show system`: if two columns share a line, the firmware field also takes `Base MAC Addr`. The model stays blank when there is no `Chassis` line.
 3. HP `show interfaces brief`: a port with a blank Type is dropped, for example an empty SFP slot.
 4. HP `show mac-address`: a VLAN column, if present, is ignored.
-5. Ruckus model: community posts show `HW: Stackable ICX7150-...`, but `_parse_version` accepts only `HW: Ruckus` or `HW: ICX`.
+5. Ruckus model: community posts show `HW: Stackable ICX7150-...`, but `_parse_version` accepts only `HW: Ruckus` or `HW: ICX`. **Confirmed on real output, 22 December 2026:** the `Stackable` line leaves the model blank.
 6. Ruckus LLDP: `Chassis ID (MAC address)` and `Port ID (MAC address)` are not mapped, so a neighbour without a system name has a blank ID. This label format is in the existing test fixture.
 7. Ruckus LLDP: two neighbours under one `Local port` heading merge into one entry, and the first is lost.
-8. Ruckus ports reporting `Disable` rather than `Disabled` count as Down. MACs learned on `lgN` match no port row.
+8. Ruckus ports reporting `Disable` rather than `Disabled` count as Down. MACs learned on `lgN` match no port row. **Both confirmed on real output, 22 December 2026.** `ERR-DIS` ports count as Down too. Over a tenth of the MAC entries were on `lgN`, and results and exports leave them out.
 9. Ruckus tagged ports with no configured untagged VLAN stay blank even when a PVID is reported. Check what FastIron means by the PVID on a tagged port.
 10. Cisco ports with status `monitoring` or `suspended` are dropped, because `_INTF_RE` does not list those words.
 11. Logins that need an enable secret are not supported. v0.8.1 reports the refused command but cannot elevate.
@@ -39,7 +40,31 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 17. Move the three dialogs out of `ui/sidebar.py` (1,038 lines). Share the HP and Ruckus VLAN-to-port code. Consider renaming `ArpTable`, which also holds DHCP data.
 18. Unused: `theme.font_small`, `theme.font_symbol`, `assets.load_image` (tests only), `RawSwitchData.error`, `field` in the Ruckus collector and the `supported` key in `vendors.py`. The HP `_normalise_mac` docstring describes the wrong format. `.DS_Store` is not in `.gitignore`.
 
+**Added 22 December 2026, from real Ruckus output**
+
+19. Ruckus switches without CDP support refuse `show cdp neighbors detail`, so v0.8.1 marks each of them ⚠ incomplete even when everything else was collected. On a site where no switch supports it, every switch is marked and the warning stops being useful.
+
 The most useful next step is one sanitised capture each from an HP switch with a LAG, a Cisco switch and a Ruckus stack.
+
+## Active checkpoint, save and compare polls, 22 December 2026
+
+- Reece asked Claude to add saving a poll, reopening it and showing what changed after a cutover. MAC-only differences go in a separate list, and a switch that failed to poll must show as unknown, not removed. A commit, push, version change or release was not part of the request.
+- Work is on local branch `feature/compare-polls`, from `525c85d`. Reece approved a local commit on 22 December 2026. It has not been pushed or merged into `main`, and the version is still 0.8.1.
+- New files: `saved_poll.py` (the file format), `compare.py` (matching and differences, without Tk), `ui/compare_view.py`, and `ui/tree_table.py`, which holds the table styling moved out of `ui/results_table.py`. Changed: `models.py` gains `Poll` and `UnpolledSwitch`, and `ui/app.py` gains the footer actions and remembers which switches were not polled.
+- Decisions:
+  - A saved poll is a versioned JSON file. It leaves out raw CLI output and never holds credentials. It records every switch that failed or was not reached, with the reason, and the app version that collected it.
+  - Switches match by address and name together, then by a name unique in both polls, then by address. A cutover can change a management address, so address alone is not enough.
+  - VLANs compare by ID. Speed and port state count only while the link stayed up. A blank detail counts only if the switch answered the command that supplies it.
+  - A switch with no port names in common between the polls is Unknown, not a list of removed ports.
+- Verified:
+  - All 209 tests pass on macOS ARM64 with Python 3.14 (162 existing plus 47 new). On Python 3.12, 202 pass, including all the new ones. The other 7 need a Pillow build for 3.12, which was not installed.
+  - Breaking 38 rules one at a time in private copies made the tests fail every time.
+  - Private October 2026 exports with raw sheets were parsed again with the current parsers, saved, reopened and compared as three pairs. An independent count agreed on every pair, and the saved files held none of the configuration secrets. No client data is in this repository.
+  - Exports made before v0.8.1 undercount VLAN changes on LAG members, because they left those VLANs blank.
+  - The app was driven with anonymised copies at 1240 × 820 and 980 × 620 with no callback errors. The offline source startup check passed.
+- Not tested: live switches, Windows, packaged builds, the native file dialogs, and HP or Cisco comparisons with real output.
+- Suggested later, not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison.
+- **Next action:** before a release, compare two live polls, check Windows and agree the version number with Reece. The README already describes the feature, so merge the branch as part of that release.
 
 ## Active checkpoint, v0.8.1 release, 22 December 2026
 
@@ -146,24 +171,3 @@ The most useful next step is one sanitised capture each from an HP switch with a
 - QA script, synthetic fixture, sample workbook and JSON reports are under ignored `build/qa-dhcp/`. Screenshot capture failed at the macOS screen API, so no visual inspection is claimed. No live switches or DHCP servers contacted; real export compatibility and interactive Windows checks remain outstanding.
 - Delivery is local on `codex/dhcp-imports`, with no version change, GitHub push, release or native package rebuild. Final visible weekly allowance is 59% remaining.
 - **Current stage: requested source feature complete. Resume action:** start the source app with `PYTHONPATH=. /private/tmp/pint-dhcp-20261025/bin/python -m pint_live.ui.app`, import a real Windows Address Leases/Reservations Export List file, and compare known bindings/classifications with the Excel export. Recreate the temporary environment from the existing dependency versions if it has expired.
-
-## Checkpoint: beta 5 release, 13 October 2026
-
-- User tested the source, said it looks good and explicitly requested pushing to GitHub and publishing a new beta with Windows EXE and Mac DMGs.
-- Clean feature commit `732f577` is based on current `origin/main` (`4f9c81fd615f556ac11260cd35d706134f567140`). Fresh fetch confirmed no newer main or beta 5 tag. Release target is `v0.7.0-beta.5` / `0.7.0b5`.
-- All **81 local tests passed** again. Independent preflight found no packaging blocker; the existing workflow builds all three native targets and gates publication on their tests, frozen startup, architecture and checksum checks.
-- Current GitHub metadata differs from the historical beta 4 checkpoint: beta 4 is now non-prerelease and Latest. Preserve that metadata; beta 5 must explicitly remain prerelease with `latest=false`.
-- Native usage preflight: visible weekly window has 98% remaining, no second active window exposed. No model change or reset consumed.
-- Release candidate versions agree at `0.7.0b5`; macOS ARM64 source startup passed with no callback errors.
-- Fast-forwarded `main` and pushed it atomically with annotated tag `v0.7.0-beta.5` at `43a85bfe6f77e9e57b17ce8a338b605b4c53fb9e`.
-- [Native release run 38366264755](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/38366264755) is building the three packages from the tagged commit.
-- Initial native run: Windows and Intel macOS passed. Apple Silicon passed tests, architecture and frozen startup (`0.7.0b5`) but DMG verification reported `Resource temporarily unavailable` immediately after image creation. Publication was correctly skipped. Reran failed jobs with `gh run rerun 38366264755 --failed`; full verification remains required and the tag is unchanged.
-- [Native release run 38366264755](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/38366264755) completed successfully on attempt 2. Apple Silicon rerun passed, followed by the publication job; the already successful Windows/Intel jobs were retained. All three platforms passed the 81 tests, native packaging, architecture and frozen-startup checks.
-- Published [PiNT Live v0.7.0 Beta 5: Bulk Polling and Retries](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.7.0-beta.5) as a prerelease with three native downloads and three checksum files. Existing beta 4 remains Latest; no older release classification was changed.
-- Download verification: each binary matches its published SHA-256 file, GitHub asset digest and size; Windows is x64 PE, both DMGs passed local `hdiutil verify`, and all three downloaded startup reports confirm `ok: true`, correct architecture and version `0.7.0b5` with no callback errors. Evidence and downloads are saved under ignored `dist/release/v0.7.0-beta.5/`.
-- Verified Windows-x64 SHA-256: `88b1183a3b0e695959d396dd02a275dac10d0c594a0987e91d7f1b0fa760414f`.
-- Verified macOS-Apple-Silicon SHA-256: `cf0e06fa6a3ea9d45f5dca8d5b64c227bbeb83eb3129ce0cab48ec84595c9260`.
-- Verified macOS-Intel SHA-256: `f5496d3aba95705e8f65814191dabd5a397ba6ab9469a78ea08ba345e2742773`.
-- User's source-app approval is recorded above; Codex did not contact live switches. Live-switch validation and interactive Windows/high-DPI checks remain outstanding. Builds remain unsigned/not notarised.
-- Final visible weekly allowance: 92% remaining; no model change or reset consumed.
-- **Current stage: requested beta release complete.** Next action: supported-switch and interactive Windows validation before considering stable promotion.

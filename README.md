@@ -21,6 +21,7 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 - **Per-switch or shared credentials** — use one username/password for the whole site, or override per switch in **Credentials & vendors…**
 - **Resilient site polling** — a failed switch is recorded without breaking the chain; transient read timeouts receive one clean reconnect/retry, and every session is closed reliably
 - **Incomplete data is marked**: if a switch refuses a command, its other data is kept, it is marked ⚠ in the results, and the reason appears under **Collection notes** on the Excel Summary
+- **Before and after comparison**: save a poll, reopen it and see what changed after a cutover. Ports where only MAC addresses differ are listed separately, and a switch that failed to poll shows as Unknown, not removed.
 - **Stop control** — cooperatively stop between commands or switches while preserving completed results
 - **Live data collection** — collects version/system, interface, MAC-table, running configuration, and Ruckus LAG and LLDP/CDP neighbour information using vendor-appropriate commands
 - **Ruckus LAG visibility** — maps LAG names and IDs to physical members, member health, and tagged/untagged VLANs
@@ -72,6 +73,24 @@ The launch preference is stored separately in `%APPDATA%\PiNT Live\updates.json`
 **Poll switches** starts a fresh run. **Retry failed** only retries failed rows still in the list; newly added rows and switches cancelled or not started by Stop are not included. The concurrency setting applies to the next run or retry and lasts for the current app session.
 
 **⌘F / Ctrl+F** focuses search; **⌘E / Ctrl+E** starts export when results are available. Poll and Stop stay visible while the setup panel scrolls.
+
+### Comparing polls
+
+Save a poll before a cutover, then compare it with one taken afterwards.
+
+1. Poll the switches and choose **Save poll…** before starting work. The next poll replaces the results on screen, so save first.
+2. After the work, poll the same switches again and retry any that failed. Choose **Compare…** and pick the saved file. The earlier poll is always shown as Before.
+3. Check each list, and select a row to read it in full.
+
+| List | Shows |
+|---|---|
+| **Port changes** | Ports with a different link, VLAN, speed, port state, LAG, neighbour or description, including any MAC changes on them |
+| **MAC only** | Ports where only the MAC addresses differ. MAC tables age out, so a quiet device can look gone without having moved |
+| **Switches** | The result for every switch, with any change to its address, name, model, firmware or VLANs |
+
+A switch that failed to poll, or that Stop left unreached, shows as **Unknown** with the reason. It is never reported as removed. Details a switch refused to give are not counted as changes. Switches are matched by name as well as address, so one that moved to a new management address is still compared.
+
+**Open poll…** brings back a saved poll to search, export or compare with another. Excel exports cannot be opened as polls.
 
 ### DHCP and ARP imports
 
@@ -145,9 +164,11 @@ The checks use simulated switch data and do not connect to live hardware. Curren
 
 ## 🔒 Security
 
-Credentials are held in application memory for the polling session and are not written to project files or Excel exports. Telnet is supported with an explicit warning, but SSH is strongly recommended.
+Credentials are held in application memory for the polling session and are not written to project files, Excel exports or saved polls. Telnet is supported with an explicit warning, but SSH is strongly recommended.
 
 Optional raw-output worksheets can contain the complete running configuration, including password hashes, SNMP communities, usernames, management addresses, and other sensitive client data. They are disabled by default and should be handled as confidential when enabled.
+
+Saved polls leave out raw CLI output, but they hold hostnames, addresses, VLANs and port descriptions. Handle them as confidential too.
 
 ---
 
