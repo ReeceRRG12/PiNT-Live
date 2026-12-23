@@ -1,5 +1,6 @@
 #!/bin/sh
-# Native macOS build. Install the application and PyInstaller first.
+# Native macOS build. Install the application and PyInstaller first:
+#   python3 -m pip install -c scripts/build-constraints.txt . pyinstaller
 set -eu
 cd "$(dirname "$0")"
 if [ "$#" -ne 1 ]; then

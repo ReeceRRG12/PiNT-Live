@@ -1,0 +1,38 @@
+# Exact versions for the packaged builds, so a release never picks up a new
+# library untested. These are the versions v0.9.2 was built with, apart from
+# Paramiko, which pyproject.toml holds back for older switches.
+#
+#     python -m pip install -c scripts/build-constraints.txt . pyinstaller
+
+# Application
+bcrypt==5.1.0
+cffi==2.1.1
+cryptography==51.0.1
+customtkinter==6.0.0
+darkdetect==0.8.0
+et-xmlfile==2.0.0
+markdown-it-py==4.4.0
+mdurl==0.1.2
+netmiko==4.8.0
+ntc-templates==9.4.1
+openpyxl==3.1.5
+packaging==26.4
+paramiko==3.5.1
+pillow==13.0.0
+pycparser==3.12
+pygments==2.21.1
+pynacl==1.6.2
+pyserial==3.5
+pyyaml==6.0.5
+rich==15.0.0
+scp==0.16.2
+textfsm==2.1.2
+
+# Build tools
+altgraph==0.17.5
+macholib==1.16.4
+pefile==2024.8.26
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pywin32-ctypes==0.2.3
+setuptools==84.2.1

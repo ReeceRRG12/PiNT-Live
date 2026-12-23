@@ -166,6 +166,8 @@ The checks use simulated switch data and do not connect to live hardware. Curren
 
 Credentials are held in application memory for the polling session and are not written to project files, Excel exports or saved polls. Telnet is supported with an explicit warning, but SSH is strongly recommended.
 
+SSH connections prefer modern algorithms. Older switches that offer only SHA-1 or DSA can still connect, with weaker protection.
+
 Optional raw-output worksheets can contain the complete running configuration, including password hashes, SNMP communities, usernames, management addresses, and other sensitive client data. They are disabled by default and should be handled as confidential when enabled.
 
 Saved polls leave out raw CLI output, but they hold hostnames, addresses, VLANs and port descriptions. Handle them as confidential too.

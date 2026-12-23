@@ -8,6 +8,49 @@
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
 - **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.2 manually. Open findings for Codex are listed below.
 
+## Active checkpoint, SSH fixes, 23 December 2026
+
+- Reece asked Claude to fix findings 22 and 23 from the review below, then to commit the work. No merge, push or release was part of either request.
+- **22, older switches:** `pyproject.toml` now needs `paramiko>=3.5.1,<4`. Packaged builds install the exact versions in `scripts/build-constraints.txt`, which are those v0.9.2 was built with apart from Paramiko. The packaged smoke test reports the bundled Paramiko version and fails if the older algorithms are missing.
+- **Decision:** Paramiko 3.5.1, not 4.0.0 as the review suggested, because 4.0.0 removed DSA host keys. The FastIron 08.0.60 guide says a plain `crypto key generate` creates a DSA key. Both versions have the low-severity advisory CVE-2026-44405, which is about the SHA-1 support these switches need. Modern algorithms are still preferred.
+- **23, error messages:** `core/session.py` now reports the error behind Netmiko's timeout: timed out, refused, name not found, closed before login, SSH setup not finished, or the library's own reason, such as no acceptable kex algorithm. Telnet uses the same wording.
+- Verified on macOS ARM64 with the exact versions: 227 tests pass, 3 of them new. OpenSSH limited to six older algorithm sets, including 2960-X and ProCurve style ones, reaches the password check every time, and so does a DSA-only server. Paramiko 5.1.0 fails all six. Twelve real failures on this Mac give the right message, and a poll of a fake Ruckus switch is unchanged. The exact versions are available for all three release targets on Python 3.12. A packaged Apple Silicon build from this code passed the smoke test with Paramiko 3.5.1, and the same check rejects 5.1.0.
+- The project `.venv` now has the same versions.
+- Not tested: live switches, Windows, the GitHub workflow with the exact versions.
+- Committed on local branch `fix/older-ssh-switches`, with the review entry below and three old entries moved to `PROJECT_STATE_ARCHIVE.md`. Not merged into `main` or pushed.
+- **Next action:** Reece decides on merging and a v0.9.3 release, ideally after a login to a real older switch.
+
+## Checkpoint, full code review, 23 December 2026
+
+- Reece asked Claude for another complete code review, reporting errors and bugs only. No fix, commit, push or release was part of the request, and no application code was changed.
+- Reviewed v0.9.2 at `5948743`: all application code, the build script, workflow and spec. 224 tests pass on macOS ARM64.
+- Checked against four real Ruckus polls collected earlier (102 switch polls, counts only), 42 public captures from ntc-templates (13 HP, 24 Cisco, 5 Ruckus), a local SSH server limited to older algorithms, and fake local switches polled through the app's own code.
+
+**New findings, most serious first.** 22 and 23 are fixed, as described above. The rest are not approved for a change yet.
+
+22. **Fixed. Packaged builds from v0.7.0-beta.3 to v0.9.2 cannot use SSH with older switches.** `pyproject.toml` has no upper limits, so each build takes the newest Paramiko: 5.0.0 in betas 3 to 5, 5.1.0 from v0.7.0 on. Paramiko 5 removed the SHA-1 key exchanges and `ssh-rsa` (SHA-1) host keys. A local server offering only one of those is refused. Cisco's 2960-X guide for 15.2(6)E shows exactly those algorithms, and forum posts show the same for ProCurve. v0.6.1, the last build tested on hardware, came out while the newest Netmiko (4.7.0) still excluded Paramiko 5. Netmiko 4.8.0 allows it.
+23. **Fixed. SSH connection failures other than a wrong login all read as timeouts.** `core/session.py:43` replaces the cause, so a refused connection, an unknown host name and an algorithm mismatch all read "timed out, is the host reachable?".
+24. **Cisco MACs are lost with no warning on 8 of 11 public captures.** `_MAC_RE` in `parsers/cisco_ios.py` knows one table layout. Others put the protocol or a Yes/No column where it expects the port, or list the MAC first. A check that every line holding a MAC was parsed would catch this for all vendors.
+25. **Ruckus output can be cut short with no warning.** A pause of more than three seconds ends a timing-based read. On a fake switch it lost VLANs from the configuration and 7 of 12 MACs. None of the 102 real configurations was cut. Checking for the closing `end` would catch the configuration.
+26. **HP 10G ports** print `10GigFD`, so speed is wrong and duplex blank. Ports marked `*` (overridden by RADIUS) keep the asterisk, so their VLANs and MACs do not match.
+27. **Cisco VLAN names are blank in VTP server or client mode**, because the running configuration leaves VLANs out. Server is the usual default. Lists such as `vlan 20,30-40` are not read either. `show vlan brief` would supply both.
+28. **Excel export freezes the window.** It runs on the Tk thread and `ws.max_row` rescans the sheet for every row. A 26-switch site takes about 8 seconds of processor time with raw output, 1 without. One switch with 6,000 raw lines takes about 9.
+29. **The DHCP advice looks wrong.** The README and the in-app hint suggest Reservations > Export List, but a forum report says that file has no MAC addresses. Address Leases or `Get-DhcpServerv4Reservation` should work. Not checked on a server.
+30. **Smaller:** MAC search only matches the switch's own format. Two quick clicks on Edit open two dialogs. The "Use shared when blank" hint never shows. ARP import rejects a `MAC-Address` header that DHCP import accepts, and skips MACs that Excel stored as numbers without saying so. `timeout=30` in `core/session.py` has no effect. A saved poll with a damaged LAG ID raises an unhandled error.
+
+**What the review adds to the list below**
+
+- **1, 2, 3, 4 and 10** are confirmed on public captures of real switches, **5** and **8** again on the real polls.
+- **6:** 31 of 543 real neighbours have a blank name and 39 a blank remote port, although the switch gave an ID.
+- **8 is worse than described:** these ports match neither the Down nor the Disabled filter.
+- **9 is answered:** the PVID on a tagged Ruckus port is its untagged VLAN. Blank on 71 ports and 8 LAG rows. With the PVID used, all 34,608 MACs sit in a VLAN shown on their port. `tests/test_ruckus_parser.py:61` asserts the opposite.
+- **11 is worse than described:** a Ruckus or HP login that lands at `>` fails the whole switch, with a message about passing `secret` to ConnectHandler.
+- **14** affects the DHCP import too, and a partly wrong dimension silently drops rows.
+- **19, cause found:** FastIron shows CDP neighbours with `show fdp neighbors detail`. The parser cannot read that layout yet, and `compare.py` names the old command.
+
+- Not tested: live switches, Windows, a real Windows DHCP server.
+- Reece chose 22 and 23 to fix first.
+
 ## Open findings for Codex, 22 December 2026
 
 Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewed by Codex. None is approved for a change yet, so confirm each one, then agree the scope with Reece.
@@ -174,41 +217,3 @@ The most useful next step is one sanitised capture each from an HP switch with a
   - The app was driven with anonymised copies at 1240 × 820 and 980 × 620 with no callback errors. The offline source startup check passed.
 - Not tested: live switches, and HP or Cisco comparisons with real output.
 - Suggested later, not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison.
-
-## Active checkpoint, v0.8.1 release, 22 December 2026
-
-- Reece asked Claude to push the fixes, publish v0.8.1, update the README and release notes, build a new EXE and DMGs, and leave remaining findings for Codex. Normal stable workflow.
-- Local and GitHub main matched at `31e224c`, with no v0.8.1 tag or release. The release contains both parser and code review checkpoints below.
-- Fixes and release preparation are separate commits. Version, workflow default, build usage text, README and release notes agree on 0.8.1.
-- All 162 tests, dependency checks and source startup passed on a clean export. Pushed main and annotated tag `v0.8.1` together at `4e2f2d6`.
-- [Native run 51028460045](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51028460045) needed two attempts. On the first, Windows and Intel Mac passed, but `hdiutil create` returned `Resource busy` on the Apple Silicon runner after its tests, packaging and startup check had passed. Publication was skipped. Rerunning only that job from the same tag succeeded.
-- All three native jobs passed 162 tests, packaging, architecture and frozen startup checks, reporting version 0.8.1, the correct update target and no errors.
-- GitHub published [v0.8.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.1) as Latest on 22 December 2026, neither draft nor prerelease, with six assets.
-- Downloaded every package. Sizes, SHA-256 files and GitHub digests match. The Windows file is an x64 PE and both DMGs passed `hdiutil verify`. The published Apple Silicon app passed signature and startup checks locally. The updater offered and downloaded v0.8.1 for a simulated v0.8.0 install on all three targets, and offered nothing for v0.8.1. Evidence is in ignored `dist/release/v0.8.1/`.
-- `PiNT-Live-v0.8.1-Windows-x64.exe` SHA-256 `35c766607354731d0b419027bf0ff7a7741529d25abeb46383d83810e69edbaa`
-- `PiNT-Live-v0.8.1-macOS-Apple-Silicon.dmg` SHA-256 `d060467cd158f8b018279a8928311ae7155ee4831fbf0f540d2842b9d8e63507`
-- `PiNT-Live-v0.8.1-macOS-Intel.dmg` SHA-256 `f7500531e493619a04c14975e269d4e49170a177e4e539a947115744f71692a4`
-- Not tested: live switches, interactive use on Windows, and the published Windows and Intel Mac apps outside the native runners. Builds remain unsigned by a publisher and not notarised.
-- Website published with Reece's approval in site commit [`d6ba20c`](https://github.com/ReeceRRG12/PiNetworkTools.com/commit/d6ba20cc59d06ba4d62829e0987c30479bb2d9ec). All 25 live files matched the commit, and the Live filter, search, release links and download buttons worked on the live site.
-- **Next action:** Codex reviews the open findings above. No release work remains.
-
-## Checkpoint, code review fixes, 22 December 2026
-
-- Reece asked Claude for a full code review, then to fix the confirmed bugs. Work was on local branch `fix/parser-data-loss`, on top of `e1cfafd`, and is included in v0.8.1.
-- Fixed: refused commands reported as success, missing Ruckus PVIDs, Cisco port-channel and 2.5G/5G trunk VLANs, truncated Cisco descriptions, blank default Cisco trunks, HP 2.5G speed, the Excel polled time, MAC lists cut at the Excel cell limit, no retry for timeouts while connecting, misaligned columns after an import during a retry, and the message queue stopping after a handler error. Details are under Unreleased in `RELEASE_NOTES.md`.
-- Decisions: a refused command keeps the switch's other data and adds a warning, because some FastIron releases lack the CDP command. The Ruckus PVID is used only for untagged ports with no configured VLAN. Cisco trunk defaults are assumed only when that interface's configuration was collected and readable.
-- One existing Ruckus test expected a blank VLAN for an unlisted port with PVID 1. It now expects VLAN 1.
-- All 162 tests passed (146 existing plus 16 new) on macOS ARM64 with Python 3.14. The new tests failed against `e1cfafd`, except the check that a tagged Ruckus PVID is ignored, which guards the new behaviour. The offline source startup check passed with no callback errors. Fixtures are synthetic and no live switches were contacted.
-- The 3 October 2026 log entries moved word for word to `PROJECT_STATE_ARCHIVE.md` to keep this log under 30 KB.
-- Not changed, needs real output: HP LAG members listed as `23-Trk1`, HP `show system` two-column firmware line, HP ports with a blank type, Ruckus `HW: Stackable` model line, Ruckus neighbours without a system name or sharing one port heading, and Cisco `monitoring` or `suspended` ports.
-- Suggested later, not agreed: move job creation from `ui/app.py` into `core/` before the headless CLI, move the sidebar dialogs into their own file, and share the HP and Ruckus VLAN enrichment.
-
-## Checkpoint, parser data-loss fixes, 22 December 2026
-
-- Reece asked for four parser bugs found during a repository review to be fixed. Work is on local branch `fix/parser-data-loss`, from `31e224c`. No version change, push or release.
-- Fixed HP/Aruba stacked port ranges, Cisco ports with full-width names, Ruckus quoted VLAN names and Ruckus LAG VLANs missing from member ports. Details are under Unreleased in `RELEASE_NOTES.md`.
-- The Cisco name match is greedy so a port name containing a status word cannot be mistaken for the status. Ruckus VLAN entries still record only what the configuration lists; LAG members are resolved when interfaces are enriched.
-- All 146 tests passed (137 existing plus 9 new) on macOS ARM64 with Python 3.14. The new tests failed before the fixes. A simulated three-vendor poll and export and the offline source startup check also passed.
-- Fixtures are synthetic and no live switches were contacted. Real HP stack, Cisco and Ruckus LAG output remains to be checked.
-- Handover: this work was done by Claude in `~/PiNT_Live`, not the checkout under Documents. Reece approved a local commit on `fix/parser-data-loss`. It has not been pushed or merged into `main`.
-- **Next action:** check the fixes against real switch output, then ask Reece about merging, pushing and a release.

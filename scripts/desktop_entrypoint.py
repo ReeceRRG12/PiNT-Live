@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import platform
+import socket
 import sys
 import traceback
 from pathlib import Path
@@ -16,6 +17,7 @@ def smoke_test(report_path: Path) -> int:
     try:
         import customtkinter as ctk
         import ntc_templates
+        import paramiko
 
         from pint_live import __version__
         from pint_live.updates import desktop_target, _tls_context
@@ -26,6 +28,17 @@ def smoke_test(report_path: Path) -> int:
         templates = Path(ntc_templates.__file__).parent / "templates"
         if not (templates / "index").is_file():
             raise RuntimeError("Bundled TextFSM template index is missing")
+
+        # A newer Paramiko starts normally but cannot log in to older switches.
+        report["paramiko"] = paramiko.__version__
+        with socket.socket() as unconnected:
+            offered = paramiko.Transport(unconnected).get_security_options()
+        missing = {
+            "diffie-hellman-group-exchange-sha1", "diffie-hellman-group14-sha1",
+            "diffie-hellman-group1-sha1", "ssh-rsa", "ssh-dss",
+        } - {*offered.kex, *offered.key_types}
+        if missing:
+            raise RuntimeError(f"Bundled SSH library lacks {', '.join(sorted(missing))}")
 
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")

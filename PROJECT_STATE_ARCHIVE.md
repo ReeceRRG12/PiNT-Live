@@ -2,6 +2,44 @@
 
 Oldest entries moved word for word from `PROJECT_STATE.md`, newest first.
 
+## Active checkpoint, v0.8.1 release, 22 December 2026
+
+- Reece asked Claude to push the fixes, publish v0.8.1, update the README and release notes, build a new EXE and DMGs, and leave remaining findings for Codex. Normal stable workflow.
+- Local and GitHub main matched at `31e224c`, with no v0.8.1 tag or release. The release contains both parser and code review checkpoints below.
+- Fixes and release preparation are separate commits. Version, workflow default, build usage text, README and release notes agree on 0.8.1.
+- All 162 tests, dependency checks and source startup passed on a clean export. Pushed main and annotated tag `v0.8.1` together at `4e2f2d6`.
+- [Native run 51028460045](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51028460045) needed two attempts. On the first, Windows and Intel Mac passed, but `hdiutil create` returned `Resource busy` on the Apple Silicon runner after its tests, packaging and startup check had passed. Publication was skipped. Rerunning only that job from the same tag succeeded.
+- All three native jobs passed 162 tests, packaging, architecture and frozen startup checks, reporting version 0.8.1, the correct update target and no errors.
+- GitHub published [v0.8.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.8.1) as Latest on 22 December 2026, neither draft nor prerelease, with six assets.
+- Downloaded every package. Sizes, SHA-256 files and GitHub digests match. The Windows file is an x64 PE and both DMGs passed `hdiutil verify`. The published Apple Silicon app passed signature and startup checks locally. The updater offered and downloaded v0.8.1 for a simulated v0.8.0 install on all three targets, and offered nothing for v0.8.1. Evidence is in ignored `dist/release/v0.8.1/`.
+- `PiNT-Live-v0.8.1-Windows-x64.exe` SHA-256 `35c766607354731d0b419027bf0ff7a7741529d25abeb46383d83810e69edbaa`
+- `PiNT-Live-v0.8.1-macOS-Apple-Silicon.dmg` SHA-256 `d060467cd158f8b018279a8928311ae7155ee4831fbf0f540d2842b9d8e63507`
+- `PiNT-Live-v0.8.1-macOS-Intel.dmg` SHA-256 `f7500531e493619a04c14975e269d4e49170a177e4e539a947115744f71692a4`
+- Not tested: live switches, interactive use on Windows, and the published Windows and Intel Mac apps outside the native runners. Builds remain unsigned by a publisher and not notarised.
+- Website published with Reece's approval in site commit [`d6ba20c`](https://github.com/ReeceRRG12/PiNetworkTools.com/commit/d6ba20cc59d06ba4d62829e0987c30479bb2d9ec). All 25 live files matched the commit, and the Live filter, search, release links and download buttons worked on the live site.
+- **Next action:** Codex reviews the open findings above. No release work remains.
+
+## Checkpoint, code review fixes, 22 December 2026
+
+- Reece asked Claude for a full code review, then to fix the confirmed bugs. Work was on local branch `fix/parser-data-loss`, on top of `e1cfafd`, and is included in v0.8.1.
+- Fixed: refused commands reported as success, missing Ruckus PVIDs, Cisco port-channel and 2.5G/5G trunk VLANs, truncated Cisco descriptions, blank default Cisco trunks, HP 2.5G speed, the Excel polled time, MAC lists cut at the Excel cell limit, no retry for timeouts while connecting, misaligned columns after an import during a retry, and the message queue stopping after a handler error. Details are under Unreleased in `RELEASE_NOTES.md`.
+- Decisions: a refused command keeps the switch's other data and adds a warning, because some FastIron releases lack the CDP command. The Ruckus PVID is used only for untagged ports with no configured VLAN. Cisco trunk defaults are assumed only when that interface's configuration was collected and readable.
+- One existing Ruckus test expected a blank VLAN for an unlisted port with PVID 1. It now expects VLAN 1.
+- All 162 tests passed (146 existing plus 16 new) on macOS ARM64 with Python 3.14. The new tests failed against `e1cfafd`, except the check that a tagged Ruckus PVID is ignored, which guards the new behaviour. The offline source startup check passed with no callback errors. Fixtures are synthetic and no live switches were contacted.
+- The 3 October 2026 log entries moved word for word to `PROJECT_STATE_ARCHIVE.md` to keep this log under 30 KB.
+- Not changed, needs real output: HP LAG members listed as `23-Trk1`, HP `show system` two-column firmware line, HP ports with a blank type, Ruckus `HW: Stackable` model line, Ruckus neighbours without a system name or sharing one port heading, and Cisco `monitoring` or `suspended` ports.
+- Suggested later, not agreed: move job creation from `ui/app.py` into `core/` before the headless CLI, move the sidebar dialogs into their own file, and share the HP and Ruckus VLAN enrichment.
+
+## Checkpoint, parser data-loss fixes, 22 December 2026
+
+- Reece asked for four parser bugs found during a repository review to be fixed. Work is on local branch `fix/parser-data-loss`, from `31e224c`. No version change, push or release.
+- Fixed HP/Aruba stacked port ranges, Cisco ports with full-width names, Ruckus quoted VLAN names and Ruckus LAG VLANs missing from member ports. Details are under Unreleased in `RELEASE_NOTES.md`.
+- The Cisco name match is greedy so a port name containing a status word cannot be mistaken for the status. Ruckus VLAN entries still record only what the configuration lists; LAG members are resolved when interfaces are enriched.
+- All 146 tests passed (137 existing plus 9 new) on macOS ARM64 with Python 3.14. The new tests failed before the fixes. A simulated three-vendor poll and export and the offline source startup check also passed.
+- Fixtures are synthetic and no live switches were contacted. Real HP stack, Cisco and Ruckus LAG output remains to be checked.
+- Handover: this work was done by Claude in `~/PiNT_Live`, not the checkout under Documents. Reece approved a local commit on `fix/parser-data-loss`. It has not been pushed or merged into `main`.
+- **Next action:** check the fixes against real switch output, then ask Reece about merging, pushing and a release.
+
 ## Active checkpoint, v0.8.0 release, 18 December 2026
 
 - Reece authorised committing, pushing, updating the notes and publishing v0.8.0 after the local implementation. Use the normal stable workflow for the agreed version.
