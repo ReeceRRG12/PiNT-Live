@@ -6,7 +6,7 @@
 - **Current deliverable** is the stable v0.9.2 maintenance release on GitHub: MACs learned on Ruckus LAGs, and a results table that fills the window.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release in progress.** See the v0.9.2 checkpoint below. Open findings for Codex are also listed below.
+- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.2 manually. Open findings for Codex are listed below.
 
 ## Open findings for Codex, 22 December 2026
 
@@ -51,7 +51,17 @@ The most useful next step is one sanitised capture each from an HP switch with a
 
 - Reece approved releasing v0.9.2 on 22 December 2026, after Claude set out what that covers: committing the LAG fix, merging it and the table widths into `main`, new Windows and Mac builds on GitHub, and the website update.
 - A maintenance release of the changes in the next two checkpoints. Version, workflow default, build usage text, README and release notes agree on 0.9.2.
-- **Next action:** merge and tag once local packaged builds pass, verify the published files, then update PiNetworkTools.com.
+- Checked before the merge, from a clean export of `cc4f33d`: all 224 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14 under emulation). Packaged builds made on both start, report 0.9.2, contain the new code and open fully on screen.
+- The app itself on Windows 11, with made-up polls: LAG rows from files saved by v0.9.1 and v0.9.2, searching for a LAG's MAC, the Down filter, the Excel export and comparing.
+- `main` was fast-forwarded to `cc4f33d` and pushed together with annotated tag `v0.9.2`. The branch `fix/results-table-widths` is local only and holds nothing that is not on `main`.
+- [Native run 51202940631](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51202940631) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 224 tests and started the packaged app with the correct update target.
+- Published at 00:03 UTC on 23 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.2 for the right processor.
+- The published Apple Silicon app and Windows EXE were also opened on screen, both at the right size.
+- The updater in v0.8.0, v0.8.1, v0.9.0 and v0.9.1 offers v0.9.2 for all three packages. v0.9.1 downloaded and verified the Apple Silicon DMG.
+- Evidence is in the ignored `dist/release/v0.9.2/`.
+- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.2 at 00:04 UTC, from website commit `b8e1d6f`. It has its own 23 December card. No screenshot changed.
+- Not tested: live switches, and Windows scaling other than 125%. The Intel DMG was started only by its build job.
+- **Next action:** none for this release. The next action from v0.9.0 below still stands.
 
 ## Checkpoint, MACs learned on Ruckus LAGs, 22 December 2026
 
@@ -67,7 +77,7 @@ The most useful next step is one sanitised capture each from an HP switch with a
   - Comparing those polls gives exactly the results v0.9.1 gave, including with a baseline saved by v0.9.1.
   - The app itself on Tk 9.0.3 and 8.6.16, with made-up polls: opening old and new files, searching for a LAG's MAC, the Down filter and comparing.
   - A LAG with 5,000 MACs exports in full, over three rows.
-- Not tested: live switches, a packaged build, or Windows. Nothing in the change is specific to Windows, and the release workflow runs these tests there.
+- Not tested: live switches.
 - Still open: ports reporting `Disable` or `ERR-DIS` (finding 8). HP trunks have the same MAC fault with made-up output, and need real output first (finding 1).
 - Committed on `fix/results-table-widths` at `2e361d5`, and released in v0.9.2. See the checkpoint above.
 
@@ -86,7 +96,7 @@ The most useful next step is one sanitised capture each from an HP switch with a
   - On four real Ruckus polls collected earlier, v0.9.1 cut off every switch heading at every width. At the opening size and wider, all of them now fit and no space is left empty. A 1512-pixel window cuts off one in each poll, a 1448-pixel window 7 to 10, and at 1376 or less all are still cut off.
 - Trade-off: with names that long, the opening size shows about 126 pixels of Tagged VLANs instead of 200, 125 of MAC(s) instead of 160 and 140 of Description instead of 180.
 - On a 1728-pixel Windows screen at 125%, the opening window still scrolls a little and cuts off long names. Maximised, they fit.
-- Not tested: live switches, a packaged build, and Windows scaling other than 125%.
+- Not tested: live switches, and Windows scaling other than 125%.
 - Committed on `fix/results-table-widths` at `7ee440f`, and released in v0.9.2. See the v0.9.2 checkpoint above.
 
 ## Active checkpoint, v0.9.1 release, 22 December 2026
