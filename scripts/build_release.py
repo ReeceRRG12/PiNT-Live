@@ -1,7 +1,7 @@
 """Build and verify native release assets (Python 3.12 recommended).
 
     python -m pip install -c scripts/build-constraints.txt . pyinstaller
-    python scripts/build_release.py --tag v0.9.2
+    python scripts/build_release.py --tag v0.9.3
 
 Windows produces a portable x64 EXE. macOS produces a DMG containing the
 native .app and an Applications shortcut. Outputs live in dist/release/.

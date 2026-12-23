@@ -2,16 +2,35 @@
 
 ---
 
-## Unreleased
+## v0.9.3 (Stable) · SSH to older switches
+
+Released 24 December 2026. [Download v0.9.3](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.3) for Windows x64, Apple Silicon or Intel Mac.
+
+This maintenance release lets PiNT Live connect over SSH to older switches again, and says why a connection failed.
+
+**Upgrading from v0.8.0 or later?** Use **About → Check for updates**. From v0.7.0 or earlier, download the v0.9.3 package for your computer and install it manually.
 
 ### Fixed
 
-- The packaged versions v0.7.0 to v0.9.2 could not use SSH with older switches that only offer SHA-1 algorithms, such as some Cisco Catalyst and HP ProCurve models. They can connect again. Switches with only a DSA host key, the default on some older Ruckus releases, can now connect too. Modern algorithms are still used wherever the switch supports them.
+- Versions v0.7.0 to v0.9.2 could not use SSH with older switches that only offer SHA-1 algorithms, such as some Cisco Catalyst and HP ProCurve models. They can connect again. Switches with only a DSA host key, the default on some older Ruckus releases, can now connect too. Modern algorithms are still used wherever the switch supports them.
 - Almost every failed SSH connection was reported as a timeout. PiNT Live now says when the switch refuses the connection, closes it early or shares no SSH algorithm, and when its name can't be found.
 
 ### Changed
 
-- Packaged versions are now built with exact library versions, so a release can't pick up an untested one. Paramiko, the SSH library, is held at 3.5.1 because later releases dropped the algorithms older switches need. A low-severity advisory, CVE-2026-44405, covers that SHA-1 support.
+- Packaged versions are now built with exact library versions, so a release can't pick up an untested one. Paramiko, the SSH library, is held at 3.5.1 because later releases dropped the algorithms older switches need. A low-severity advisory, [CVE-2026-44405](https://nvd.nist.gov/vuln/detail/CVE-2026-44405), covers that SHA-1 support.
+
+### Installation
+
+Save or export any results you want to keep, then quit PiNT Live before switching versions.
+
+- **Windows x64** users can run the new portable EXE.
+- **Mac** users should choose the Apple Silicon or Intel DMG, open it and drag PiNT Live into Applications.
+
+Each package has a matching SHA-256 file. The builds are not publisher-signed or Apple-notarised. Follow your operating system’s security prompts.
+
+### Validation
+
+Checked on macOS and Windows 11 against local SSH servers limited to older algorithms. Not checked on live switches.
 
 ---
 

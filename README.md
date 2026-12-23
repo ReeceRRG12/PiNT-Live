@@ -37,19 +37,19 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v0.9.2 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.2). No Python installation needed.
+[**Download PiNT Live v0.9.3 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.3). No Python installation needed.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 10/11, x64 | `PiNT-Live-v0.9.2-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS, Apple Silicon (M-series) | `PiNT-Live-v0.9.2-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS, Intel | `PiNT-Live-v0.9.2-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 10/11, x64 | `PiNT-Live-v0.9.3-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS, Apple Silicon (M-series) | `PiNT-Live-v0.9.3-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS, Intel | `PiNT-Live-v0.9.3-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The macOS build workflow targets macOS 15; older versions are not yet validated. Live-switch, real Windows DHCP export and interactive Windows validation remain outstanding.
 
 ### Checking for updates
 
-If you have v0.8.0 or later, you can get v0.9.2 from **About → Check for updates**. If you have v0.7.0 or earlier, download and install v0.9.2 manually first. You can then check for future releases from PiNT Live.
+If you have v0.8.0 or later, you can get v0.9.3 from **About → Check for updates**. If you have v0.7.0 or earlier, download and install v0.9.3 manually first. You can then check for future releases from PiNT Live.
 
 1. Open **About** and select **Check for updates**. **Check automatically on launch** is off by default. If enabled, it checks once in the background each time the app starts. Automatic checks stay quiet when offline or up to date.
 2. Review the installed and available versions, notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Not now** to dismiss the offer or **Download update** to choose a folder.
@@ -189,7 +189,7 @@ pint-live/
 
 ## 🚧 Status
 
-**v0.9.2 (stable)** shows the MAC addresses learned on Ruckus LAGs, which earlier versions left out, and fills a wide window with the results table. Both have been checked with synthetic data and earlier Ruckus output, not on live switches. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
+**v0.9.3 (stable)** connects over SSH to older switches that v0.7.0 to v0.9.2 could not reach, and says why a connection failed. Both have been checked against local test servers, not on live switches. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
 
 ---
 

@@ -3,12 +3,18 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable** is the stable v0.9.2 maintenance release on GitHub: MACs learned on Ruckus LAGs, and a results table that fills the window.
+- **Current deliverable** is the stable v0.9.3 maintenance release on GitHub: SSH to older switches, and connection errors that name the cause.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.2 manually. Open findings for Codex are listed below.
+- **Release in progress.** See the v0.9.3 checkpoint below. Open findings for Codex are also listed below.
 
-## Active checkpoint, SSH fixes, 23 December 2026
+## Active checkpoint, v0.9.3 release, 24 December 2026
+
+- Reece asked Claude on 23 December 2026 to merge the SSH fixes into `main` and release v0.9.3. The website update was not named, so it needs its own approval.
+- A maintenance release of the SSH fixes below. Version, workflow default, build usage text, README and release notes agree on 0.9.3.
+- **Next action:** merge and tag once local packaged builds pass on macOS and Windows, then verify the published files.
+
+## Checkpoint, SSH fixes, 23 December 2026
 
 - Reece asked Claude to fix findings 22 and 23 from the review below, then to commit the work. No merge, push or release was part of either request.
 - **22, older switches:** `pyproject.toml` now needs `paramiko>=3.5.1,<4`. Packaged builds install the exact versions in `scripts/build-constraints.txt`, which are those v0.9.2 was built with apart from Paramiko. The packaged smoke test reports the bundled Paramiko version and fails if the older algorithms are missing.
@@ -17,8 +23,8 @@
 - Verified on macOS ARM64 with the exact versions: 227 tests pass, 3 of them new. OpenSSH limited to six older algorithm sets, including 2960-X and ProCurve style ones, reaches the password check every time, and so does a DSA-only server. Paramiko 5.1.0 fails all six. Twelve real failures on this Mac give the right message, and a poll of a fake Ruckus switch is unchanged. The exact versions are available for all three release targets on Python 3.12. A packaged Apple Silicon build from this code passed the smoke test with Paramiko 3.5.1, and the same check rejects 5.1.0.
 - The project `.venv` now has the same versions.
 - Not tested: live switches, Windows, the GitHub workflow with the exact versions.
-- Committed on local branch `fix/older-ssh-switches`, with the review entry below and three old entries moved to `PROJECT_STATE_ARCHIVE.md`. Not merged into `main` or pushed.
-- **Next action:** Reece decides on merging and a v0.9.3 release, ideally after a login to a real older switch.
+- Committed on `fix/older-ssh-switches` at `4f6f2a0`, with the review entry below, and released in v0.9.3. See the checkpoint above.
+- Still worth doing: a login to a real older switch.
 
 ## Checkpoint, full code review, 23 December 2026
 
@@ -28,8 +34,8 @@
 
 **New findings, most serious first.** 22 and 23 are fixed, as described above. The rest are not approved for a change yet.
 
-22. **Fixed. Packaged builds from v0.7.0-beta.3 to v0.9.2 cannot use SSH with older switches.** `pyproject.toml` has no upper limits, so each build takes the newest Paramiko: 5.0.0 in betas 3 to 5, 5.1.0 from v0.7.0 on. Paramiko 5 removed the SHA-1 key exchanges and `ssh-rsa` (SHA-1) host keys. A local server offering only one of those is refused. Cisco's 2960-X guide for 15.2(6)E shows exactly those algorithms, and forum posts show the same for ProCurve. v0.6.1, the last build tested on hardware, came out while the newest Netmiko (4.7.0) still excluded Paramiko 5. Netmiko 4.8.0 allows it.
-23. **Fixed. SSH connection failures other than a wrong login all read as timeouts.** `core/session.py:43` replaces the cause, so a refused connection, an unknown host name and an algorithm mismatch all read "timed out, is the host reachable?".
+22. **Fixed in v0.9.3. Packaged builds from v0.7.0-beta.3 to v0.9.2 cannot use SSH with older switches.** `pyproject.toml` has no upper limits, so each build takes the newest Paramiko: 5.0.0 in betas 3 to 5, 5.1.0 from v0.7.0 on. Paramiko 5 removed the SHA-1 key exchanges and `ssh-rsa` (SHA-1) host keys. A local server offering only one of those is refused. Cisco's 2960-X guide for 15.2(6)E shows exactly those algorithms, and forum posts show the same for ProCurve. v0.6.1, the last build tested on hardware, came out while the newest Netmiko (4.7.0) still excluded Paramiko 5. Netmiko 4.8.0 allows it.
+23. **Fixed in v0.9.3. SSH connection failures other than a wrong login all read as timeouts.** `core/session.py:43` replaces the cause, so a refused connection, an unknown host name and an algorithm mismatch all read "timed out, is the host reachable?".
 24. **Cisco MACs are lost with no warning on 8 of 11 public captures.** `_MAC_RE` in `parsers/cisco_ios.py` knows one table layout. Others put the protocol or a Yes/No column where it expects the port, or list the MAC first. A check that every line holding a MAC was parsed would catch this for all vendors.
 25. **Ruckus output can be cut short with no warning.** A pause of more than three seconds ends a timing-based read. On a fake switch it lost VLANs from the configuration and 7 of 12 MACs. None of the 102 real configurations was cut. Checking for the closing `end` would catch the configuration.
 26. **HP 10G ports** print `10GigFD`, so speed is wrong and duplex blank. Ports marked `*` (overridden by RADIUS) keep the asterisk, so their VLANs and MACs do not match.
