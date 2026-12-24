@@ -35,6 +35,49 @@ class RuckusMacTableTests(unittest.TestCase):
         self.assertEqual(data.warnings, ["show mac-address had 1 entry that could not be read"])
 
 
+class RuckusNeighbourTests(unittest.TestCase):
+    """Layouts from the FastIron command references for 08.0.30 and 08.0.60."""
+
+    def _neighbours(self, output):
+        raw = _raw("")
+        raw.cdp_neighbors_output = output
+        return [
+            (item.local_port, item.device_id, item.management_ip, item.remote_port, item.platform, item.capabilities)
+            for item in parse(raw).neighbors
+        ]
+
+    def test_cisco_neighbour(self):
+        self.assertEqual(self._neighbours("""Device ID: Router
+Entry address(es):
+  IP address: 192.0.2.143
+Platform: cisco RSP4, Capabilities: Router
+Interface: Eth 1/1/1, Port ID (outgoing port): FastEthernet5/0/0
+Holdtime : 150 seconds
+Version :
+Cisco Internetwork Operating System Software
+IOS (tm) RSP Software (RSP-JSV-M), Version 12.0(5)T1, RELEASE SOFTWARE (fc1)
+Interface: Eth 9/9/9, printed by nobody
+"""), [("1/1/1", "Router", "192.0.2.143", "FastEthernet5/0/0", "cisco RSP4", "Router")])
+
+    def test_fastiron_neighbour(self):
+        self.assertEqual(self._neighbours("""Device ID: FastIronB configured as default VLAN1, tag-type8100
+Entry address(es):
+  IP address: 192.0.2.13
+Platform: FastIron Router, Capabilities: Router
+Interface: Eth 2/9
+Port ID (outgoing port): Eth 2/9 is TAGGED in following VLAN(s):
+9 10 11
+Holdtime : 176 seconds
+Version :
+Foundry, Inc. Router, IronWare Version 07.6.01b1T53
+"""), [("2/9", "FastIronB", "192.0.2.13", "Eth 2/9", "FastIron Router", "Router")])
+
+    def test_nothing_heard_is_not_a_warning(self):
+        raw = _raw("")
+        raw.cdp_neighbors_output = "No entries found."
+        self.assertEqual((parse(raw).neighbors, parse(raw).warnings), ([], []))
+
+
 class RuckusVlanNameTests(unittest.TestCase):
     def test_vlan_names_are_read_in_full(self):
         for header, expected in [

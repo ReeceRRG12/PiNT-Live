@@ -1,12 +1,13 @@
 import threading
 import unittest
+from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 from netmiko.exceptions import ReadTimeout
 
-from pint_live.core.polling import PollCancelled, collection_warnings, run_poll
+from pint_live.core.polling import PollCancelled, Stage, collection_warnings, run_poll
 from pint_live.core.session import Credentials
 from pint_live.models import InterfaceEntry, ParsedSwitchData
 
@@ -74,7 +75,7 @@ class IncompleteCollectionTests(unittest.TestCase):
 
         results, _, _, _ = run_poll(
             [_job("192.0.2.1", collect)], threading.Event(), 1, lambda *args, **kwargs: Mock(),
-            lambda text, level: None, lambda progress: None,
+            lambda *stage: None, lambda progress: None,
         )
         self.assertEqual(results[0].warnings, [
             "show running-config returned nothing", "show mac-address had 2 entries that could not be read",
@@ -86,17 +87,50 @@ class IncompleteCollectionTests(unittest.TestCase):
             parsed.raw_outputs = {"show running-config": "% Invalid input detected"}
             return parsed
 
-        statuses = []
+        stages = []
         before = datetime.now()
         results, errors, _, _ = run_poll(
             [_job("192.0.2.1", collect)], threading.Event(), 1, lambda *args, **kwargs: Mock(),
-            lambda text, level: statuses.append((text, level)), lambda progress: None,
+            lambda *stage: stages.append(stage), lambda progress: None,
         )
         self.assertEqual(errors, [])
         self.assertEqual(results[0].warnings, ["show running-config was refused"])
         self.assertTrue(before <= results[0].polled_at <= datetime.now())
-        self.assertEqual(statuses[-1][1], "warning")
-        self.assertIn("show running-config was refused", statuses[-1][0])
+        self.assertEqual(stages, [
+            (0, Stage.CONNECTING, ""), (0, Stage.COLLECTING, ""),
+            (0, Stage.INCOMPLETE, "1 of 1 ports up · show running-config was refused"),
+        ])
+
+
+class StageTests(unittest.TestCase):
+    def test_a_switch_listed_by_its_own_name_is_not_named_twice(self):
+        for host, expected in (("core-1", "1 of 1 ports up"), ("192.0.2.1", "CORE-1 · 1 of 1 ports up")):
+            stages = []
+            run_poll(
+                [_job(host, lambda *_: replace(_parsed(host), hostname="CORE-1"))], threading.Event(), 1,
+                lambda *args, **kwargs: Mock(), lambda *stage: stages.append(stage), Mock(),
+            )
+            self.assertEqual(stages[-1], (0, Stage.COLLECTED, expected))
+
+    def test_each_switch_reports_its_own_progress_by_row(self):
+        def collect(connection, host, stop_requested):
+            if host == "192.0.2.2":
+                raise ReadTimeout("prompt lost")
+            return _parsed(host)
+
+        stages = []
+        run_poll(
+            [_job("192.0.2.1", collect, "good"), _job("192.0.2.2", collect, "slow")],
+            threading.Event(), 1, lambda *args, **kwargs: Mock(), lambda *stage: stages.append(stage), Mock(),
+        )
+        again = "Second attempt, after a timeout"
+        self.assertEqual(stages, [
+            ("good", Stage.CONNECTING, ""), ("good", Stage.COLLECTING, ""),
+            ("good", Stage.COLLECTED, "1 of 1 ports up"),
+            ("slow", Stage.CONNECTING, ""), ("slow", Stage.COLLECTING, ""),
+            ("slow", Stage.CONNECTING, again), ("slow", Stage.COLLECTING, again),
+            ("slow", Stage.FAILED, "Timed out waiting for the switch response"),
+        ])
 
 
 class ConcurrentPollingTests(unittest.TestCase):

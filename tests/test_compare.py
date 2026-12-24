@@ -237,6 +237,13 @@ class UnknownTests(unittest.TestCase):
         self.assertEqual(_changes(result), [("1/1/1", "Neighbour", "CORE 1/1/48", "—")])
         self.assertEqual(result.notes, [])
 
+    def test_neighbours_an_older_version_could_not_ask_for_are_not_new(self):
+        before = _switch(refused=["show cdp neighbors detail"])
+        after = _switch(neighbors=[NeighborEntry("CDP/FDP", "1/1/1", "PHONE")])
+        self.assertEqual(_changes(_compare(before, after)), [])
+        found = _changes(_compare(_switch(), after))
+        self.assertEqual(found, [("1/1/1", "Neighbour", "—", "PHONE")])
+
     def test_refused_neighbour_command_makes_only_that_protocol_unknown(self):
         neighbours = [NeighborEntry("LLDP", "1/1/1", "CORE"), NeighborEntry("CDP", "1/1/1", "PHONE")]
         result = _compare(_switch(neighbors=neighbours), _switch(refused=["show lldp neighbors detail"]))

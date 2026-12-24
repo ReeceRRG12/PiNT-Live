@@ -6,6 +6,7 @@ import re
 import threading
 from collections.abc import Callable
 from datetime import datetime
+from enum import Enum
 
 from netmiko.exceptions import ReadTimeout
 
@@ -15,6 +16,15 @@ from pint_live.models import ParsedSwitchData
 
 class PollCancelled(Exception):
     """Raised when the user requests that an in-progress poll stop."""
+
+
+class Stage(Enum):
+    """Where one switch has got to."""
+    CONNECTING = "Connecting"
+    COLLECTING = "Collecting"
+    COLLECTED = "Collected"
+    INCOMPLETE = "Incomplete"
+    FAILED = "Failed"
 
 
 def friendly_poll_error(exc: Exception) -> str:
@@ -57,7 +67,7 @@ def run_poll(
     stop_event: threading.Event,
     max_workers: int,
     open_session: Callable,
-    on_status: Callable[[str, str], None],
+    on_stage: Callable[[object, Stage, str], None],
     on_progress: Callable[[float], None],
 ) -> tuple[
     list[ParsedSwitchData], list[tuple[str, str]], bool,
@@ -65,7 +75,8 @@ def run_poll(
 ]:
     """Poll independent sessions, returning results in the supplied job order.
 
-    Callbacks run on worker threads and must not access GUI widgets. Credentials
+    Callbacks run on worker threads and must not access GUI widgets. ``on_stage``
+    receives the job's row ID, its stage and any detail worth showing. Credentials
     are supplied in each job snapshot. Cancelled and unstarted jobs have no
     outcome, allowing callers to keep them distinct from failed connections.
     """
@@ -87,7 +98,7 @@ def run_poll(
         except Exception:
             pass
 
-    def poll_one(job: dict) -> tuple[ParsedSwitchData | None, str | None] | None:
+    def poll_one(job: dict, row_id) -> tuple[ParsedSwitchData | None, str | None] | None:
         host = job["host"]
         target = SwitchTarget(host=host, credentials=job["credentials"])
         for attempt in range(1, 3):
@@ -95,14 +106,14 @@ def run_poll(
                 return None
             connection = None
             try:
-                retry = " (retry)" if attempt == 2 else ""
-                notify(on_status, f"Connecting to {host} ({job['vendor']}){retry}…", "info")
+                retry = "Second attempt, after a timeout" if attempt == 2 else ""
+                notify(on_stage, row_id, Stage.CONNECTING, retry)
                 if stop_requested():
                     return None
                 connection = open_session(target, device_type=job["device_type"])
                 if stop_requested():
                     return None
-                notify(on_status, f"Collecting data from {host}{retry}…", "info")
+                notify(on_stage, row_id, Stage.COLLECTING, retry)
                 raw = job["collector"].collect(connection, host, stop_requested)
                 parsed = job["parser"].parse(raw)
                 if not parsed.interfaces:
@@ -110,11 +121,10 @@ def run_poll(
                 parsed.polled_at = datetime.now()
                 parsed.warnings = collection_warnings(parsed.raw_outputs) + parsed.warnings
                 up = sum(interface.link.lower() == "up" for interface in parsed.interfaces)
-                ports = f"{host}: {up}/{len(parsed.interfaces)} ports up"
-                if parsed.warnings:
-                    notify(on_status, f"⚠ {ports}, incomplete: {'; '.join(parsed.warnings)}", "warning")
-                else:
-                    notify(on_status, f"✓ {ports}", "success")
+                name = parsed.hostname if parsed.hostname.casefold() != host.casefold() else ""
+                found = [name, f"{up} of {len(parsed.interfaces)} ports up", *parsed.warnings]
+                stage = Stage.INCOMPLETE if parsed.warnings else Stage.COLLECTED
+                notify(on_stage, row_id, stage, " · ".join(filter(None, found)))
                 return parsed, None
             except PollCancelled:
                 cancelled.set()
@@ -123,15 +133,10 @@ def run_poll(
                 if stop_requested():
                     return None
                 if attempt == 1:
-                    notify(on_status, f"Retrying {host} after a response timeout…", "warning")
                     continue
-                message = friendly_poll_error(exc)
-                notify(on_status, f"✗ {host}: {message}", "error")
-                return None, message
+                return None, friendly_poll_error(exc)
             except Exception as exc:
-                message = friendly_poll_error(exc)
-                notify(on_status, f"✗ {host}: {message}", "error")
-                return None, message
+                return None, friendly_poll_error(exc)
             finally:
                 if connection is not None:
                     try:
@@ -148,11 +153,14 @@ def run_poll(
                     return
                 index = next_index
                 next_index += 1
+            row_id = jobs[index].get("row_id", index)
             try:
-                outcome = poll_one(jobs[index])
+                outcome = poll_one(jobs[index], row_id)
             except Exception as exc:
                 outcome = None, friendly_poll_error(exc)
             if outcome is not None:
+                if outcome[1] is not None:
+                    notify(on_stage, row_id, Stage.FAILED, outcome[1])
                 with lock:
                     completed[index] = outcome
                     # Serialise progress notifications so completion races

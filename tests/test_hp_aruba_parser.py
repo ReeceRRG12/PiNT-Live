@@ -1,6 +1,11 @@
+import tempfile
 import unittest
+from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 
+from pint_live.models import InterfaceEntry, Poll
+from pint_live.saved_poll import load_poll, save_poll
 from pint_live.parsers.hp_aruba import _expand_hp_port_range, _split_mode, parse
 
 
@@ -104,6 +109,63 @@ class HpParserTests(unittest.TestCase):
                 ("2/2", "1 (DEFAULT_VLAN)", "10 (USERS)"),
             ],
         )
+
+
+TRUNK_CONFIG = """trunk 1/28,3/28 trk1 lacp
+vlan 10
+   name "USERS"
+   untagged 1/1,Trk1
+   exit
+vlan 20
+   name "VOICE"
+   tagged trk1
+   exit
+"""
+
+
+def _trunk_raw(config=TRUNK_CONFIG):
+    raw = _raw(["1/1"], config)
+    raw.interfaces_output += (
+        "  1/28-Trk1    SFP+SR     | No        Yes     Up     10GigFD    NA   off  0\n"
+        "  3/28-Trk1    SFP+SR     | No        Yes     Down   10GigFD    NA   off  0\n"
+    )
+    raw.mac_table_output = "  001122-334455     Trk1          20\n  001122-334466     1/1           10\n"
+    return raw
+
+
+class HpTrunkTests(unittest.TestCase):
+    def _rows(self, switch):
+        return [(row.port, row.link, row.untagged_vlan, row.tagged_vlans) for row in switch.ports_and_lags]
+
+    def test_members_and_trunk_show_the_trunks_vlans_and_macs(self):
+        switch = parse(_trunk_raw())
+        self.assertEqual(self._rows(switch), [
+            ("1/1", "Up", "10 (USERS)", ""),
+            ("1/28", "Up", "10 (USERS)", "20 (VOICE)"),
+            ("3/28", "Down", "10 (USERS)", "20 (VOICE)"),
+            ("Trk1", "Up", "10 (USERS)", "20 (VOICE)"),
+        ])
+        trunk, = switch.lags
+        self.assertEqual((trunk.lag_id, trunk.mode, trunk.members, trunk.member_states), (
+            "1", "LACP", ["1/28", "3/28"], {"1/28": "Up", "3/28": "Down"},
+        ))
+        self.assertEqual([(mac.port, mac.vlan) for mac in switch.mac_table], [("Trk1", "20"), ("1/1", "10")])
+
+    def test_members_are_found_without_the_trunk_in_the_configuration(self):
+        switch = parse(_trunk_raw(config=""))
+        self.assertEqual([row[0] for row in self._rows(switch)], ["1/1", "1/28", "3/28", "Trk1"])
+        self.assertEqual(switch.lags[0].members, ["1/28", "3/28"])
+
+    def test_poll_saved_before_trunks_were_read_opens_with_them(self):
+        old = parse(_raw(["1/1"], TRUNK_CONFIG))
+        old.lags = []
+        old.interfaces += [InterfaceEntry("1/28-Trk1", "Up", "Connected", "Full", "10G", "", "")]
+        old.polled_at = datetime(2026, 12, 1, 9, 0)
+        with tempfile.TemporaryDirectory() as folder:
+            switch, = load_poll(save_poll(Poll([old]), Path(folder) / "old.json")).switches
+        self.assertEqual(self._rows(switch)[1:], [
+            ("1/28", "Up", "10 (USERS)", "20 (VOICE)"), ("Trk1", "Up", "10 (USERS)", "20 (VOICE)"),
+        ])
 
 
 if __name__ == "__main__":

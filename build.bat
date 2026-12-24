@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 if "%~1"=="" (
-    echo Usage: build.bat v0.9.4
+    echo Usage: build.bat v1.0.0
     echo First install: python -m pip install -c scripts\build-constraints.txt . pyinstaller
     exit /b 2
 )

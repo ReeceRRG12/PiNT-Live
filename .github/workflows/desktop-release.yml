@@ -4,9 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to build
+        description: Release tag to build
         required: true
-        default: v0.9.4
+        default: v1.0.0
+      ref:
+        description: Branch to build instead, to try the packages before tagging. Never published
+        required: false
       publish:
         description: Publish the release after all native builds pass
         type: boolean
@@ -47,7 +50,7 @@ jobs:
       - name: Check out release tag
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: ${{ inputs.ref || env.RELEASE_TAG }}
           persist-credentials: false
 
       - name: Set up Python
@@ -98,7 +101,7 @@ jobs:
   publish:
     name: Publish verified desktop release
     needs: build
-    if: github.event_name == 'push' || inputs.publish
+    if: github.event_name == 'push' || (inputs.publish && !inputs.ref)
     runs-on: ubuntu-latest
     permissions:
       contents: write

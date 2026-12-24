@@ -27,8 +27,8 @@ class SessionError(Exception):
     pass
 
 
-def _failure_message(host: str, device_type: str, exc: Exception) -> str:
-    """Say what stopped a connection.
+def _failure_message(device_type: str, exc: Exception) -> str:
+    """Say what stopped a connection, without the address, which is always shown beside it.
 
     Netmiko raises a timeout error for every SSH failure except a rejected
     login. The error it was handling at the time holds the actual cause.
@@ -43,19 +43,19 @@ def _failure_message(host: str, device_type: str, exc: Exception) -> str:
     reason = getattr(cause, "strerror", None) or str(cause) or type(cause).__name__
 
     if isinstance(cause, TimeoutError):
-        return f"Connection to {host} timed out. Is the host reachable?"
+        return "The connection timed out. Is the switch reachable?"
     if isinstance(cause, socket.gaierror):
-        return f"Could not find {host}. Check the name, or use the switch's IP address."
+        return "The name could not be found. Check it, or use the switch's IP address."
     if isinstance(cause, ConnectionRefusedError):
         protocol = "Telnet" if device_type.endswith("_telnet") else "SSH"
-        return f"Connection to {host} was refused. Is {protocol} enabled on the switch?"
+        return f"The connection was refused. Is {protocol} enabled on the switch?"
     if isinstance(cause, (ConnectionError, EOFError)) or reason.startswith(
         ("Error reading SSH protocol banner", "Negotiation failed")
     ):
-        return f"{host} closed the connection before login. Are all its sessions in use?"
+        return "The switch closed the connection before login. Are all its sessions in use?"
     if reason == "No existing session":
-        return f"{host} answered but did not finish setting up SSH. The switch may be busy."
-    return f"Could not connect to {host}: {reason}"
+        return "The switch answered but did not finish setting up SSH. It may be busy."
+    return f"Could not connect: {reason}"
 
 
 def open_session(target: SwitchTarget, device_type: str = "ruckus_fastiron"):
@@ -71,10 +71,10 @@ def open_session(target: SwitchTarget, device_type: str = "ruckus_fastiron"):
         )
         return connection
     except NetmikoAuthenticationException:
-        raise SessionError(f"Authentication failed for {target.host} — check username/password")
+        raise SessionError("The login was refused. Check the username and password.")
     except ReadTimeout:
         # Prompt detection can time out while connecting. The poller retries
         # this error once on a fresh connection, so do not disguise it.
         raise
     except Exception as exc:
-        raise SessionError(_failure_message(target.host, device_type, exc)) from exc
+        raise SessionError(_failure_message(device_type, exc)) from exc

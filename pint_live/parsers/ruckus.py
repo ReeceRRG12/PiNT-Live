@@ -336,14 +336,14 @@ def _enrich_lags_with_vlans(data: ParsedSwitchData) -> None:
 
 
 # ---------------------------------------------------------------------------
-# LLDP / CDP neighbours
+# LLDP, CDP and FDP neighbours
 # ---------------------------------------------------------------------------
 
 _NEIGHBOR_FIELD_RE = re.compile(r"^\s*([^:]+?)\s*:\s*(.*?)\s*$")
 
 
 def _neighbor_key(label: str) -> Optional[str]:
-    """Map FastIron LLDP/CDP labels (which vary by release) to our model."""
+    """Map FastIron LLDP labels (which vary by release) to our model."""
     key = re.sub(r"[^a-z0-9]+", " ", label.lower()).strip()
     if key in {"local port", "local interface", "local intf", "port"}:
         return "local_port"
@@ -424,6 +424,39 @@ def _parse_neighbors(output: str, protocol: str, data: ParsedSwitchData) -> None
     flush()
 
 
+#   Device ID: Router
+#   Entry address(es):
+#     IP address: 192.0.2.143
+#   Platform: cisco RSP4, Capabilities: Router
+#   Interface: Eth 1/1/1, Port ID (outgoing port): FastEthernet5/0/0
+#   Holdtime : 150 seconds
+#   Version :
+#   ...free text...
+#
+# FastIron neighbours give the port ID on a line of its own, followed by
+# "is TAGGED in following VLAN(s):", and add their VLAN settings to the device ID.
+_FDP_FIELDS = {
+    "device_id":     r"^\s*Device ID:\s*(.+?)(?:\s+configured as .*)?$",
+    "management_ip": r"^\s*IP(?:v6)? address[^:\n]*:\s*(\S+)",
+    "platform":      r"^\s*Platform:\s*(.+?)\s*(?:,\s*Capabilities:.*)?$",
+    "capabilities":  r"\bCapabilities:\s*(.+?)\s*$",
+    "local_port":    r"^\s*Interface:[^,\n]*?(mgmt\d+|\d+(?:/\d+)*)\s*(?:,|$)",
+    "remote_port":   r"\bPort ID \(outgoing port\):\s*(.+?)(?:\s+is (?:UN)?TAGGED\b.*)?\s*$",
+}
+
+
+def _parse_fdp_neighbors(output: str, data: ParsedSwitchData) -> None:
+    """Parse ``show fdp neighbors detail``, which lists CDP and FDP neighbours alike."""
+    for block in re.split(r"^(?=\s*Device ID:)", output, flags=re.MULTILINE)[1:]:
+        block = re.split(r"^\s*Version\s*:", block, flags=re.MULTILINE)[0]
+        found = {
+            name: match.group(1) for name, pattern in _FDP_FIELDS.items()
+            if (match := re.search(pattern, block, re.MULTILINE | re.IGNORECASE))
+        }
+        if "local_port" in found:
+            data.neighbors.append(NeighborEntry(protocol="CDP/FDP", **found))
+
+
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
@@ -439,7 +472,7 @@ def parse(raw) -> ParsedSwitchData:
     _parse_lag_interfaces(raw.interfaces_output, data)
     _parse_running_config(raw.running_config_output, data)
     _parse_neighbors(getattr(raw, "lldp_neighbors_output", ""), "LLDP", data)
-    _parse_neighbors(getattr(raw, "cdp_neighbors_output", ""), "CDP", data)
+    _parse_fdp_neighbors(getattr(raw, "cdp_neighbors_output", ""), data)
     _enrich_interfaces_with_vlans(data)
     _enrich_lags_with_vlans(data)
     data.raw_outputs = {
@@ -448,7 +481,7 @@ def parse(raw) -> ParsedSwitchData:
         "show mac-address": raw.mac_table_output,
         "show lag": getattr(raw, "lag_output", ""),
         "show lldp neighbors detail": getattr(raw, "lldp_neighbors_output", ""),
-        "show cdp neighbors detail": getattr(raw, "cdp_neighbors_output", ""),
+        "show fdp neighbors detail": getattr(raw, "cdp_neighbors_output", ""),
         "show running-config": raw.running_config_output,
     }
     return data

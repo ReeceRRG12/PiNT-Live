@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Optional, get_args, get_origin, get_type_hints
 
 from pint_live.models import Poll
+from pint_live.parsers.hp_aruba import add_trunks
 
 _FORMAT = "pint-live-poll"
 _FORMAT_VERSION = 1     # raise only when older versions could misread the file
@@ -81,6 +82,7 @@ def load_poll(path: Path) -> Poll:
             # v0.9.1 and earlier left this blank when ``show lag`` was empty.
             if not lag.interface and f"lg{lag.lag_id}" in learned_on:
                 lag.interface = f"lg{lag.lag_id}"
+        add_trunks(switch)      # HP only
     return poll
 
 

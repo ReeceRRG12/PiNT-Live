@@ -4,6 +4,8 @@
 
 > **Automated network documentation. Pull live switch data, map every port to a MAC to an IP, and export clean, accurate spreadsheets — in minutes, not days.**
 
+![PiNT Live showing the results of a poll: totals across the top, then every port on each switch, with one port's details open beside the table](docs/results.png)
+
 ---
 
 ## What is PiNT Live?
@@ -18,41 +20,43 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 - **Multi-switch polling** — provide a list of IPs and credentials, PiNT Live connects to each one automatically over SSH (or Telnet, with a warning)
 - **Mixed-vendor polling in one run** — each switch can be set to **Ruckus**, **Cisco IOS / IOS-XE**, or **HP/Aruba ProCurve** independently, with the correct command set used for each
-- **Per-switch or shared credentials** — use one username/password for the whole site, or override per switch in **Credentials & vendors…**
+- **Per-switch or shared logins**: use one username and password for the whole site, or give any switch its own
 - **Resilient site polling** — a failed switch is recorded without breaking the chain; transient read timeouts receive one clean reconnect/retry, and every session is closed reliably
 - **Incomplete data is marked**: if a switch refuses a command, or part of its reply is cut short or cannot be read, its other data is kept, it is marked ⚠ in the results, and the reason appears under **Collection notes** on the Excel Summary
+- **Live progress**: watch each switch connect, be read and finish, with the reason beside any that fail
+- **Everything about a port in one place**: select it to see its VLANs, LAG, neighbour and every device on it
 - **Before and after comparison**: save a poll, reopen it and see what changed after a cutover. Ports where only MAC addresses differ are listed separately, and a switch that failed to poll shows as Unknown, not removed.
 - **Stop control** — cooperatively stop between commands or switches while preserving completed results
 - **Live data collection** — collects version/system, interface, MAC-table, running configuration, and Ruckus LAG and LLDP/CDP neighbour information using vendor-appropriate commands
-- **Ruckus LAG visibility** — maps LAG names and IDs to physical members, member health, tagged/untagged VLANs and the MACs learned on each LAG
+- **LAGs and trunks**: maps Ruckus LAG names and IDs to physical members, member health, tagged/untagged VLANs and the MACs learned on each LAG. HP/Aruba trunks show their members, VLANs and MACs too.
 - **Optional address enrichment**: combine ARP workbooks (.xlsx) with DHCP exports (.txt, .csv, .tsv or .xlsx) to map port MACs to IPs and hostnames.
-- **Structured Excel export**: Summary, per-switch and Ruckus LAG sheets with port-state colour coding, VLANs, MACs, LLDP/CDP neighbours and optional imported IP/hostname columns. Includes an IP assignment column: Static, DHCP lease, DHCP reserved or Unknown.
+- **Structured Excel export**: Summary, per-switch and LAG sheets with port-state colour coding, VLANs, MACs, LLDP/CDP neighbours and optional imported IP/hostname columns. Includes an IP assignment column: Static, DHCP lease, DHCP reserved or Unknown.
 - **Workbook navigation** — Summary links open each switch's Main, RAW, and LAG sheets; every detail sheet links back to Summary
 - **Optional raw-output sheets** — include searchable, line-numbered CLI output when needed, with an explicit sensitive-data warning
 - **Large-site UI performance** — a lightweight results table handles site-sized polls without creating thousands of individual GUI widgets
-- **Scrollable sidebar** — all controls remain reachable when many switches are added
+- **Dark and light**: choose **Midnight** or **Daylight** in **Settings**, or match your computer
 - **Clean, readable output** — built for sharing with teams and clients, not just engineers
 
 ---
 
 ## Download the desktop app
 
-[**Download PiNT Live v0.9.4 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4). No Python installation needed.
+[**Download PiNT Live v1.0.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.0.0). No Python installation needed.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 10/11, x64 | `PiNT-Live-v0.9.4-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS, Apple Silicon (M-series) | `PiNT-Live-v0.9.4-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS, Intel | `PiNT-Live-v0.9.4-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.0.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.0.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v1.0.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
-These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The macOS build workflow targets macOS 15; older versions are not yet validated. Live-switch, real Windows DHCP export and interactive Windows validation remain outstanding.
+These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. If you have macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4). Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-If you have v0.8.0 or later, you can get v0.9.4 from **About → Check for updates**. If you have v0.7.0 or earlier, download and install v0.9.4 manually first. You can then check for future releases from PiNT Live.
+If you have v0.8.0 to v0.9.4, you can get v1.0.0 from **About → Check for updates**. If you have v0.7.0 or earlier, download and install v1.0.0 manually first. From v1.0.0 on, updates are in **Settings**:
 
-1. Open **About** and select **Check for updates**. **Check automatically on launch** is off by default. If enabled, it checks once in the background each time the app starts. Automatic checks stay quiet when offline or up to date.
-2. Review the installed and available versions, notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Not now** to dismiss the offer or **Download update** to choose a folder.
+1. Open **Settings** and select **Check for updates**. **Check for updates when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
+2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
 3. Follow progress or choose **Cancel**. A stalled connection may take a few seconds to stop. Choose a local folder that supports download security metadata and hard links, such as Downloads on NTFS or APFS. Existing files are never replaced.
 4. When verification completes, the app shows the saved path. Export any results you want to keep and quit PiNT Live. On Windows, launch the new portable EXE yourself. On macOS, open the DMG in Finder and drag PiNT Live into Applications. Follow your system's security prompts.
 
@@ -60,26 +64,41 @@ Checks use the public [PiNT Live GitHub Releases](https://github.com/ReeceRRG12/
 
 These checks detect corruption. Both the package and checksum come from GitHub, so verifying the publisher still requires signing. PiNT Live never launches a download, runs an installer or replaces the running app. Installation remains manual until publisher signing is available.
 
-The launch preference is stored separately in `%APPDATA%\PiNT Live\updates.json` on Windows or `~/Library/Application Support/PiNT Live/updates.json` on macOS. It persists when you replace the app. Checks and downloads leave polling sessions, imported data and exported files alone.
+The launch and appearance preferences are stored separately in `%APPDATA%\PiNT Live\updates.json` on Windows or `~/Library/Application Support/PiNT Live/updates.json` on macOS. They persist when you replace the app. Checks and downloads leave polling sessions, imported data and exported files alone.
 
 ### Getting started
 
-1. Add your switch IPs or hostnames individually, or use **Paste list…** to add a whole list. Lines, spaces, tabs, commas and semicolons separate entries; duplicates are skipped.
-2. Open **Credentials & vendors…** to set shared credentials or per-switch overrides. Use **Edit** to configure an individual switch.
-3. Keep **SSH** selected and set **Switches at once** to **1–20** (default **1**). Optionally load ARP workbooks or DHCP exports, then click **Poll switches**.
-4. If some switches fail, correct their IPs, credentials or vendor settings and click **Retry failed**. For different credentials on individual switches, untick **Use same credentials for all** in **Credentials & vendors…** first. Retry uses the current settings and keeps successful results.
-5. Search or filter the results, then **Export to Excel**. A MAC address can be searched for in any format. The workbook includes all collected results regardless of the visible filter.
+![The switch list during a poll, with one line per switch showing how it is getting on](docs/switches.png)
 
-**Poll switches** starts a fresh run. **Retry failed** only retries failed rows still in the list; newly added rows and switches cancelled or not started by Stop are not included. The concurrency setting applies to the next run or retry and lasts for the current app session.
+1. On **Switches**, enter the shared username and password.
+2. Choose a vendor, then type or paste your switch IPs or hostnames and press **Add**. Lines, spaces, tabs, commas and semicolons separate entries; duplicates are skipped.
+3. Double-click a switch to change its address, vendor or login. To change several at once, select them and use the controls under the list. A blank login uses the shared one.
+4. Keep **SSH** selected and set **Switches at once** to **1–20** (default **1**), then click **Poll switches**. Each switch shows how it is getting on.
+5. If some switches fail, correct their addresses, logins or vendors and click **Retry**. It uses the current settings and keeps successful results.
+6. On **Results**, search, filter by link state, or select a port to see everything about it. A MAC address can be searched for in any format, and searching for “VLAN 20” or “LAG 6” finds its ports.
+7. Choose **Export**. The workbook includes all collected results regardless of the visible filter. **Address data** adds IPs and hostnames from ARP or DHCP exports, before or after polling.
 
-**⌘F / Ctrl+F** focuses search; **⌘E / Ctrl+E** starts export when results are available. Poll and Stop stay visible while the setup panel scrolls.
+**Poll switches** starts a fresh run. **Retry** only polls the failed switches still in the list; newly added switches and those cancelled or not started by **Stop** are not included. The concurrency setting applies to the next run or retry and lasts for the current app session. PiNT Live asks before a fresh run, opening a saved poll or closing the app clears results you have not saved or exported.
+
+| Shortcut (⌘ on a Mac, Ctrl on Windows) | Does |
+|---|---|
+| ⌘/Ctrl + R | Poll switches |
+| ⌘/Ctrl + . | Stop polling |
+| ⌘/Ctrl + F | Search the results |
+| ⌘/Ctrl + E | Export to Excel |
+| ⌘/Ctrl + S | Save the poll |
+| ⌘/Ctrl + O | Open a saved poll |
+| ⌘/Ctrl + 1, 2 or 3 | Go to Switches, Results or Compare |
+| ⌘/Ctrl + , | Settings |
 
 ### Comparing polls
 
 Save a poll before a cutover, then compare it with one taken afterwards.
 
-1. Poll the switches and choose **Save poll…** before starting work. The next poll replaces the results on screen, so save first.
-2. After the work, poll the same switches again and retry any that failed. Choose **Compare…** and pick the saved file. The earlier poll is always shown as Before.
+![Two polls compared, with the ports that changed listed under each switch](docs/compare.png)
+
+1. Poll the switches and choose **Save** on **Results** before starting work. The next poll replaces the results on screen, so save first.
+2. After the work, poll the same switches again and retry any that failed. Choose **Compare** and pick the saved file. The earlier poll is always shown as Before.
 3. Check each list, and select a row to read it in full.
 
 | List | Shows |
@@ -90,11 +109,11 @@ Save a poll before a cutover, then compare it with one taken afterwards.
 
 A switch that failed to poll, or that Stop left unreached, shows as **Unknown** with the reason. It is never reported as removed. Details a switch refused to give are not counted as changes. Switches are matched by name as well as address, so one that moved to a new management address is still compared.
 
-**Open poll…** brings back a saved poll to search, export or compare with another. Excel exports cannot be opened as polls.
+**Open** brings back a saved poll to search, export or compare with another. Excel exports cannot be opened as polls.
 
 ### DHCP and ARP imports
 
-Under **Enrich your results**, load ARP workbooks or choose whether the DHCP file contains **Leases** or **Reservations**, then click **Load DHCP exports…**. Multiple files can be combined before or after polling. The results view and Excel export use the same loaded data; **Clear all** removes both sources.
+On **Results**, choose **Address data**. Load ARP workbooks, or choose whether the DHCP file contains **Leases** or **Reservations**, then click **Load DHCP exports…**. Multiple files can be combined before or after polling. The results view and Excel export use the same loaded data; **Clear all** removes both sources.
 
 - **Windows DHCP console**: select **Address Leases**, then **Export List**, and import the resulting delimited `.txt` or `.csv` file. This list includes reservations, with their MAC under **Unique ID**. Lists exported from the console's **Reservations** folder have been reported without MACs, so they cannot be matched to a port. Windows reservation markers such as `Reservation (active)`, `Reservation (inactive)`, `ActiveReservation` and `InactiveReservation` are recognised automatically.
 - **Windows PowerShell**: pipe `Get-DhcpServerv4Scope | Get-DhcpServerv4Lease` into `Export-Csv leases.csv` for every scope at once. Use `Get-DhcpServerv4Reservation` instead for a reservation-only list, and select **Reservations** in PiNT Live before loading it. Keep `IPAddress`, `ClientId`, `HostName` or `Name`, and `AddressState` where available. The full-server XML and native `netsh` configuration exports are not supported.
@@ -156,8 +175,7 @@ The checks use simulated switch data and do not connect to live hardware. Curren
 |---|---|
 | SSH / Telnet device comms | [Netmiko](https://github.com/ktbyers/netmiko) |
 | Excel I/O (export + ARP load) | [openpyxl](https://openpyxl.readthedocs.io/) |
-| Desktop UI | [customtkinter](https://github.com/TomSchimansky/CustomTkinter) |
-| Asset / image handling | [Pillow](https://python-pillow.org/) |
+| Desktop UI | [Qt](https://www.qt.io/), through [Qt for Python](https://doc.qt.io/qtforpython-6/) (PySide6) |
 | Windows EXE / macOS app build | [PyInstaller](https://pyinstaller.org/) |
 
 ---
@@ -177,8 +195,8 @@ Saved polls leave out raw CLI output, but they hold hostnames, addresses, VLANs 
 ## 📁 Project Structure
 
 ```
-pint-live/
-├── core/           # SSH connections, session management
+pint_live/
+├── core/           # SSH connections, polling and the results being shown
 ├── collectors/     # Per-vendor command sets and data collection
 ├── parsers/        # Per-vendor CLI output parsing
 ├── exporters/      # Excel workbook generation
@@ -189,7 +207,7 @@ pint-live/
 
 ## 🚧 Status
 
-**v0.9.4 (stable)** reads MACs, VLANs and ports that earlier versions could miss, marks more kinds of incomplete data, and exports large sites much faster. The fixes have been checked with sample and synthetic data, not on live switches. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
+**v1.0.0 (stable)** has a completely new interface. It also reads CDP neighbours from Ruckus switches, and shows the VLANs and MACs on HP/Aruba trunks. Polling, Excel exports and saved polls work as before. It has been checked with made-up switches and sample data, not on live switches. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for changes and validation details.
 
 ---
 

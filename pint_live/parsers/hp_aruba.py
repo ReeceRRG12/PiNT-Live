@@ -3,7 +3,7 @@
 import re
 from typing import Optional
 
-from pint_live.models import InterfaceEntry, MacEntry, VlanEntry, ParsedSwitchData
+from pint_live.models import InterfaceEntry, LagEntry, MacEntry, VlanEntry, ParsedSwitchData
 from pint_live.parsers.common import unread_macs
 
 
@@ -43,9 +43,11 @@ def _parse_system(output: str, data: ParsedSwitchData) -> None:
 #   1            100/1000T  | No        Yes     Up     1000FDx    MDIX off  0
 #   A8*          SFP+SR     | No        Yes     Up     10GigFD    NA   off  0
 #   E3                      | No        Yes     Down   .               off  0
+#   1/28-Trk1    SFP+SR     | No        Yes     Up     10GigFD    NA   off  0
 #
 # An asterisk marks a value set by RADIUS. An empty transceiver slot has no
-# type, and its mode is a dot or blank.
+# type, and its mode is a dot or blank. Members of a trunk carry its name, which
+# add_trunks() takes off again.
 
 _INTF_RE = re.compile(
     r"^\s*(?P<port>\S+?)\*?\s+"
@@ -105,11 +107,10 @@ def _split_mode(mode: str) -> tuple[str, str]:
 #   001122-334455  1
 #   aabbcc-112233  2
 #
-# Note: HP uses dashes not dots in MAC, and no VLAN column here.
-# VLAN comes from running config cross-reference.
+# Note: HP uses dashes not dots in MAC. Some models add a VLAN column.
 
 _MAC_RE = re.compile(
-    r"^\s*(?P<mac>[0-9a-f]{6}-[0-9a-f]{6})\s+(?P<port>\S+)",
+    r"^\s*(?P<mac>[0-9a-f]{6}-[0-9a-f]{6})\s+(?P<port>\S+)(?:\s+(?P<vlan>\d+)\s*$)?",
     re.IGNORECASE,
 )
 
@@ -130,7 +131,7 @@ def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
         data.mac_table.append(MacEntry(
             mac=_normalise_mac(m.group("mac")),
             port=m.group("port"),
-            vlan="",        # HP's basic mac table has no VLAN column
+            vlan=m.group("vlan") or "",
             entry_type="Dynamic",
         ))
     data.warnings += unread_macs("show mac-address", skipped)
@@ -220,22 +221,69 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
             current_vlan.tagged_ports.extend(_expand_hp_port_range(tm.group(1)))
 
 
+# ---------------------------------------------------------------------------
+# Trunks, HP's name for LAGs
+# ---------------------------------------------------------------------------
+#
+# trunk 1/28,3/28 trk1 lacp
+
+_MEMBER_RE = re.compile(r"^(?P<port>\S+)-(?P<trunk>Trk(?P<id>\d+))$", re.IGNORECASE)
+_TRUNK_RE  = re.compile(r"^trunk\s+(?P<ports>\S+)\s+trk(?P<id>\d+)(?:\s+(?P<mode>\S+))?", re.IGNORECASE)
+
+
+def add_trunks(data: ParsedSwitchData) -> None:
+    """List each trunk as a LAG and give its members their own port names.
+
+    MACs and VLANs belong to the trunk, so a member called '1/28-Trk1' matched neither.
+    Polls saved before v1.0.0 still have those names and pass through here too.
+    """
+    trunks = {lag.lag_id: lag for lag in data.lags}
+    members = [(intf, match) for intf in data.interfaces if (match := _MEMBER_RE.match(intf.port))]
+    for intf, member in members:
+        trunk = trunks.get(member.group("id"))
+        if trunk is None:
+            trunk = trunks[member.group("id")] = LagEntry(member.group("id"), deployed=True)
+            data.lags.append(trunk)
+        trunk.interface = trunk.interface or member.group("trunk")
+        intf.port = member.group("port")
+        if intf.port not in trunk.members:
+            trunk.members.append(intf.port)
+        trunk.member_states[intf.port] = intf.link
+    if members:
+        _enrich_interfaces(data)
+
+
+def _parse_trunk_config(output: str, data: ParsedSwitchData) -> None:
+    """Read each trunk's mode, and any trunk whose ports are not listed as members."""
+    for line in output.splitlines():
+        m = _TRUNK_RE.match(line.strip())
+        if m:
+            data.lags.append(LagEntry(
+                m.group("id"), mode=(m.group("mode") or "").upper(), deployed=True,
+                interface=f"Trk{m.group('id')}", members=_expand_hp_port_range(m.group("ports")),
+            ))
+
+
 def _enrich_interfaces(data: ParsedSwitchData) -> None:
-    """Enrich interface entries with VLAN info from the parsed VLAN list."""
-    port_vlans: dict[str, list[tuple[str, str, bool]]] = {}
+    """Give ports and trunks their VLANs. A trunk's VLANs apply to its members too."""
+    # HP writes both 'trk1' and 'Trk1', so names are compared without their case.
+    port_vlans: dict[str, list[tuple[str, bool]]] = {}
     for vlan in data.vlans:
         label = f"{vlan.vlan_id}" + (f" ({vlan.name})" if vlan.name else "")
         for port in vlan.untagged_ports:
-            port_vlans.setdefault(port, []).append((vlan.vlan_id, label, False))
+            port_vlans.setdefault(port.casefold(), []).append((label, False))
         for port in vlan.tagged_ports:
-            port_vlans.setdefault(port, []).append((vlan.vlan_id, label, True))
+            port_vlans.setdefault(port.casefold(), []).append((label, True))
 
-    for intf in data.interfaces:
-        entries = port_vlans.get(intf.port, [])
-        access = [label for _, label, tagged in entries if not tagged]
-        trunk  = [label for _, label, tagged in entries if tagged]
-        intf.untagged_vlan = access[0] if access else ""
-        intf.tagged_vlans  = ", ".join(trunk)
+    trunk_of = {port: lag.interface for lag in data.lags for port in lag.members}
+    for item, name in [
+        *((intf, trunk_of.get(intf.port, intf.port)) for intf in data.interfaces),
+        *((lag, lag.interface) for lag in data.lags),
+    ]:
+        entries = port_vlans.get(name.casefold(), [])
+        access = [label for label, tagged in entries if not tagged]
+        item.untagged_vlan = access[0] if access else ""
+        item.tagged_vlans  = ", ".join(label for label, tagged in entries if tagged)
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +297,9 @@ def parse(raw) -> ParsedSwitchData:
     _parse_interfaces(raw.interfaces_output, data)
     _parse_mac_table(raw.mac_table_output, data)
     _parse_running_config(raw.running_config_output, data)
+    _parse_trunk_config(raw.running_config_output, data)
     _enrich_interfaces(data)
+    add_trunks(data)
     data.raw_outputs = {
         "show system": raw.system_output,
         "show interfaces brief": raw.interfaces_output,

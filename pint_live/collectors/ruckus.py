@@ -57,7 +57,7 @@ def collect(connection, host: str, stop_requested=lambda: False) -> RawSwitchDat
         "mac_table_output":      "show mac-address",
         "lag_output":            "show lag",
         "lldp_neighbors_output": "show lldp neighbors detail",
-        "cdp_neighbors_output":  "show cdp neighbors detail",
+        "cdp_neighbors_output":  "show fdp neighbors detail",
         "running_config_output": "show running-config",
     }
 

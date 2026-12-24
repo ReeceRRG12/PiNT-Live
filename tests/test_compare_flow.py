@@ -1,292 +1,215 @@
-"""Save, open and compare from the app, without a desktop or live switches."""
+"""Saving, opening and comparing polls from the window."""
 
-import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch
+from datetime import timedelta
+from unittest.mock import patch
 
 from pint_live.compare import COMPARED, UNKNOWN, compare_polls
-from pint_live.models import (
-    InterfaceEntry, MacEntry, ParsedSwitchData, Poll, UnpolledSwitch,
-)
+from pint_live.models import InterfaceEntry, Poll, UnpolledSwitch
 from pint_live.saved_poll import load_poll, save_poll
-from pint_live.ui.compare_view import _COLUMNS, CompareTable, CompareView, _summary, comparison_warnings
-from tests.test_retry_flow import _app, _config, _switch, export_now
+from pint_live.ui import app
+from pint_live.ui.compare_page import MACS, PORTS, SWITCHES, comparison_warnings
+from pint_live.ui.table import Group
+from tests.qt import POLLED, WindowCase, parsed, right_click, rows, text_of
 
-BEFORE = datetime(2026, 10, 13, 14, 12, tzinfo=timezone.utc)
-AFTER = BEFORE + timedelta(days=1)
-
-
-def _parsed(host, hostname, at=BEFORE, link="Up", mac="0000.0000.0001"):
-    return ParsedSwitchData(
-        host=host, hostname=hostname, polled_at=at,
-        interfaces=[InterfaceEntry("1/1/1", link, "Forward", "Full", "1G", "No", "1", "Desk")],
-        mac_table=[MacEntry(mac, "1/1/1", "1", "Dynamic")],
-    )
+LATER = POLLED + timedelta(days=1)
+MAC_1, MAC_2, MAC_3 = "0000.0000.0001", "0000.0000.0002", "0000.0000.0003"
 
 
-class SavedPollFlowTests(unittest.TestCase):
+def switch(number, *, mac=MAC_1, **changes):
+    """SW-01 at 192.0.2.1 and so on, each with one described port."""
+    result = parsed(f"192.0.2.{number}", f"SW-0{number}", macs=[(mac, "1/1/1")], **changes)
+    result.interfaces[0].description = "Desk"
+    return result
+
+
+class SavedPollFlowTests(WindowCase):
     def setUp(self):
-        self.app = _app()
-        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "poll.json"
-        self.enterContext(patch("pint_live.ui.app.threading.Thread"))
-        self.dialogs = self.enterContext(patch("pint_live.ui.app.messagebox"))
-        self.files = self.enterContext(patch("pint_live.ui.app.filedialog"))
-        self.files.asksaveasfilename.return_value = str(self.path)
-        self.files.askopenfilename.return_value = str(self.path)
+        super().setUp()
+        self.path = self.folder / "poll.json"
+        self.choose_file(self.path)
 
-    def _poll(self, switches, outcomes, *, app=None, stopped=False, **config):
-        app = app or self.app
-        app._start_poll(_config(switches, **config))
-        results = [parsed for parsed, _ in outcomes.values() if parsed]
-        errors = [(row, error) for row, (_, error) in outcomes.items() if error]
-        app._on_poll_finished(results, errors, stopped, outcomes)
+    def test_missing_switches_are_saved_then_compared_as_unknown(self):
+        self.polled(switch(1), switch(2), switch(3))
+        self.window.save_poll()
+        self.assertEqual(self.window.toast._text.text(), "Saved poll.json")
+        self.assertIn("Saved", self.window.results.subtitle.text())
 
-    def _states(self):
-        return [button.configure.call_args.kwargs["state"] for button in (
-            self.app._open_btn, self.app._save_btn, self.app._compare_btn, self.app._export_btn,
-        )]
-
-    def test_failed_and_unreached_switches_are_saved_then_compared_as_unknown(self):
-        rows = [_switch(f"row-{n}", f"192.0.2.{n}") for n in (1, 2, 3)]
-        self._poll(rows, {f"row-{n}": (_parsed(f"192.0.2.{n}", f"SW-0{n}"), None) for n in (1, 2, 3)})
-        self.app._save_poll()
-
-        later = self.app = _app()
-        self._poll(rows, {
-            "row-1": (_parsed("192.0.2.1", "SW-01", AFTER, link="Down"), None),
-            "row-2": (None, "Authentication failed"),
-        }, stopped=True)
-        self.assertEqual(later._unpolled, [
-            UnpolledSwitch("192.0.2.2", "Authentication failed"),
-            UnpolledSwitch("192.0.2.3", "The poll was stopped first"),
+        self.polled(switch(1, polled_at=LATER, link="Down"), "Authentication failed", None, stopped=True)
+        self.window.compare()
+        page = self.window.comparison
+        self.assertIs(self.window._stack.currentWidget(), page)
+        self.assertEqual([(item.name, item.status) for item in page.tables[SWITCHES].items], [
+            ("SW-02", UNKNOWN), ("SW-03", UNKNOWN), ("SW-01", COMPARED),
         ])
-        later._compare_poll()
-        comparison = later._compare_view.show.call_args.args[0]
-        self.assertEqual([(s.name, s.status) for s in comparison.switches], [
-            ("SW-01", COMPARED), ("SW-02", UNKNOWN), ("SW-03", UNKNOWN),
-        ])
-        self.assertEqual(comparison.before.taken_at, BEFORE)
-        later._navigate.assert_called_with("compare")
-        self.assertEqual([s.host for s in later._poll_results], ["192.0.2.1"])
+        self.assertEqual(text_of(page.before)[1], "24 December 2026, 09:14")
+        self.assertEqual(text_of(page.after)[1], "25 December 2026, 09:14")
+        self.assertEqual([item.host for item in self.window.space.results], ["192.0.2.1"], "comparing changes no results")
 
-    def test_successful_retry_is_no_longer_unknown_and_keeps_the_corrected_address(self):
-        rows = [_switch("a", "192.0.2.1"), _switch("b", "192.0.2.22")]
-        self._poll(rows, {"a": (_parsed("192.0.2.1", "SW-01"), None), "b": (None, "Timed out")})
-        self.app._save_poll()
-        self.assertEqual(load_poll(self.path).unpolled, [UnpolledSwitch("192.0.2.22", "Timed out")])
-        self.assertFalse(self.app._unsaved)
+    def test_opening_a_poll_asks_before_replacing_unsaved_results(self):
+        save_poll(Poll([switch(9)], [UnpolledSwitch("192.0.2.8", "Timed out")], "0.0.1"), self.path)
+        self.polled(switch(1), "Timed out")
+        self.ask.return_value = False
+        self.window.open_poll()
+        self.assertEqual([item.hostname for item in self.window.space.results], ["SW-01"])
+        self.assertEqual(len(self.window.space.failed), 1)
 
-        rows[1]["host"] = "192.0.2.2"
-        self._poll(rows, {"b": (None, "Authentication failed")}, retry_failed=True)
-        self.assertEqual(self.app._unpolled, [UnpolledSwitch("192.0.2.2", "Authentication failed")])
-        self.assertFalse(self.app._unsaved, "a failed retry adds nothing worth saving")
-        self._poll(rows, {"b": (_parsed("192.0.2.2", "SW-02"), None)}, retry_failed=True)
-        self.assertEqual(self.app._unpolled, [])
-        self.assertTrue(self.app._unsaved)
-
-    def test_opening_a_poll_shows_it_and_ends_retries_for_the_old_one(self):
-        save_poll(Poll([_parsed("192.0.2.9", "OLD")], [UnpolledSwitch("192.0.2.8", "Timed out")], "0.0.1"), self.path)
-        self._poll([_switch("a", "192.0.2.1"), _switch("b", "192.0.2.2")],
-                   {"a": (_parsed("192.0.2.1", "SW-01"), None), "b": (None, "Timed out")})
-        self.dialogs.askyesno.return_value = False
-        self.app._open_poll()
-        self.assertEqual([s.hostname for s in self.app._poll_results], ["SW-01"])
-        self.assertEqual(self.app._failed_row_ids, {"b"})
-
-        self.dialogs.askyesno.return_value = True
-        self.app._open_poll()
-        self.assertEqual([s.hostname for s in self.app._poll_results], ["OLD"])
-        self.app._sidebar.set_failed_switches.assert_called_with(set())
-        subtitle = self.app._subtitle.configure.call_args.kwargs["text"]
-        self.assertIn("Saved poll from", subtitle)
-        self.assertIn("1 not polled", subtitle)
-        # Saving it again keeps who collected it and what was unknown.
-        self.app._save_poll()
+        self.ask.return_value = True
+        self.window.results.search.setText("vlan 20")
+        self.window.open_poll()
+        page = self.window.results
+        self.assertEqual([item.hostname for item in self.window.space.results], ["SW-09"])
+        self.assertEqual(page.search.text(), "")
+        self.assertEqual(page.subtitle.text(), "Saved poll from 24 December 2026, 09:14, read by PiNT Live 0.0.1  ·  poll.json")
+        self.assertEqual(page.banner.text.text(), "1 switch not read: 192.0.2.8 (Timed out)")
+        self.assertFalse(page.retry_button.isVisibleTo(page), "its switches are not the ones listed")
+        self.assertEqual({row[-1] for row in rows(self.window.switches.table)}, {"Needs a login"}, "not how the last poll went")
+        # Saving it again keeps who read it and what was missing.
+        self.window.save_poll()
         again = load_poll(self.path)
         self.assertEqual((again.app_version, len(again.unpolled)), ("0.0.1", 1))
+        self.choose_file(self.folder / "before.json")
+        self.window.save_poll()
+        self.assertTrue(page.subtitle.text().endswith("  ·  before.json"), page.subtitle.text())
 
-        self.dialogs.askyesno.reset_mock()
-        self.app._open_poll()
-        self.dialogs.askyesno.assert_not_called()   # nothing unsaved to lose
+        self.ask.reset_mock()
+        self.window.open_poll()
+        self.ask.assert_not_called()        # nothing to lose
 
-    def test_opening_a_poll_clears_a_search_but_leaves_an_unused_box_alone(self):
-        save_poll(Poll([_parsed("192.0.2.9", "OLD")]), self.path)
-        self.app._open_poll()
-        self.app._search.delete.assert_not_called()    # it would lose its hint
-        self.app._search.get.return_value = "vlan 20"
-        self.app._open_poll()
-        self.app._search.delete.assert_called_once_with(0, "end")
-        self.app._link_filter.set.assert_called_with("All ports")
-
-    def test_new_poll_after_opening_one_is_live_again(self):
-        save_poll(Poll([_parsed("192.0.2.9", "OLD")], [UnpolledSwitch("192.0.2.8", "x")], "0.0.1"), self.path)
-        self.app._open_poll()
-        self._poll([_switch("a", "192.0.2.1")], {"a": (_parsed("192.0.2.1", "SW-01"), None)})
-        self.assertIn("Live switch data", self.app._subtitle.configure.call_args.kwargs["text"])
-        self.assertEqual(self.app._unpolled, [])
-        self.assertNotEqual(self.app._poll_version, "0.0.1")
-
-    def test_actions_follow_the_results_and_wait_for_polling(self):
-        self.app._refresh_actions()
-        self.assertEqual(self._states(), ["normal", "disabled", "disabled", "disabled"])
-        self.app._start_poll(_config([_switch("a", "192.0.2.1")]))
-        self.assertEqual(self._states(), ["disabled"] * 4)
-        for action in (self.app._open_poll, self.app._save_poll, self.app._compare_poll):
-            action()
-        self.files.askopenfilename.assert_not_called()
-        self.files.asksaveasfilename.assert_not_called()
-        self.app._on_poll_finished([], [], False, {"a": (_parsed("192.0.2.1", "SW-01"), None)})
-        self.assertEqual(self._states(), ["normal"] * 4)
-
-    def test_cancelled_or_unreadable_file_changes_nothing(self):
-        self._poll([_switch("a", "192.0.2.1")], {"a": (_parsed("192.0.2.1", "SW-01"), None)})
+    def test_a_cancelled_or_unreadable_file_changes_nothing(self):
+        self.polled(switch(1))
         self.path.write_text("not a poll", encoding="utf-8")
-        for action in (self.app._open_poll, self.app._compare_poll):
+        for number, action in enumerate((self.window.open_poll, self.window.compare), start=1):
             action()
-        self.assertEqual(self.dialogs.showerror.call_count, 2)
-        self.files.askopenfilename.return_value = ""
-        for action in (self.app._open_poll, self.app._compare_poll):
+            self.assertEqual(self.tell.call_count, number)
+            self.assertTrue(self.tell.call_args.args[2].startswith("poll.json\n"))
+        self.choose_file(None)
+        for action in (self.window.open_poll, self.window.compare, self.window.save_poll):
             action()
-        self.assertEqual(self.dialogs.showerror.call_count, 2)
-        self.assertEqual([s.hostname for s in self.app._poll_results], ["SW-01"])
-        self.app._compare_view.show.assert_not_called()
+        self.assertEqual(self.tell.call_count, 2)
+        self.assertEqual([item.hostname for item in self.window.space.results], ["SW-01"])
+        self.assertTrue(self.window.space.unsaved)
+        self.assertIs(self.window._stack.currentWidget(), self.window.results)
 
-    def test_failed_save_is_reported_and_still_counts_as_unsaved(self):
-        self._poll([_switch("a", "192.0.2.1")], {"a": (_parsed("192.0.2.1", "SW-01"), None)})
-        with patch("pint_live.ui.app.save_poll", side_effect=OSError("disk full")):
-            self.app._save_poll()
-        self.dialogs.showerror.assert_called_once()
-        self.dialogs.showinfo.assert_not_called()
-        self.assertTrue(self.app._unsaved)
+    def test_a_failed_save_is_reported_and_still_counts_as_unsaved(self):
+        self.polled(switch(1))
+        with patch.object(app, "save_poll", side_effect=OSError("disk full")):
+            self.window.save_poll()
+        self.tell.assert_called_once_with(self.window, "The poll was not saved", "disk full")
+        self.assertTrue(self.window.space.unsaved)
+        self.assertIn("Not saved", self.window.results.subtitle.text())
 
-    def test_export_of_a_saved_poll_explains_the_missing_raw_sheets(self):
-        save_poll(Poll([_parsed("192.0.2.9", "OLD")]), self.path)
-        self.app._open_poll()
-        self.app._arp_table = None
-        self.app._sidebar.include_raw_outputs = True
-        self.files.asksaveasfilename.return_value = str(self.path.with_suffix(".xlsx"))
-        export_now(self.app)
-        self.assertIn("no raw sheets", self.dialogs.showinfo.call_args.args[1])
+    def test_new_results_put_the_last_comparison_away(self):
+        save_poll(Poll([switch(1)]), self.path)
+        page = self.window.comparison
+        self.assertTrue(page._no_results.isVisibleTo(page))
+        self.polled(switch(1, polled_at=LATER))
+        self.assertTrue(page._ready.isVisibleTo(page))
+        self.window.compare()
+        self.assertTrue(page._full.isVisibleTo(page))
+        self.window.open_poll()
+        self.assertFalse(page._full.isVisibleTo(page))
 
 
-class CompareViewTests(unittest.TestCase):
-    def _compare(self, *, unpolled=(), later=None, version="1.0.0"):
-        return compare_polls(
-            Poll([_parsed("192.0.2.1", "SW-01"), _parsed("192.0.2.2", "SW-02")], app_version="1.0.0"),
-            Poll(later or [
-                _parsed("192.0.2.1", "SW-01", AFTER, link="Down", mac="0000.0000.0002"),
-                _parsed("192.0.2.2", "SW-02", AFTER, mac="0000.0000.0002"),
-            ], list(unpolled), version),
+class ComparePageTests(WindowCase):
+    def compare(self, *, unpolled=(), later=None, version="1.0.0"):
+        comparison = compare_polls(
+            Poll([switch(1), switch(2)], app_version="1.0.0"),
+            Poll(later or [switch(1, polled_at=LATER, link="Down", mac=MAC_2), switch(2, polled_at=LATER, mac=MAC_2)],
+                 list(unpolled), version),
         )
+        self.page = self.window.comparison
+        self.page.show_comparison(comparison)
+        self.window.go(app.COMPARE)
+        return comparison
 
-    def _table(self):
-        table = object.__new__(CompareTable)
-        table._tree, table._configure_columns = MagicMock(), Mock()
-        table._tree.get_children.return_value = ()
-        return table
-
-    def _rows(self, kind, comparison):
-        table = self._table()
-        table.show(kind, comparison.switches)
-        return [(call.kwargs["text"], tuple(call.kwargs.get("values", ())), tuple(call.kwargs.get("tags", ())))
-                for call in table._tree.insert.call_args_list]
+    def show(self, kind):
+        self.page.lists._buttons[kind].click()
+        return rows(self.page.tables[kind])
 
     def test_each_list_shows_only_its_own_ports(self):
-        comparison = self._compare()
-        self.assertEqual(self._rows("ports", comparison), [
-            ("SW-01  192.0.2.1", (), ("switch",)),
-            ("1/1/1", ("Link", "Up", "Down", "Desk"), ("down",)),
-            ("1/1/1", ("MACs", "Gone 0000.0000.0001", "New 0000.0000.0002", "Desk"), ()),
-        ])
-        self.assertEqual(self._rows("macs", comparison), [
-            ("SW-02  192.0.2.2", (), ("switch",)),
-            ("1/1/1", ("0000.0000.0001", "0000.0000.0002", "Desk"), ()),
-        ])
-        self.assertEqual(_summary("ports", comparison.switches), "1 of 2 ports changed · Link 1")
+        self.compare()
+        self.assertEqual(self.show(PORTS)[1:], [["1/1/1", "Link", "Up", "Down", "Desk"], ["", "MACs", "1 gone", "1 new", ""]])
+        self.assertEqual(self.page._caption.text(), "1 of 2 ports changed  ·  Link 1")
+        self.assertEqual([row[0] for row in self.show(MACS)], ["SW-02, 192.0.2.2, 1 port", "1/1/1"])
+        self.assertEqual(self.show(MACS)[1], ["1/1/1", MAC_1, MAC_2, "Desk"])
+        self.assertEqual([button.text().split()[-1] for button in self.page.lists._buttons.values()], ["1", "1", "2"])
+        self.assertTrue(self.page.banner.isHidden())
 
-    def test_unknown_switch_is_first_marked_and_explained(self):
-        comparison = self._compare(
-            later=[_parsed("192.0.2.1", "SW-01", AFTER)], unpolled=[UnpolledSwitch("192.0.2.2", "Timed out")],
-        )
-        rows = self._rows("switches", comparison)
-        self.assertEqual(rows[0], (
-            "SW-02  192.0.2.2", (UNKNOWN, "Not polled in the later poll: Timed out"), ("unknown",),
-        ))
-        self.assertEqual(rows[1], ("SW-01  192.0.2.1", (COMPARED, "No changes"), ()))
-        self.assertEqual(comparison_warnings(comparison), [
-            "⚠ 1 switch unknown: SW-02. See Switches for the reasons.",
-        ])
-        self.assertEqual(_summary("switches", comparison.switches), "1 of 2 switches compared")
+    def test_every_comparison_starts_with_its_headings_open(self):
+        for kind in (PORTS, MACS):
+            self.compare()
+            table = self.page.tables[kind]
+            table.toggle(table.groups[0])
+            self.assertFalse(table.is_open(table.groups[0]))
+            self.compare()
+            self.assertTrue(table.is_open(table.groups[0]), kind)
 
-    def test_selected_row_is_given_in_full_with_its_switch(self):
-        rows = {
-            "switch": ("", "SW-01  192.0.2.1", {}),
-            "port": ("switch", "1/1/1", {
-                "value_1": "Tagged VLANs", "value_2": "—", "value_3": "Added: 20 (VOICE), 30 (CCTV)",
-            }),
-        }
-        table = self._table()
-        table._kind, tree = "ports", table._tree
-        tree.__getitem__.return_value = ("value_1", "value_2", "value_3", "value_4")
-        tree.parent.side_effect = lambda row: rows[row][0]
-        tree.item.side_effect = lambda row, option: rows[row][1]
-        tree.set.side_effect = lambda row, column: rows[row][2].get(column, "")
-        for selected, text in (
-            (("port",), "SW-01  192.0.2.1  1/1/1  Tagged VLANs\nAfter: Added: 20 (VOICE), 30 (CCTV)"),
-            (("switch",), "SW-01  192.0.2.1"),
-            ((), ""),
+    def test_every_mac_that_came_or_went_is_copied(self):
+        later = switch(2, polled_at=LATER)
+        later.mac_table = parsed(macs=[(MAC_2, "1/1/1"), (MAC_3, "1/1/1")]).mac_table
+        self.compare(later=[later])
+        self.show(MACS)
+        table = self.page.tables[MACS]
+        self.assertEqual(right_click(table, 1, 1, "Copy MACs gone"), MAC_1)
+        self.assertEqual(right_click(table, 1, 2, "Copy New MACs (all 2)"), f"{MAC_2}, {MAC_3}")
+
+    def test_unknown_switches_come_first_with_the_reason(self):
+        self.compare(later=[switch(1, polled_at=LATER)], unpolled=[UnpolledSwitch("192.0.2.2", "Timed out")])
+        self.assertEqual(self.show(SWITCHES), [
+            ["SW-02 192.0.2.2", UNKNOWN, "Not polled in the later poll: Timed out"], ["SW-01 192.0.2.1", COMPARED, "No changes"],
+        ])
+        self.assertEqual(self.page._caption.text(), "1 of 2 switches compared")
+        self.assertEqual(self.page.banner.text.text(), "1 switch unknown: SW-02. The Switches list says why.")
+
+    def test_the_selected_change_is_shown_in_full(self):
+        self.compare()
+        for kind, expected in (
+            (PORTS, ["1/1/1", "SW-01  ·  192.0.2.1", "Desk", "Up", "Down", MAC_1, MAC_2]),
+            (MACS, ["1/1/1", "SW-02  ·  192.0.2.2", "Desk", MAC_1, MAC_2]),
+            (SWITCHES, ["SW-01", "192.0.2.1", COMPARED, "1 changed"]),
         ):
-            with self.subTest(selected):
-                tree.selection.return_value = selected
-                self.assertEqual(table.selected_text(), text)
+            with self.subTest(kind):
+                self.show(kind)
+                table = self.page.tables[kind]
+                table.select(next(item for item in table.items if not isinstance(item, Group)))
+                self.assertTrue(self.page.details.isVisibleTo(self.page))
+                shown = text_of(self.page.details)
+                for text in expected:
+                    self.assertIn(text, shown)
+                table.clearSelection()
+                self.assertFalse(self.page.details.isVisibleTo(self.page))
 
     def test_lists_without_rows_say_so(self):
-        view = object.__new__(CompareView)
-        view._comparison = self._compare(later=[
-            _parsed("192.0.2.1", "SW-01", AFTER), _parsed("192.0.2.2", "SW-02", AFTER),
-        ])
-        view._table = self._table()
-        view._lists = {kind: kind for kind in ("ports", "macs", "switches")}
-        view._empty, view._selected, view._caption = Mock(), Mock(), Mock()
-        for kind, text in (("ports", "No port changes found"), ("macs", "No ports differ only by MAC address")):
-            view._select(kind)
-            view._empty.configure.assert_called_with(text=text)
-            view._selected.insert.assert_called_with("1.0", "Select a row to read it in full.")
-            view._selected.reset_mock()
-        self.assertEqual(view._empty.place.call_count, 2)
-        view._empty.place_forget.assert_not_called()
-        view._select("switches")
-        view._empty.place_forget.assert_called_once()
+        self.compare(later=[switch(1, polled_at=LATER), switch(2, polled_at=LATER)])
+        for kind, text in ((PORTS, "No port changes found"), (MACS, "No ports differ only by MAC address")):
+            self.show(kind)
+            self.assertIs(self.page._stack.currentWidget(), self.page._nothing)
+            self.assertEqual(self.page._nothing.title.text(), text)
+        self.show(SWITCHES)
+        self.assertIs(self.page._stack.currentWidget(), self.page.tables[SWITCHES])
 
-    def test_columns_are_set_after_the_names_they_depend_on(self):
-        table, names = self._table(), []
-        inserted = table._tree.insert
-        table._tree.get_children.side_effect = lambda: [
-            call.kwargs["text"] for call in inserted.call_args_list if call.args[0] == ""
-        ]
-        table._tree.item.side_effect = lambda row, option: row
-        table._configure_columns.side_effect = lambda: names.append(table._names)
-        for kind in _COLUMNS:
-            inserted.reset_mock()
-            table.show(kind, self._compare().switches)
-        self.assertEqual(names, [
-            ["SW-01  192.0.2.1"], ["SW-02  192.0.2.2"], ["SW-01  192.0.2.1", "SW-02  192.0.2.2"],
-        ])
+    def test_text_from_a_switch_is_never_read_as_markup(self):
+        later = switch(1, polled_at=LATER)
+        later.interfaces = [InterfaceEntry("1/1/1", "Up", "Forward", "Full", "1G", "No", "1", "<img src='http://192.0.2.99/x'>")]
+        self.compare(later=[later])
+        self.page.tables[PORTS].select(self.page.tables[PORTS].items[1])
+        labels = [label for label in self.page.details.findChildren(app.Label) if "<img" in label.text()]
+        self.assertTrue(labels)
+        self.assertEqual({label.textFormat() for label in labels}, {app.Qt.PlainText})
 
     def test_misleading_comparisons_are_called_out(self):
-        self.assertEqual(comparison_warnings(self._compare()), [])
-        for text, comparison in [
-            ("different versions of PiNT Live (1.0.0 and 1.1.0)", self._compare(version="1.1.0")),
-            ("1 switch polled before but not after", self._compare(later=[_parsed("192.0.2.1", "SW-01", AFTER)])),
-            ("Check that you chose the right file", self._compare(later=[_parsed("198.51.100.1", "X", AFTER)])),
-            ("same poll twice", self._compare(later=[
-                _parsed("192.0.2.1", "SW-01"), _parsed("192.0.2.2", "SW-02")])),
-        ]:
+        self.assertEqual(comparison_warnings(self.compare()), [])
+        for text, options in (
+            ("different versions of PiNT Live (1.0.0 and 1.1.0)", {"version": "1.1.0"}),
+            ("1 switch polled before but not after", {"later": [switch(1, polled_at=LATER)]}),
+            ("Check that you chose the right file", {"later": [parsed("198.51.100.1", "X", polled_at=LATER)]}),
+            ("same poll twice", {"later": [switch(1), switch(2)]}),
+        ):
             with self.subTest(text):
-                warning, = comparison_warnings(comparison)
+                warning, = comparison_warnings(self.compare(**options))
                 self.assertIn(text, warning)
+                self.assertEqual(self.page.banner.text.text(), warning)
 
 
 if __name__ == "__main__":

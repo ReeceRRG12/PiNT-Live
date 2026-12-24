@@ -1,172 +1,178 @@
-"""Check launch preferences and the Tk hand-off without a display or network."""
+"""Checking for updates and downloading one, as the Settings page shows it."""
 
 import json
-import tempfile
 import threading
 import unittest
 from pathlib import Path
-from queue import Queue
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from pint_live import update_settings
+from pint_live.ui import app, settings_page
 from pint_live.ui import update_controller as controller
 from pint_live.updates import Cancelled, Release, UpdateError
+from tests.qt import WindowCase, wait_until
 
-RELEASE = Release("0.9.0", "Notes", "PiNT-Live-v0.9.0-Windows-x64.exe", 1000, None)
+RELEASE = Release("9.0.0", "**Notes**\n\n<b>raw</b> [safe](https://example.com) ![](https://example.com/x.png)",
+                  "PiNT-Live-v9.0.0-Windows-x64.exe", 1000, None)
 
 
-class UpdateFlowTests(unittest.TestCase):
+class UpdateFlowTests(WindowCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.path = Path(directory.name) / "PiNT Live" / "updates.json"
-        self.enterContext(patch.object(update_settings, "_path", return_value=self.path))
         self.check = self.enterContext(patch.object(controller, "check_for_updates", return_value=None))
-        self.dialog = self.enterContext(patch.object(controller, "UpdateDialog"))
-        self.messages = Queue()
-        self.root = Mock()
-        self.about = Mock()
+        self.download = self.enterContext(patch.object(controller, "download_update"))
+        super().setUp()
+        self.preferences = self.folder / "updates.json"
+        self.page = self.window.settings
 
-    def launch(self):
-        self.ui = controller.UpdateController(self.root, self.about, self.messages)
+    def reopen(self):
+        """Start the app again with the same preferences."""
+        self._close(self.window)
+        self.window = app.MainWindow()
+        self.addCleanup(self._close, self.window)
+        self.page = self.window.settings
 
-    def receive(self):
-        kind, *message = self.messages.get(timeout=3)
-        self.assertEqual(kind, "update")
-        self.ui.handle(*message)
+    def settle(self):
+        """Wait for the work in the background to report back."""
+        wait_until(lambda: self.window.updates.state not in (controller.CHECKING, controller.DOWNLOADING, controller.CANCELLING))
 
-    def test_off_by_default_and_persists_only_the_preference(self):
-        self.launch()
-        self.root.after_idle.assert_not_called()
+    def offer(self):
+        """Find an update, and choose the test's folder for it."""
+        self.check.return_value = RELEASE
+        self.page.check_button.click()
+        self.settle()
+        self.files.getExistingDirectory.return_value = str(self.folder)
+
+    def test_checks_are_off_until_asked_for_and_only_the_choice_is_saved(self):
         self.check.assert_not_called()
-        self.about.set_automatic.assert_called_once_with(False)
-        self.assertFalse(self.path.exists())
-        self.about.on_auto_change(True)
-        self.assertEqual(json.loads(self.path.read_text()), {"check_on_launch": True})
-        self.launch()
-        self.about.set_automatic.assert_called_with(True)
-        self.root.after_idle.assert_called_once()
-        self.about.on_auto_change(False)
-        self.assertFalse(update_settings.automatic_checks())
-        self.root.after_idle.call_args.args[0]()
+        self.assertFalse(self.page.automatic.isChecked())
+        self.assertFalse(self.preferences.exists())
+        self.page.automatic.click()
+        self.assertEqual(json.loads(self.preferences.read_text()), {"check_on_launch": True})
+        self.reopen()
+        self.settle()
+        self.check.assert_called_once()
+        self.assertTrue(self.page.automatic.isChecked())
+        self.page.automatic.click()
+        self.reopen()
+        self.check.assert_called_once()
+
+    def test_unknown_preferences_survive_and_damaged_ones_never_enable_checks(self):
+        self.preferences.write_text('{"check_on_launch": "false", "other": 42}')
+        self.reopen()
         self.check.assert_not_called()
+        self.page.automatic.click()
+        self.page.appearance._buttons["daylight"].click()
+        self.assertEqual(json.loads(self.preferences.read_text()), {"check_on_launch": True, "other": 42, "appearance": "daylight"})
+        self.page.appearance._buttons["midnight"].click()
 
-    def test_unknown_keys_survive_and_invalid_data_never_enables_checks(self):
-        self.path.parent.mkdir()
-        self.path.write_text('{"check_on_launch": "false", "other": 42}')
-        self.assertFalse(update_settings.automatic_checks())
-        update_settings.save_automatic_checks(True)
-        self.assertEqual(json.loads(self.path.read_text())["other"], 42)
-        self.path.write_text("corrupt")
-        self.launch()
-        self.root.after_idle.assert_not_called()
-        self.about.on_auto_change(True)
-        self.about.set_automatic.assert_called_with(False)
-        self.assertIn("Could not save", self.about.set_check_status.call_args.args[0])
-        self.assertEqual(self.path.read_text(), "corrupt")
+        self.preferences.write_text("corrupt")
+        self.reopen()
+        self.check.assert_not_called()
+        self.page.automatic.click()
+        self.assertFalse(self.page.automatic.isChecked())
+        self.assertIn("Could not save", self.page.status.text())
+        self.assertEqual(self.preferences.read_text(), "corrupt")
 
-    def test_failed_write_preserves_last_preference_and_cleans_up(self):
+    def test_a_failed_save_keeps_the_last_choice_and_leaves_no_file_behind(self):
         update_settings.save_automatic_checks(True)
-        self.launch()
+        self.reopen()
+        self.settle()
         with patch.object(Path, "replace", side_effect=PermissionError):
-            self.about.on_auto_change(False)
-        self.about.set_automatic.assert_called_with(True)
+            self.page.automatic.click()
+        self.assertTrue(self.page.automatic.isChecked())
         self.assertTrue(update_settings.automatic_checks())
-        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+        self.assertEqual(list(self.folder.iterdir()), [self.preferences])
 
-    def test_launch_check_on_worker_is_silent_offline_and_manual_check_reports_failure(self):
-        threads = []
+    def test_only_a_check_that_was_asked_for_reports_a_failure(self):
+        workers = []
 
         def offline():
-            threads.append(threading.current_thread())
+            workers.append(threading.current_thread())
             raise OSError("private network details")
 
-        update_settings.save_automatic_checks(True)
         self.check.side_effect = offline
-        self.launch()
-        self.check.assert_not_called()
-        self.root.after_idle.call_args.args[0]()
-        self.receive()
-        self.assertIsNot(threads[0], threading.current_thread())
-        self.dialog.assert_not_called()
-        self.about.set_check_status.assert_called_with("", False)
-        self.about.on_check()
-        self.receive()
-        message, busy = self.about.set_check_status.call_args.args
-        self.assertFalse(busy)
-        self.assertIn("connection", message)
-        self.assertNotIn("private", message)
+        update_settings.save_automatic_checks(True)
+        self.reopen()
+        self.settle()
+        self.assertIsNot(workers[0], threading.main_thread())
+        self.assertIn("Stable releases", self.page.status.text())
+        self.page.check_button.click()
+        self.assertFalse(self.page.check_button.isEnabled())
+        self.window.updates.check()         # a second one at the same time is ignored
+        self.settle()
+        self.assertEqual(len(workers), 2)
+        self.assertIn("Check your connection", self.page.status.text())
+        self.assertNotIn("private", self.page.status.text())
 
-    def test_manual_current_and_duplicate_check(self):
-        self.launch()
-        self.about.on_check()
-        self.about.on_check()
-        self.receive()
-        self.check.assert_called_once()
-        self.dialog.assert_not_called()
-        self.about.set_check_status.assert_called_with("PiNT Live is up to date.", False)
+    def test_no_update_says_so(self):
+        self.page.check_button.click()
+        self.settle()
+        self.assertEqual(self.page.status.text(), "PiNT Live is up to date.")
+        self.assertFalse(self.page._release.isVisibleTo(self.page))
+        self.assertTrue(self.window.update_button.isHidden())
 
-    def test_automatic_offer_never_starts_a_download_and_can_be_dismissed(self):
+    def test_an_update_is_offered_but_never_downloaded_unasked(self):
         update_settings.save_automatic_checks(True)
         self.check.return_value = RELEASE
-        self.launch()
-        with patch.object(controller, "download_update") as download:
-            self.root.after_idle.call_args.args[0]()
-            self.receive()
-            self.about.on_check()
-            self.dialog.return_value.lift.assert_called_once()
-            self.dialog.call_args.args[4]()
-            download.assert_not_called()
-        self.assertIsNone(self.ui.dialog)
+        self.reopen()
+        self.settle()
+        self.assertEqual(self.window.update_button.text(), "Update to 9.0.0")
+        self.window.update_button.click()
+        self.assertIs(self.window._stack.currentWidget(), self.page)
+        self.assertIn("PiNT-Live-v9.0.0-Windows-x64.exe", self.page.detail.text())
+        self.download.assert_not_called()
+        self.files.getExistingDirectory.return_value = ""       # the folder dialog was cancelled
+        self.page.download_button.click()
+        self.download.assert_not_called()
 
-    @patch.object(controller.filedialog, "askdirectory")
-    @patch.object(controller, "download_update")
-    def test_download_cancel_and_shutdown_signal_worker(self, download, choose):
+    def test_release_notes_fetch_nothing_and_open_only_web_links(self):
+        self.offer()
+        self.assertEqual(self.page.notes.toPlainText().split()[:3], ["Notes", "<b>raw</b>", "safe"])
+        self.assertIsNone(self.page.notes.loadResource(0, app.QUrl("https://example.com/x.png")))
+        with patch.object(settings_page, "open_link") as opened:
+            for link in ("file:///etc/passwd", "javascript:alert(1)", "https://example.com"):
+                self.page.notes.anchorClicked.emit(app.QUrl(link))
+        opened.assert_called_once_with("https://example.com")
+
+    def test_a_download_can_be_cancelled_or_ended_by_closing_the_app(self):
         def transfer(release, folder, stop, progress):
             progress(500)
-            if stop.wait(3):
+            if stop.wait(5):
                 raise Cancelled
-            raise UpdateError("No stop signal")
+            raise UpdateError("Nobody stopped it")
 
-        download.side_effect = transfer
-        choose.return_value = str(self.path.parent)
-        self.launch()
-        self.check.return_value = RELEASE
-        for shutdown in (False, True):
-            self.about.on_check()
-            self.receive()
-            _, _, start, cancel, _ = self.dialog.call_args.args
-            start()
-            self.receive()
-            self.ui.dialog.show_progress.assert_called_with(500)
-            if shutdown:
-                self.ui.shutdown()
-            else:
-                cancel()
-                self.ui.dialog.show_cancelling.assert_called_once()
-            self.receive()
-            self.assertIsNone(self.ui.dialog)
+        self.download.side_effect = transfer
+        self.offer()
+        for finish in (self.page.cancel_button.click, self.window.updates.shutdown):
+            self.page.download_button.click()
+            wait_until(lambda: self.window.updates.received == 500)
+            self.assertEqual((self.page.progress.value(), self.page.detail.text()), (50, "50%, 0.0 of 0.0 MB"))
+            self.assertFalse(self.page.download_button.isVisibleTo(self.page))
+            finish()
+            self.settle()
+            self.assertEqual(self.page.status.text(), "Download cancelled.")
+            self.assertTrue(self.page.download_button.isVisibleTo(self.page))
 
-    @patch.object(controller.filedialog, "askdirectory")
-    @patch.object(controller, "download_update")
-    def test_folder_dismissal_failure_retry_and_manual_completion(self, download, choose):
-        self.launch()
-        self.check.return_value = RELEASE
-        self.about.on_check()
-        self.receive()
-        start = self.dialog.call_args.args[2]
-        choose.return_value = ""
-        start()
-        download.assert_not_called()
-        choose.return_value = str(self.path.parent)
-        saved = self.path.parent / RELEASE.filename
-        download.side_effect = [UpdateError("Bad file"), saved]
-        start()
-        self.receive()
-        self.ui.dialog.show_error.assert_called_once_with("Bad file")
-        start()
-        self.receive()
-        self.ui.dialog.show_complete.assert_called_once_with(saved)
+    def test_a_failed_download_can_be_tried_again_and_a_finished_one_is_shown(self):
+        saved = self.folder / RELEASE.filename
+        self.offer()
+        for problem, message in (
+            (UpdateError("The file did not match its SHA-256"), "The file did not match its SHA-256"),
+            (FileExistsError(), "A file with that name already exists"), (OSError("private path"), "Download failed"),
+        ):
+            self.download.side_effect = problem
+            self.page.download_button.click()
+            self.settle()
+            self.assertIn(message, self.page.status.text())
+            self.assertNotIn("private", self.page.status.text())
+        self.download.side_effect = None
+        self.download.return_value = saved
+        self.page.download_button.click()
+        self.settle()
+        self.assertEqual(self.page.status.text(), "File size and SHA-256 verified.")
+        self.assertIn(str(saved), self.page.saved.text())
+        self.assertTrue(self.page.show_button.isVisibleTo(self.page))
+        self.assertFalse(self.page.check_button.isEnabled(), "quit and open the new version")
 
 
 if __name__ == "__main__":

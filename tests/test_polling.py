@@ -1,4 +1,3 @@
-import queue
 import threading
 import tempfile
 import unittest
@@ -11,11 +10,10 @@ from netmiko.exceptions import ReadTimeout
 from openpyxl import load_workbook
 
 from pint_live.collectors import ruckus
-from pint_live.core.polling import PollCancelled
-from pint_live.models import InterfaceEntry, ParsedSwitchData
+from pint_live.core.polling import PollCancelled, run_poll
+from pint_live.models import InterfaceEntry, NeighborEntry, ParsedSwitchData
 from pint_live.exporters.excel import export
 from pint_live.parsers import ruckus as ruckus_parser
-from pint_live.ui.app import PintLiveApp
 
 
 def _parsed(host: str) -> ParsedSwitchData:
@@ -36,23 +34,13 @@ def _job(host: str, collector, parser) -> dict:
     }
 
 
-def _worker_app() -> PintLiveApp:
-    app = object.__new__(PintLiveApp)
-    app._msg_queue = queue.Queue()
-    app._stop_event = threading.Event()
-    return app
-
-
-def _done_message(app: PintLiveApp) -> tuple:
-    messages = []
-    while not app._msg_queue.empty():
-        messages.append(app._msg_queue.get_nowait())
-    return next(message for message in messages if message[0] == "done")
+def _poll(jobs, connect, stop=None):
+    """Poll one switch at a time and return (results, errors, stopped)."""
+    return run_poll(jobs, stop or threading.Event(), 1, connect, Mock(), Mock())[:3]
 
 
 class PollWorkerTests(unittest.TestCase):
     def test_read_timeout_retries_with_fresh_connection_and_recovers(self):
-        app = _worker_app()
         first_connection = Mock()
         second_connection = Mock()
         collector = Mock()
@@ -60,22 +48,17 @@ class PollWorkerTests(unittest.TestCase):
         parser = Mock()
         parser.parse.return_value = _parsed("10.0.0.1")
 
-        with patch(
-            "pint_live.ui.app.open_session",
-            side_effect=[first_connection, second_connection],
-        ) as connect:
-            app._poll_worker([_job("10.0.0.1", collector, parser)])
+        connect = Mock(side_effect=[first_connection, second_connection])
+        results, errors, stopped = _poll([_job("10.0.0.1", collector, parser)], connect)
 
-        done = _done_message(app)
-        self.assertEqual(len(done[1]), 1)
-        self.assertEqual(done[2], [])
-        self.assertFalse(done[3])
+        self.assertEqual(len(results), 1)
+        self.assertEqual(errors, [])
+        self.assertFalse(stopped)
         self.assertEqual(connect.call_count, 2)
         first_connection.disconnect.assert_called_once()
         second_connection.disconnect.assert_called_once()
 
     def test_one_switch_failure_does_not_stop_remaining_switches(self):
-        app = _worker_app()
         failed_connection = Mock()
         good_connection = Mock()
         failed_collector = Mock()
@@ -89,36 +72,31 @@ class PollWorkerTests(unittest.TestCase):
             _job("10.0.0.1", failed_collector, parser),
             _job("10.0.0.2", good_collector, parser),
         ]
-        with patch(
-            "pint_live.ui.app.open_session",
-            side_effect=[failed_connection, good_connection],
-        ):
-            app._poll_worker(jobs)
+        connect = Mock(side_effect=[failed_connection, good_connection])
+        results, errors, stopped = _poll(jobs, connect)
 
-        done = _done_message(app)
-        self.assertEqual([result.host for result in done[1]], ["10.0.0.2"])
-        self.assertEqual(done[2], [("10.0.0.1", "VPN dropped")])
-        self.assertFalse(done[3])
+        self.assertEqual([result.host for result in results], ["10.0.0.2"])
+        self.assertEqual(errors, [("10.0.0.1", "VPN dropped")])
+        self.assertFalse(stopped)
         failed_connection.disconnect.assert_called_once()
         good_connection.disconnect.assert_called_once()
 
     def test_stop_before_next_switch_finishes_cleanly(self):
-        app = _worker_app()
-        app._stop_event.set()
+        stop = threading.Event()
+        stop.set()
 
-        with patch("pint_live.ui.app.open_session") as connect:
-            app._poll_worker([_job("10.0.0.1", Mock(), Mock())])
+        connect = Mock()
+        results, errors, stopped = _poll([_job("10.0.0.1", Mock(), Mock())], connect, stop)
 
-        done = _done_message(app)
-        self.assertEqual(done[1], [])
-        self.assertEqual(done[2], [])
-        self.assertTrue(done[3])
+        self.assertEqual(results, [])
+        self.assertEqual(errors, [])
+        self.assertTrue(stopped)
         connect.assert_not_called()
 
     def test_stop_during_last_switch_timeout_preserves_completed_results(self):
         for stop_attempt in (1, 2):
             with self.subTest(stop_attempt=stop_attempt):
-                app = _worker_app()
+                stop = threading.Event()
                 connections = [Mock() for _ in range(1 + stop_attempt)]
                 good_collector = Mock()
                 good_collector.collect.return_value = object()
@@ -129,83 +107,79 @@ class PollWorkerTests(unittest.TestCase):
                     nonlocal attempts
                     attempts += 1
                     if attempts == stop_attempt:
-                        app._stop_event.set()
+                        stop.set()
                     raise ReadTimeout("prompt lost")
 
                 stopped_collector.collect.side_effect = timeout
                 parser = Mock()
                 parser.parse.return_value = _parsed("10.0.0.1")
 
-                with patch("pint_live.ui.app.open_session", side_effect=connections) as connect:
-                    app._poll_worker([
-                        _job("10.0.0.1", good_collector, parser),
-                        _job("10.0.0.2", stopped_collector, parser),
-                    ])
+                connect = Mock(side_effect=connections)
+                results, errors, stopped = _poll([
+                    _job("10.0.0.1", good_collector, parser),
+                    _job("10.0.0.2", stopped_collector, parser),
+                ], connect, stop)
 
-                done = _done_message(app)
-                self.assertEqual([result.host for result in done[1]], ["10.0.0.1"])
-                self.assertEqual(done[2], [])
-                self.assertTrue(done[3])
+                self.assertEqual([result.host for result in results], ["10.0.0.1"])
+                self.assertEqual(errors, [])
+                self.assertTrue(stopped)
                 self.assertEqual(connect.call_count, 1 + stop_attempt)
                 for connection in connections:
                     connection.disconnect.assert_called_once()
 
     def test_stop_during_retry_cleanup_does_not_reconnect(self):
-        app = _worker_app()
+        stop = threading.Event()
         connection = Mock()
-        connection.disconnect.side_effect = app._stop_event.set
+        connection.disconnect.side_effect = stop.set
         collector = Mock()
         collector.collect.side_effect = ReadTimeout("prompt lost")
 
-        with patch("pint_live.ui.app.open_session", return_value=connection) as connect:
-            app._poll_worker([_job("10.0.0.1", collector, Mock())])
+        connect = Mock(return_value=connection)
+        results, errors, stopped = _poll([_job("10.0.0.1", collector, Mock())], connect, stop)
 
-        done = _done_message(app)
-        self.assertEqual(done[1], [])
-        self.assertEqual(done[2], [])
-        self.assertTrue(done[3])
+        self.assertEqual(results, [])
+        self.assertEqual(errors, [])
+        self.assertTrue(stopped)
         connect.assert_called_once()
         connection.disconnect.assert_called_once()
 
     def test_stop_during_last_command_preserves_completed_switch(self):
-        app = _worker_app()
+        stop = threading.Event()
         connection = Mock()
         collector = Mock()
 
         def finish_command(*args):
-            app._stop_event.set()
+            stop.set()
             return object()
 
         collector.collect.side_effect = finish_command
         parser = Mock()
         parser.parse.return_value = _parsed("10.0.0.1")
 
-        with patch("pint_live.ui.app.open_session", return_value=connection):
-            app._poll_worker([_job("10.0.0.1", collector, parser)])
+        connect = Mock(return_value=connection)
+        results, errors, stopped = _poll([_job("10.0.0.1", collector, parser)], connect, stop)
 
-        done = _done_message(app)
-        self.assertEqual([result.host for result in done[1]], ["10.0.0.1"])
-        self.assertEqual(done[2], [])
-        self.assertTrue(done[3])
+        self.assertEqual([result.host for result in results], ["10.0.0.1"])
+        self.assertEqual(errors, [])
+        self.assertTrue(stopped)
         connection.disconnect.assert_called_once()
 
     def test_empty_parser_result_is_reported_and_chain_continues(self):
-        app = _worker_app()
+        stop = threading.Event()
         connections = [Mock(), Mock()]
         collector = Mock()
         collector.collect.return_value = object()
         parser = Mock()
         parser.parse.side_effect = [ParsedSwitchData(host="10.0.0.1"), _parsed("10.0.0.2")]
 
-        with patch("pint_live.ui.app.open_session", side_effect=connections):
-            app._poll_worker([
-                _job("10.0.0.1", collector, parser),
-                _job("10.0.0.2", collector, parser),
-            ])
+        connect = Mock(side_effect=connections)
+        results, errors, stopped = _poll([
+            _job("10.0.0.1", collector, parser),
+            _job("10.0.0.2", collector, parser),
+        ], connect, stop)
 
-        done = _done_message(app)
-        self.assertEqual([result.host for result in done[1]], ["10.0.0.2"])
-        self.assertIn("No interfaces were recognised", done[2][0][1])
+        self.assertEqual([result.host for result in results], ["10.0.0.2"])
+        self.assertIn("No interfaces were recognised", errors[0][1])
 
 
 class CollectorCancellationTests(unittest.TestCase):
@@ -316,23 +290,34 @@ Local port: 1/1/1
 ''',
             cdp_neighbors_output='''
 Device ID: ACCESS-SW-02
-Local Interface: 1/1/48
-Interface: GigabitEthernet1/0/48
-IP Address: 10.20.30.2
-Platform: cisco C9200L
-Capabilities: Switch IGMP
+Entry address(es):
+  IP address: 10.20.30.2
+Platform: cisco C9200L, Capabilities: Switch
+Interface: Eth 1/1/48, Port ID (outgoing port): GigabitEthernet1/0/48
+Holdtime : 150 seconds
+Version :
+Cisco IOS Software
+Device ID: DIST-01 configured as default VLAN1, tag-type8100
+Entry address(es):
+Platform: FastIron Router,  Capabilities: Router
+Interface: Eth 1/2/9
+Port ID (outgoing port): Eth 1/2/3 is TAGGED in following VLAN(s):
+ 9 10 11
+Holdtime : 176 seconds
 ''',
         )
 
         parsed = ruckus_parser.parse(raw)
 
-        self.assertEqual(len(parsed.neighbors), 2)
         self.assertEqual(parsed.neighbors[0].device_id, "AP-LOBBY")
         self.assertEqual(parsed.neighbors[0].management_ip, "10.20.30.40")
         self.assertEqual(parsed.neighbors[0].remote_port, "25GigabitEthernet1/2/3")
         self.assertEqual(parsed.neighbors[0].platform, "Ruckus R750")
-        self.assertEqual(parsed.neighbors[1].local_port, "1/1/48")
-        self.assertEqual(parsed.neighbors[1].management_ip, "10.20.30.2")
+        self.assertEqual(parsed.neighbors[1:], [
+            NeighborEntry("CDP/FDP", "1/1/48", "ACCESS-SW-02", "10.20.30.2",
+                          "GigabitEthernet1/0/48", "cisco C9200L", "Switch"),
+            NeighborEntry("CDP/FDP", "1/2/9", "DIST-01", "", "Eth 1/2/3", "FastIron Router", "Router"),
+        ])
 
     def test_lags_include_members_health_and_vlan_assignments(self):
         raw = SimpleNamespace(

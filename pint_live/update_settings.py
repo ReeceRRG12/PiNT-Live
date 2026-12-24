@@ -1,4 +1,4 @@
-"""Per-user launch preference, separate from the app and any switch data."""
+"""Per-user preferences, separate from the app and any switch data."""
 
 import json
 import os
@@ -14,6 +14,7 @@ def _path() -> Path:
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    # Named when it held only the update preference, which versions since v0.8.0 read.
     return base / "PiNT Live" / "updates.json"
 
 
@@ -23,21 +24,21 @@ def _read(path: Path) -> dict:
     except FileNotFoundError:
         return {}
     if not isinstance(data, dict):
-        raise ValueError("Invalid update preferences")
+        raise ValueError("Invalid preferences")
     return data
 
 
-def automatic_checks() -> bool:
+def _load(name: str):
     try:
-        return _read(_path()).get("check_on_launch") is True
+        return _read(_path()).get(name)
     except (OSError, ValueError, RuntimeError):
-        return False
+        return None
 
 
-def save_automatic_checks(enabled: bool) -> None:
+def _save(name: str, value) -> None:
     path = _path()
     data = _read(path)
-    data["check_on_launch"] = enabled
+    data[name] = value
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
     pending = Path(temp.name)
@@ -48,3 +49,20 @@ def save_automatic_checks(enabled: bool) -> None:
         pending.replace(path)
     finally:
         pending.unlink(missing_ok=True)
+
+
+def automatic_checks() -> bool:
+    return _load("check_on_launch") is True
+
+
+def save_automatic_checks(enabled: bool) -> None:
+    _save("check_on_launch", enabled)
+
+
+def appearance(choices, default: str) -> str:
+    saved = _load("appearance")
+    return saved if saved in choices else default
+
+
+def save_appearance(choice: str) -> None:
+    _save("appearance", choice)

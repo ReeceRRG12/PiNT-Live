@@ -2,6 +2,62 @@
 
 ---
 
+## v1.0.0 (Stable) · A new look for PiNT Live
+
+Released 24 December 2026. [Download v1.0.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.0.0) for Windows x64, Apple Silicon or Intel Mac.
+
+PiNT Live has a completely new interface. Polling, Excel exports and saved polls work as before, and this release also fixes missing data on Ruckus and HP/Aruba switches.
+
+**Upgrading from v0.8.0 or later?** Use **About → Check for updates**. From v0.7.0 or earlier, download the v1.0.0 package for your computer and install it manually.
+
+**On a Mac, v1.0.0 needs macOS 12 or later.** On macOS 11, stay on v0.9.4.
+
+### The new interface
+
+- **Switches, Results, Compare and Settings** each have their own page, in a dark or light theme.
+- **Adding switches is quicker.** Paste a whole list straight into the box. Double-click a switch to change it, or select several to set their vendor or login together. If you remove one by mistake, you can undo it.
+- **You can follow a poll.** Each switch shows how it is getting on, with the reason beside any that fail.
+- **Results show everything about a port.** Select one to see its VLANs, LAG and neighbour, and the IP address and hostname of every device on it.
+- **Neighbours are in the app**, not only in the Excel export, and you can search for them.
+- **Search for “VLAN 20” or “LAG 6”** to see its ports.
+- **A small map on each switch** shows which of its ports are up.
+- **You can copy from any table.** Right-click a value, or select rows and press ⌘C or Ctrl+C.
+- **More keyboard shortcuts** for polling, saving, opening and moving between pages. The [README](https://github.com/ReeceRRG12/PiNT-Live/blob/v1.0.0/README.md#getting-started) lists them.
+- **A switch without a login is pointed out** before the poll starts.
+- **PiNT Live asks before it clears results** you have not saved or exported, whether you poll again, open a saved poll or close the app. If you close it during an export, the export finishes first.
+
+### Fixed
+
+- Ruckus: every switch was marked ⚠, because PiNT Live asked for CDP neighbours with a command FastIron does not have. It now uses the right one, so CDP neighbours are listed and ⚠ means something is missing.
+- HP/Aruba: ports in a trunk had no VLANs or MAC addresses. They now show the trunk’s VLANs. The trunk has a row of its own with its MAC addresses, and appears on the LAG sheet in Excel.
+- HP/Aruba: if the switch lists a VLAN beside each MAC address, PiNT Live now reads it. The VLAN of each MAC, from any vendor, is shown when you select its port.
+
+### Changed
+
+- Update checks are now in **Settings**. **Check automatically on launch** has become **Check for updates when PiNT Live opens**, and keeps the choice you made.
+- The MAC address total counts each address once. It used to count every entry in the MAC tables, so a device was counted again on each switch that could see it.
+- Messages about failed connections are shorter, because the switch is named beside them.
+- PiNT Live is now built with Qt, so the downloads are slightly larger. **Settings → Licences** has the licences of everything included.
+
+### Comparing with older polls
+
+Polls saved by earlier versions still open. CDP neighbours on a Ruckus switch are only compared when both polls were made with v1.0.0 or later.
+
+### Installation
+
+Save or export any results you want to keep, then quit PiNT Live before switching versions.
+
+- **Windows x64** users can run the new portable EXE. It needs Windows 11, or Windows 10 version 1809 or later.
+- **Mac** users should choose the Apple Silicon or Intel DMG, open it and drag PiNT Live into Applications.
+
+Each package has a matching SHA-256 file. The builds are not publisher-signed or Apple-notarised. Follow your operating system’s security prompts.
+
+### Validation
+
+Checked on macOS and Windows 11 with made-up switches, synthetic data and earlier Ruckus output. Not checked on live switches. The Ruckus and HP/Aruba fixes follow published command examples. No Mac older than macOS 15 has been tried.
+
+---
+
 ## v0.9.4 (Stable) · More complete switch data
 
 Released 24 December 2026. [Download v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4) for Windows x64, Apple Silicon or Intel Mac.

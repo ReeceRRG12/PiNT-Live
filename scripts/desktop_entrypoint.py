@@ -12,17 +12,15 @@ from pathlib import Path
 
 def smoke_test(report_path: Path) -> int:
     """Exercise the actual bundled GUI and data without contacting switches."""
-    report = {"ok": False, "architecture": platform.machine(), "errors": []}
-    app = None
+    report = {"ok": False, "architecture": platform.machine(), "errors": [], "qt_messages": []}
     try:
-        import customtkinter as ctk
         import ntc_templates
         import paramiko
+        from PySide6.QtCore import QTimer, qInstallMessageHandler, qVersion
 
         from pint_live import __version__
-        from pint_live.updates import desktop_target, _tls_context
-        from pint_live.ui.app import PintLiveApp
-        from pint_live.ui.assets import load_image_fit_width
+        from pint_live.ui import app, icons, theme
+        from pint_live.updates import _tls_context, desktop_target
 
         report["version"] = __version__
         templates = Path(ntc_templates.__file__).parent / "templates"
@@ -40,32 +38,39 @@ def smoke_test(report_path: Path) -> int:
         if missing:
             raise RuntimeError(f"Bundled SSH library lacks {', '.join(sorted(missing))}")
 
-        ctk.set_appearance_mode("dark")
-        ctk.set_default_color_theme("blue")
-
-        # Install this before construction to capture any initialization callbacks.
-        class CheckedApp(PintLiveApp):
-            def report_callback_exception(self, exc, value, tb):
-                report["errors"].append("".join(traceback.format_exception(exc, value, tb)))
+        # Qt carries on after an error in a handler, so note each one before the window opens.
+        report["qt"] = qVersion()
+        sys.excepthook = lambda *error: report["errors"].append("".join(traceback.format_exception(*error)))
+        qInstallMessageHandler(lambda kind, context, text: report["qt_messages"].append(text))
 
         # Never inherit a developer's opt-in or contact GitHub in the offline check.
-        app = CheckedApp(allow_launch_check=False)
+        qt, window = app.start(allow_launch_check=False)
+        report["platform"] = qt.platformName()
         report["update_target"] = desktop_target()
         _tls_context()  # Exercise the bundled SSL module and local CA store.
-        app._navigate("about")
-        about = app._about_view
-        if about._automatic.get() or about._check_button.cget("state") != "normal":
-            raise RuntimeError("Unexpected initial state of the update controls")
-        if load_image_fit_width("PiNT_InAppLogo.png", 160) is None:
-            raise RuntimeError("Bundled application logo failed to load")
-        app.after(750, app.quit)
-        app.mainloop()
-        report["ok"] = not report["errors"]
+        for asset in ("pint-live.png", "licences.txt"):
+            if not Path(app.asset(asset)).stat().st_size:
+                raise RuntimeError(f"Bundled {asset} is empty")
+        picture = icons.icon("switches", "text", 32).pixmap(32, 32).toImage()
+        if not any(picture.pixelColor(x, y).alpha() for x in range(32) for y in range(32)):
+            raise RuntimeError("Icons are not being drawn")
+
+        def look_round() -> None:
+            for choice in (theme.DAYLIGHT, theme.MIDNIGHT):
+                theme.apply(choice)
+                for page in window.pages:
+                    window.go(page)
+                    if window.grab().isNull():
+                        raise RuntimeError(f"The {page} page was not drawn")
+            window.close()
+
+        QTimer.singleShot(750, look_round)
+        QTimer.singleShot(30_000, qt.quit)      # look_round closes the window, unless it failed
+        qt.exec()
+        report["ok"] = not report["errors"] and not window.isVisible()
     except Exception:
         report["errors"].append(traceback.format_exc())
     finally:
-        if app is not None:
-            app.destroy()
         report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return 0 if report["ok"] else 1
 
@@ -75,4 +80,4 @@ if __name__ == "__main__":
         raise SystemExit(smoke_test(Path(sys.argv[2]).resolve()))
     from pint_live.ui.app import main
 
-    main()
+    raise SystemExit(main())

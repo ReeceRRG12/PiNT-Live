@@ -3,11 +3,56 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable** is the stable v0.9.4 maintenance release on GitHub: more complete switch data, a warning when it is incomplete, and faster exports.
-- **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
-- **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.4 manually. The website shows v0.9.4.
-- **Next, not agreed:** findings 19 and 1, as described under the remaining review findings. Open findings for Codex are listed below.
+- **Current deliverable** is v1.0.0: a new interface built with Qt, and fixes for neighbours on Ruckus and trunks on HP/Aruba.
+- **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads, checksums and website are verified.
+- **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches. v1.0.0 needs macOS 12 or later, or Windows 10 version 1809 or later.
+- **Release under way.** Reece approved v1.0.0 on 24 December 2026: the commit, trial builds on GitHub, publishing and the website update. Until those results are recorded here, treat v0.9.4 as the published version.
+
+## Active checkpoint, v1.0.0 with a new interface, 24 December 2026
+
+- Reece asked Claude for a 1.0 release with a big interface overhaul, to look like a real professional product. Reece chose to rebuild the interface in Qt (PySide6), and to fix findings 19 and 1 in the same release. Polling, exports and saved polls keep working as they did.
+- **Status:** finished on the branch `feature/qt-interface`, cut from `ea3471f`. Reece approved the whole release on 24 December 2026. Version, workflow default, build usage text, README, screenshots and release notes agree on 1.0.0.
+- **Where things are now:**
+  - `core/workspace.py` holds the switch list, the logins, the results and the jobs for a poll, with no interface code. A headless CLI can use it as it is (finding 16).
+  - `port_rows.py` joins each port to its MACs, addresses, LAG and neighbours, and does the searching.
+  - `ui/app.py` is the window. Each page has a file: `switches_page.py`, `results_page.py`, `compare_page.py` and `settings_page.py`. They share `widgets.py`, `table.py`, `dialogs.py`, `icons.py`, `theme.py` and `wording.py`.
+  - The old Tk files, customtkinter and Pillow are gone. The logo artwork is now `docs/logo.png`.
+- **Threads:** poll, export and update threads only send Qt signals. Only the main thread touches widgets or the workspace. Garbage is collected on the main thread only, and closing the window waits for an export to finish.
+- **Unsaved results:** `Workspace.at_risk` is true while results are neither saved nor exported. Polling and closing then ask first. Opening a poll asks until the results are saved as a poll, as in v0.9.4. Closing during a poll asks once a switch has been read, and closing during an export waits for it, so that a failure is seen. `closeEvent` has to turn the event down and ask from a timer, because Qt destroys a window that is closed again while its `closeEvent` is still running.
+- **Decision, PySide6 6.9.3 for release builds:** it is the newest version whose Mac files all run on macOS 12. From 6.10 some need macOS 13 or 15. The project's own `.venv` has 6.11.3, because Python 3.14 needs it. Release builds stay on Python 3.12.
+- **19, Ruckus neighbours:** the collector now asks for `show fdp neighbors detail`, the FastIron command that lists CDP and FDP neighbours. The parser follows the layouts in the FastIron 08.0.30 and 08.0.60 references.
+- **1 and 4, HP/Aruba:** trunk members keep their own port names and show the VLANs of their trunk. The trunk has a row with its MACs, and is listed as a LAG. Older saved polls get the same treatment when opened, so comparisons still match. A VLAN column in the MAC table is read.
+- **Packages:** `PiNT_Live.spec` leaves out the parts of Qt the app does not use. `scripts/licences.py` gathers every bundled licence for **Settings → Licences**, and stops the build if one is missing. Test builds are 43.7 MB for Apple Silicon and 38.2 MB for Windows. The v0.9.4 downloads are 34 to 36 MB.
+- **Workflow:** a manual run can now build from a branch, to try the packages before tagging. It cannot publish.
+- **Independent review:** a second Claude agent tested the new interface with scripts of its own. It found no crash, hang or leaked credentials, but 12 bugs. All are fixed and gone when its scripts are run again. Each fix has a test that fails on the code it reviewed. The main ones:
+  - Results could be lost without a question.
+  - Copying a value gave a shortened list.
+  - Shift-click after a refresh chose the wrong switches.
+  - An old outcome stayed beside a changed address.
+  - Undo did not bring back **Retry**.
+- **Its second look**, at those fixes and what it had left out, found 12 more. All are fixed in the same way. The main ones:
+  - Closing during a poll, or carrying on after closing during an export, could still lose work without a question. Two of these came from the first fixes.
+  - The MAC total counted every table entry. On the real polls that was about 18 times the number of different addresses. It now counts each address once, and a port lists each MAC once with its VLANs.
+  - A search for “VLAN 20” found nothing. It now finds the ports in exactly that VLAN, including trunks that carry all of them. “LAG 6” works the same way.
+- **Its third and last look**, at the second round only, found five smaller faults, all fixed with tests. The main one: after closing during an export, the window could still close while someone chose a file or answered a question. Any of those now keeps it open.
+- Verified:
+  - 339 tests pass on macOS ARM64, with Python 3.14 and Qt 6.11.3 and with the release versions, Python 3.12 and Qt 6.9.3. They also pass on Windows 11 (x64 Python 3.14 under emulation). The interface tests drive the real widgets. 12 of 12 faults added on purpose were caught.
+  - All 102 real Ruckus switch results read exactly as in v0.9.4. They also go through every page of the new interface, saving, comparing and exporting without an error (counts only). Searching them for each VLAN and LAG finds the right ports, 146 of 146.
+  - The real window on macOS and on Windows 11 at 125%, in both themes. Every page fits at 1000 x 560, with 226 switches in the list. Stopping, closing and quitting part-way through a poll all end cleanly. With unsaved results, real clicks on the close button ask once on both systems, and cancelling keeps them.
+  - A packaged Mac app with a test script inside polled made-up switches over real SSH, then saved, exported with raw output, compared and reopened the results. The packaged apps on both systems pass their start check with no Qt messages. The tests, the real polls, the window on Windows, both packages and the self-driving app were run again on the final code. The other checks here were made before the last fixes.
+- **Not tested:** live switches, real Windows DHCP exports, any Mac older than macOS 15 and Windows 10. The Intel Mac package, and Windows with the release versions, have not been built yet.
+- Two builds at once on this Mac failed: they share PyInstaller's cache, and `hdiutil verify` found the image still in use. Each passed when run alone.
+- Ideas, not agreed:
+  - Netmiko waits its three quiet seconds twice for each Ruckus command, so a switch takes about 45 seconds, the same as in v0.9.4. Ending the wait at the prompt would be much quicker, once proven on a real switch.
+  - Remember the size and position of the window.
+- The ignored `dist/release/v1.0.0/` holds the release page text, the script that checks the published files, the website update script and its pictures. The website draft passes that site's own checks. Its `checks/` folder has the scripts behind the checks above. The `.dmg` in `dist/release/` is a local test build and must never be published. The Windows checks also left `build/win-check` here and `%TEMP%\pint100` in the virtual machine. Delete both after the release.
+- **Next action, approved:**
+  1. Commit the branch, staging files by name. Leave out `.DS_Store`.
+  2. Push the branch and build it without publishing: `gh workflow run desktop-release.yml --ref feature/qt-interface -f tag=v1.0.0 -f ref=feature/qt-interface`. Open the Windows EXE and the Apple Silicon app it makes.
+  3. Fast-forward `main`, then push it with the annotated tag `v1.0.0`. The workflow publishes the release.
+  4. Replace the text of the GitHub release with `release-page.md`, then run `verify.py`.
+  5. Apply `site_update.py` to a fresh copy of the website, run its checks, publish and check the live pages.
+  6. Record the results here.
 
 ## Active checkpoint, v0.9.4 release, 24 December 2026
 
@@ -120,14 +165,14 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 
 **Needs real, sanitised switch output first.** The parser behaviour is reproduced with synthetic input. What the switch really prints is not confirmed.
 
-1. HP LAG members: forum output lists them as `B4-Trk1`. `parsers/hp_aruba.py` keeps that whole text as the port, so it matches neither the `Trk1` VLANs nor the member's MACs.
+1. **Fixed in v1.0.0.** HP LAG members: forum output lists them as `B4-Trk1`. `parsers/hp_aruba.py` keeps that whole text as the port, so it matches neither the `Trk1` VLANs nor the member's MACs.
 2. HP `show system`: if two columns share a line, the firmware field also takes `Base MAC Addr`. The model stays blank when there is no `Chassis` line.
 3. **Fixed in v0.9.4, with 26.** HP `show interfaces brief`: a port with a blank Type is dropped, for example an empty SFP slot.
-4. HP `show mac-address`: a VLAN column, if present, is ignored.
+4. **Fixed in v1.0.0.** HP `show mac-address`: a VLAN column, if present, is ignored.
 5. Ruckus model: community posts show `HW: Stackable ICX7150-...`, but `_parse_version` accepts only `HW: Ruckus` or `HW: ICX`. **Confirmed on real output, 22 December 2026:** the `Stackable` line leaves the model blank.
 6. Ruckus LLDP: `Chassis ID (MAC address)` and `Port ID (MAC address)` are not mapped, so a neighbour without a system name has a blank ID. This label format is in the existing test fixture.
 7. Ruckus LLDP: two neighbours under one `Local port` heading merge into one entry, and the first is lost.
-8. Ruckus ports reporting `Disable` rather than `Disabled` count as Down, and so do `ERR-DIS` ports. **Confirmed on real output, 22 December 2026.** The other half of this finding, MACs learned on `lgN` missing from results and exports, is **fixed in v0.9.2**. See the LAG checkpoint below.
+8. Ruckus ports reporting `Disable` rather than `Disabled` count as Down, and so do `ERR-DIS` ports. **Confirmed on real output, 22 December 2026.** The other half of this finding, MACs learned on `lgN` missing from results and exports, is **fixed in v0.9.2**. See the LAG checkpoint in the archive.
 9. Ruckus tagged ports with no configured untagged VLAN stay blank even when a PVID is reported. Check what FastIron means by the PVID on a tagged port.
 10. Cisco ports with status `monitoring` or `suspended` are dropped, because `_INTF_RE` does not list those words.
 11. Logins that need an enable secret are not supported. v0.8.1 reports the refused command but cannot elevate.
@@ -135,76 +180,26 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 **Confirmed gaps in the code**
 
 12. HP port names are never read, so HP descriptions are always blank. `_PORT_NAME_RE` is unused and does not match the `interface` block format.
-13. Each MAC's VLAN is parsed for Cisco and Ruckus but not shown or exported. Cisco voice VLANs are not parsed. LLDP/CDP neighbours are exported but not shown in the app.
+13. Each MAC's VLAN is shown in the app from v1.0.0, but not exported. Cisco voice VLANs are not parsed. Neighbours are shown in the app from v1.0.0.
 14. ARP import fails on an XLSX whose stored sheet dimension is wrong, reproduced with `A1`. Some non-Excel tools may write these. `ws.reset_dimensions()` is a likely fix. The DHCP XLSX import reads files the same way but was not tested.
 15. `hdiutil create` failed once with `Resource busy` on the hosted Apple Silicon runner during this release. A short retry in `scripts/build_release.py` would avoid a manual rerun.
 
 **Tidying and structure**
 
-16. Move job creation from `ui/app.py` `_start_poll` into `core/` before starting the headless CLI or scheduled polling.
-17. Move the three dialogs out of `ui/sidebar.py` (1,038 lines). Share the HP and Ruckus VLAN-to-port code. Consider renaming `ArpTable`, which also holds DHCP data.
-18. Unused: `theme.font_small`, `theme.font_symbol`, `assets.load_image` (tests only), `RawSwitchData.error`, `field` in the Ruckus collector and the `supported` key in `vendors.py`. The HP `_normalise_mac` docstring describes the wrong format. `.DS_Store` is not in `.gitignore`.
+16. **Done in v1.0.0.** Move job creation from `ui/app.py` `_start_poll` into `core/` before starting the headless CLI or scheduled polling.
+17. Share the HP and Ruckus VLAN-to-port code. Consider renaming `ArpTable`, which also holds DHCP data.
+18. Unused: `RawSwitchData.error`, `field` in the Ruckus collector and the `supported` key in `vendors.py`. The HP `_normalise_mac` docstring describes the wrong format. `.DS_Store` is not in `.gitignore`.
 
 **Added 22 December 2026, from real Ruckus output**
 
-19. Ruckus switches without CDP support refuse `show cdp neighbors detail`, so v0.8.1 marks each of them ⚠ incomplete even when everything else was collected. On a site where no switch supports it, every switch is marked and the warning stops being useful.
-20. **Fixed in v0.9.2.** The results table had fixed column widths. See the results table widths checkpoint below.
+19. **Fixed in v1.0.0.** Ruckus switches without CDP support refuse `show cdp neighbors detail`, so v0.8.1 marks each of them ⚠ incomplete even when everything else was collected. On a site where no switch supports it, every switch is marked and the warning stops being useful.
+20. **Fixed in v0.9.2.** The results table had fixed column widths. See the results table widths checkpoint in the archive.
 21. DHCP imports have never been checked against a real Windows export (Address Leases or Reservations, **Export List**). Carried over from the v0.7.0 entry, now in the archive.
 
 The most useful next step is one sanitised capture each from an HP switch with a LAG, a Cisco switch and a Ruckus stack.
 
-## Active checkpoint, v0.9.2 release, 23 December 2026
+**Carried over from entries now in the archive**
 
-- Reece approved releasing v0.9.2 on 22 December 2026, after Claude set out what that covers: committing the LAG fix, merging it and the table widths into `main`, new Windows and Mac builds on GitHub, and the website update.
-- A maintenance release of the changes in the next two checkpoints. Version, workflow default, build usage text, README and release notes agree on 0.9.2.
-- Checked before the merge, from a clean export of `cc4f33d`: all 224 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14 under emulation). Packaged builds made on both start, report 0.9.2, contain the new code and open fully on screen.
-- The app itself on Windows 11, with made-up polls: LAG rows from files saved by v0.9.1 and v0.9.2, searching for a LAG's MAC, the Down filter, the Excel export and comparing.
-- `main` was fast-forwarded to `cc4f33d` and pushed together with annotated tag `v0.9.2`. The branch `fix/results-table-widths` is local only and holds nothing that is not on `main`.
-- [Native run 51202940631](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51202940631) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 224 tests and started the packaged app with the correct update target.
-- Published at 00:03 UTC on 23 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.2 for the right processor.
-- The published Apple Silicon app and Windows EXE were also opened on screen, both at the right size.
-- The updater in v0.8.0, v0.8.1, v0.9.0 and v0.9.1 offers v0.9.2 for all three packages. v0.9.1 downloaded and verified the Apple Silicon DMG.
-- Evidence is in the ignored `dist/release/v0.9.2/`.
-- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.2 at 00:04 UTC, from website commit `b8e1d6f`. It has its own 23 December card. No screenshot changed.
-- Not tested: live switches, and Windows scaling other than 125%. The Intel DMG was started only by its build job.
-- **Next action:** none for this release. The next action from v0.9.0 below still stands.
-
-## Checkpoint, MACs learned on Ruckus LAGs, 22 December 2026
-
-- Reece asked Claude to fix the missing LAG MACs (finding 8) before releasing the table widths. A commit, push, version change or release was not part of this request.
-- **Cause:** FastIron lists these MACs against the LAG's own interface, `lgN`. `show interfaces brief` has a line for each one beside the ports, but the parser skipped it, so the MACs had no row to appear on.
-- **Fix:** `_parse_lag_interfaces()` reads those lines into `LagEntry`, which gains `link`, `state`, `duplex` and `speed`. `ParsedSwitchData.ports_and_lags` lists the ports, then a row for each LAG. The results table and the main Excel sheet use it.
-- LAGs stay out of `interfaces`, so port totals, links up and comparisons don't change. Their MACs are not copied onto the member ports, because the switch doesn't say which member it learned them on.
-- It also works when `show lag` returns nothing, which one real switch did. Older FastIron has no `lgN` interfaces and lists these MACs against a port, so it gets no LAG rows.
-- **Saved polls:** the format version is unchanged, and v0.9.1 opens files saved by the new code. Files saved by v0.9.0 or v0.9.1 show the LAG rows too. Their link comes from the member ports, and speed and duplex stay blank.
-- Checked:
-  - 224 tests pass on macOS ARM64. They fail for each of 19 faults added on purpose.
-  - On four real Ruckus polls collected earlier, every MAC line in the raw output now appears on the right row, in the results table and in the export. v0.9.1 left out 10% to 13% of them. Port totals are the same.
-  - Comparing those polls gives exactly the results v0.9.1 gave, including with a baseline saved by v0.9.1.
-  - The app itself on Tk 9.0.3 and 8.6.16, with made-up polls: opening old and new files, searching for a LAG's MAC, the Down filter and comparing.
-  - A LAG with 5,000 MACs exports in full, over three rows.
-- Not tested: live switches.
-- Still open: ports reporting `Disable` or `ERR-DIS` (finding 8). HP trunks have the same MAC fault with made-up output, and need real output first (finding 1).
-- Committed on `fix/results-table-widths` at `2e361d5`, and released in v0.9.2. See the checkpoint above.
-
-## Checkpoint, results table widths, 22 December 2026
-
-- Reece asked Claude to make the main results table fill wide windows too, then to commit it. A push, version change or release was not part of these requests.
-- **Shared code**, in `ui/tree_table.py`: `_fill_width()` moved there from `CompareTable`, so both tables use it. Each table now lists its columns as `Column(label, narrowest, share, usual)`.
-- **What gets spare width first** in the results table: names with their addresses, then Tagged VLANs and Description up to their v0.9.1 widths, then the switch model. The rest is shared. MACs get the most, because a trunk's VLAN list rarely fits at any width.
-- The narrowest widths add up to 980 pixels instead of 1175. Names from every switch count, so the columns stay still while a search hides some.
-- A column dragged by hand now stops the automatic widths in either table until the columns change: another comparison list, ARP or DHCP files, or different display scaling. The comparison table used to reset it when the window was resized.
-- Each name is measured once per text size. Without that, 500 switches took about 106 ms on Windows for every step of a resize.
-- Checked:
-  - 215 tests pass on macOS ARM64 and on Windows 11 (125% scaling). They fail for each of 16 faults added on purpose.
-  - The comparison table's widths match v0.9.1 at four window sizes on Tk 9.0.3 and two on Tk 8.6.16.
-  - The app itself on both Tk versions and on Windows: searching, filtering, dragging a column with the mouse, ARP data, scaling up to 200% and sideways scrolling.
-  - On four real Ruckus polls collected earlier, v0.9.1 cut off every switch heading at every width. At the opening size and wider, all of them now fit and no space is left empty. A 1512-pixel window cuts off one in each poll, a 1448-pixel window 7 to 10, and at 1376 or less all are still cut off.
-- Trade-off: with names that long, the opening size shows about 126 pixels of Tagged VLANs instead of 200, 125 of MAC(s) instead of 160 and 140 of Description instead of 180.
-- On a 1728-pixel Windows screen at 125%, the opening window still scrolls a little and cuts off long names. Maximised, they fit.
-- Not tested: live switches, and Windows scaling other than 125%.
-- Committed on `fix/results-table-widths` at `7ee440f`, and released in v0.9.2. See the v0.9.2 checkpoint above.
-- The v0.9.1 and v0.9.0 release checkpoints, and the one for comparison columns and opening size, are now in `PROJECT_STATE_ARCHIVE.md`. Still open from them:
-  - The v0.9.0 next action: compare two live polls around the next real cutover, then agree with Reece which open findings to take on.
-  - Suggested but not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison.
-  - HP and Cisco comparisons have not been tried with real output, and Windows scaling other than 125% is covered by unit tests only.
+- Compare two live polls around the next real cutover. HP and Cisco comparisons have not been tried with real output.
+- Suggested but not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison.
+- Windows scaling other than 125% has only been checked in tests.

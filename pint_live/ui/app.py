@@ -1,769 +1,721 @@
-"""
-PiNT Live — main application window.
-
-This file is intentionally slim.  All visual logic lives in the
-individual UI modules; this file only:
-  • Creates the root window and lays out the top-level frames
-  • Wires the sidebar callbacks to the polling logic
-  • Runs the background thread and message queue
-  • Handles the Excel export flow
-  • Saves, opens and compares polls
-"""
+"""The window: navigation, and the work behind each button."""
 
 from __future__ import annotations
 
+import ctypes
 import gc
-import queue
+import subprocess
 import sys
 import threading
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox
 
-import customtkinter as ctk
+from PySide6.QtCore import QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPainter, QPixmap
+from PySide6.QtWidgets import (
+    QApplication, QButtonGroup, QFileDialog, QLineEdit, QMenuBar, QProgressBar, QPushButton, QStackedWidget, QStyle,
+    QWidget,
+)
 
-from pint_live.arp          import ArpTable, load_arp_xlsx_many
-from pint_live.compare      import compare_polls
-from pint_live.dhcp         import load_dhcp_many
-from pint_live.core.session import Credentials, open_session
+from pint_live import __version__, update_settings
+from pint_live.arp import ArpTable, load_arp_xlsx_many
+from pint_live.compare import compare_polls
 from pint_live.core.polling import friendly_poll_error, run_poll
-from pint_live.exporters    import excel as excel_exporter
-from pint_live.models       import ParsedSwitchData, Poll, UnpolledSwitch
-from pint_live.saved_poll   import SavedPollError, load_poll, save_poll
-from pint_live import __version__
-from pint_live.vendors      import REGISTRY as VENDORS
+from pint_live.core.session import open_session
+from pint_live.core.workspace import Workspace
+from pint_live.dhcp import load_dhcp_many
+from pint_live.exporters import excel
+from pint_live.models import Poll
+from pint_live.saved_poll import SavedPollError, load_poll, save_poll
+from pint_live.ui import dialogs, icons, theme
+from pint_live.ui import update_controller as updates
+from pint_live.ui.compare_page import ComparePage
+from pint_live.ui.results_page import ResultsPage
+from pint_live.ui.settings_page import WEBSITE, SettingsPage, open_link
+from pint_live.ui.switches_page import SwitchesPage
+from pint_live.ui.widgets import SEMIBOLD, Button, Card, Label, Toast, column, row
+from pint_live.ui.wording import switches, when
 
-from pint_live.ui            import theme
-from pint_live.ui            import assets
-from pint_live.ui.scale_manager import initial_window
-from pint_live.ui.sidebar       import Sidebar
-from pint_live.ui.results_table import ResultsTable
-from pint_live.ui.about_panel   import AboutPanel
-from pint_live.ui.compare_view  import CompareView, poll_time
-from pint_live.ui.update_controller import UpdateController
-
-_LIVE_SUBTITLE = "Live switch data. Clear network documentation."
-_POLL_FILES = [("PiNT Live poll", "*.json")]
+SWITCHES, RESULTS, COMPARE, SETTINGS = "switches", "results", "compare", "settings"
+_POLLS = "PiNT Live polls (*.json)"
+_WORKBOOKS = "Excel workbooks (*.xlsx)"
+_MAC = sys.platform == "darwin"
+_TITLE_BAR = 46             # on a Mac, the height left for the window's own buttons
 
 
-class PintLiveApp(ctk.CTk):
-    """
-    Root window for PiNT Live.
+def asset(name: str) -> str:
+    return str(Path(__file__).with_name("assets") / name)
 
-    Layout
-    ──────
-    ┌─────────────┬───────────────────────────────┐
-    │  Sidebar    │  Content area                 │
-    │  (fixed)    │  (fills remaining space)      │
-    │             │                               │
-    │  Logo       │  ResultsTable  ← poll view    │
-    │  Config     │  CompareView   ← compare view │
-    │  form       │  AboutPanel    ← about view   │
-    │  Nav        │  [ Poll files ]  [ Export ]   │
-    └─────────────┴───────────────────────────────┘
-    """
+
+class NavButton(QPushButton):
+    def __init__(self, icon: str, text: str, kind: str = ""):
+        super().__init__(text)
+        self._icon = icon
+        self.badge = ""
+        self.setProperty("kind", kind)
+        self.setCheckable(not kind)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setIconSize(QSize(25, 18))
+        self.retheme()
+
+    def retheme(self) -> None:
+        self.setIcon(icons.icon(self._icon, "accent" if self.property("kind") else "muted", 18, checked="accent", gap=7))
+
+    def set_badge(self, text: str) -> None:
+        self.badge = text
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setFont(theme.font(12))
+        painter.setPen(theme.colour("muted"))
+        painter.drawText(self.rect().adjusted(0, 0, -12, 0), Qt.AlignRight | Qt.AlignVCenter, self.badge)
+
+
+class _Brand(QWidget):
+    """The app's icon and name."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(32)
+        self._mark = QPixmap(asset("pint-live.png"))
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        scale = self.devicePixelRatioF()
+        mark = self._mark.scaled(round(30 * scale), round(30 * scale), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        mark.setDevicePixelRatio(scale)
+        painter.drawPixmap(0, 1, mark)
+        painter.setFont(theme.font(16, SEMIBOLD))
+        painter.setPen(theme.colour("text"))
+        painter.drawText(self.rect().adjusted(40, 0, 0, 0), Qt.AlignVCenter, "PiNT Live")
+
+
+class MainWindow(QWidget):
+    _staged = Signal(object, object, str)       # workers only emit; Qt delivers these on the main thread
+    _polled = Signal(object, bool)
+    _exported = Signal(object, str)
 
     def __init__(self, *, allow_launch_check: bool = True):
         super().__init__()
-
-        self.title("PiNT Live")
-        width, height, position = initial_window(self)
-        self.geometry(f"{width}x{height}{position}")
-        self.minsize(min(980, width), min(620, height))
-        self.resizable(True, True)
-        self.configure(fg_color=theme.BG)
-
-        # App state
-        self._poll_results: list[ParsedSwitchData] = []
-        self._results_by_row: dict[str, ParsedSwitchData] = {}
-        self._failed_row_ids: set[str] = set()
-        self._poll_order: list[str] = []
-        self._job_hosts: dict[str, str] = {}
-        self._unpolled_by_row: dict[str, UnpolledSwitch] = {}
-        self._unpolled: list[UnpolledSwitch] = []    # failed or never reached
-        self._poll_version = __version__             # a saved poll keeps its own
-        self._unsaved = False
-        self._arp_table: ArpTable | None = None
-        self._msg_queue: queue.Queue = queue.Queue()
-        self._stop_event = threading.Event()
-        self._search_after = None
-        self._polling = False
-        self._exporting = False
-
-        self._build_layout()
-        assets.set_taskbar_icon(self)
-
-        # Start with the poll view active
-        self._navigate("poll")
-        modifier = "Command" if sys.platform == "darwin" else "Control"
-        self.bind(f"<{modifier}-f>", self._focus_search)
-        self.bind(f"<{modifier}-e>", lambda event: self._export())
-
-        # Begin draining the background thread's message queue
-        self._drain_message_queue()
-        self._updates = UpdateController(
-            self, self._about_view, self._msg_queue, allow_launch_check=allow_launch_check,
-        )
-
-    def destroy(self) -> None:
-        self._updates.shutdown()
-        super().destroy()
-
-    # ── Layout construction ────────────────────────────────────────────────
-
-    def _build_layout(self) -> None:
-        # ── Sidebar (left, fixed width) ────────────────────────────────────
-        self._sidebar = Sidebar(self)
-        self._sidebar.pack(side="left", fill="y")
-
-        # Wire sidebar callbacks
-        self._sidebar.on_poll_requested = self._start_poll
-        self._sidebar.on_navigate       = self._navigate
-        self._sidebar.on_arp_load       = self._load_arp_file
-        self._sidebar.on_dhcp_load      = self._load_dhcp_file
-        self._sidebar.on_arp_clear      = self._clear_arp_table
-        self._sidebar.on_stop_requested = self._stop_poll
-
-        # ── Content area (right, fills remaining space) ────────────────────
-        self._content = ctk.CTkFrame(self, fg_color=theme.BG, corner_radius=0)
-        self._content.pack(side="left", fill="both", expand=True)
-
-        # Results view = table + file actions
-        self._results_view = ctk.CTkFrame(self._content, fg_color=theme.BG, corner_radius=0)
-        self._results_view.place(relwidth=1, relheight=1)
-
-        header = ctk.CTkFrame(self._results_view, fg_color="transparent")
-        header.pack(fill="x", padx=24, pady=(26, 18))
-        ctk.CTkLabel(
-            header, text=f"v{__version__}", font=theme.font_body(12),
-            text_color=theme.ACCENT, fg_color=theme.NAV_ACTIVE_BG,
-            corner_radius=8, width=94, height=30,
-        ).pack(side="right", anchor="n", pady=4)
-        ctk.CTkLabel(
-            header, text="Network overview", font=theme.font_heading(28),
-            text_color=theme.TEXT_PRIMARY, anchor="w",
-        ).pack(fill="x")
-        self._subtitle = ctk.CTkLabel(
-            header, text=_LIVE_SUBTITLE,
-            font=theme.font_body(13), text_color=theme.TEXT_MUTED, anchor="w",
-        )
-        self._subtitle.pack(fill="x", pady=(4, 0))
-
-        metrics = ctk.CTkFrame(self._results_view, fg_color="transparent")
-        metrics.pack(fill="x", padx=24, pady=(0, 20))
-        self._metric_values = {}
-        for column, (key, label, color) in enumerate([
-            ("switches", "SWITCHES", theme.TEXT_PRIMARY),
-            ("ports", "PORTS", theme.TEXT_PRIMARY),
-            ("up", "LINKS UP", theme.LINK_UP),
-            ("macs", "MAC ENTRIES", theme.ACCENT),
-        ]):
-            metrics.grid_columnconfigure(column, weight=1, uniform="metric")
-            card = ctk.CTkFrame(metrics, fg_color=theme.PANEL_BG, corner_radius=10)
-            card.grid(row=0, column=column, sticky="ew", padx=(0, 10 if column < 3 else 0))
-            value = ctk.CTkLabel(card, text="—", text_color=color, font=theme.font_heading(26), anchor="w")
-            value.pack(fill="x", padx=16, pady=(12, 0))
-            ctk.CTkLabel(card, text=label, text_color=theme.TEXT_MUTED, font=theme.font_bold(11), anchor="w").pack(fill="x", padx=16, pady=(0, 10))
-            self._metric_values[key] = value
-
-        toolbar = ctk.CTkFrame(self._results_view, fg_color="transparent")
-        toolbar.pack(fill="x", padx=24, pady=(0, 10))
-        self._search = ctk.CTkEntry(
-            toolbar, placeholder_text="Search switch, port, VLAN, MAC or description…",
-            font=theme.font_body(13), height=38, fg_color=theme.PANEL_BG,
-            border_color=theme.SEPARATOR,
-        )
-        self._search.pack(side="left", fill="x", expand=True, padx=(0, 12))
-        self._search.bind("<KeyRelease>", self._schedule_filter)
-        self._link_filter = ctk.CTkOptionMenu(
-            toolbar, values=["All ports", "Up", "Down", "Disabled"], width=132, height=38,
-            font=theme.font_body(13), fg_color=theme.NAV_INACTIVE_BG,
-            button_color=theme.SEPARATOR, button_hover_color=theme.NAV_ACTIVE_BG,
-            command=lambda value: self._refresh_results(),
-        )
-        self._table_area = ctk.CTkFrame(self._results_view, fg_color=theme.PANEL_BG, corner_radius=10)
-        self._table_area.pack(fill="both", expand=True, padx=24, pady=(0, 12))
-        self._results_table = ResultsTable(self._table_area)
-        self._results_table.pack(fill="both", expand=True)
-        self._link_filter.pack(side="right")
-
-        self._empty_state = ctk.CTkFrame(self._table_area, fg_color=theme.PANEL_BG, corner_radius=10)
-        self._empty_title = ctk.CTkLabel(self._empty_state, text="Your network, at a glance", font=theme.font_heading(22), text_color=theme.TEXT_PRIMARY)
-        self._empty_title.pack(pady=(0, 10))
-        self._empty_description = ctk.CTkLabel(
-            self._empty_state,
-            text="1  Add your switches and choose their vendors.\n2  Set credentials, then start polling.\n3  Review your ports and export an Excel workbook.",
-            font=theme.font_body(14), text_color=theme.TEXT_MUTED,
-            justify="left", wraplength=440,
-        )
-        self._empty_description.pack()
-        self._empty_state.place(relx=0.5, rely=0.5, anchor="center")
-
-        footer = ctk.CTkFrame(self._results_view, fg_color="transparent")
-        # Reserve the footer before the expanding table so export stays
-        # reachable even when the window is reduced to its minimum height.
-        footer.pack(side="bottom", fill="x", padx=24, pady=(0, 20), before=self._table_area)
-        self._results_caption = ctk.CTkLabel(
-            footer, text="Ready for your first poll", anchor="w", justify="left",
-            font=theme.font_body(12), text_color=theme.TEXT_MUTED,
-        )
-        self._results_caption.pack(side="left", fill="x", expand=True)
-
-        self._export_btn = ctk.CTkButton(
-            footer,
-            text="Export to Excel",
-            height=40,
-            width=160,
-            font=theme.font_bold(13),
-            fg_color=theme.EXPORT_BTN_BG,
-            hover_color=theme.EXPORT_BTN_HOVER,
-            corner_radius=theme.CORNER_R,
-            state="disabled",
-            command=self._export,
-        )
-        self._export_btn.pack(side="right", padx=(12, 0), before=self._results_caption)
-        self._compare_btn = self._add_footer_button(footer, "Compare…", self._compare_poll)
-        self._save_btn = self._add_footer_button(footer, "Save poll…", self._save_poll)
-        self._open_btn = self._add_footer_button(footer, "Open poll…", self._open_poll)
-
-        # Compare view
-        self._compare_view = CompareView(self._content, on_close=lambda: self._navigate("poll"))
-        self._compare_view.place(relwidth=1, relheight=1)
-
-        # About view
-        self._about_view = AboutPanel(self._content)
-        self._about_view.place(relwidth=1, relheight=1)
-        self._refresh_actions()
-
-    def _add_footer_button(self, footer, text: str, command) -> ctk.CTkButton:
-        """Add a poll file action to the left of those already in the footer."""
-        button = ctk.CTkButton(
-            footer, text=text, width=90, height=40, font=theme.font_body(13),
-            fg_color=theme.NAV_INACTIVE_BG, hover_color=theme.NAV_ACTIVE_BG,
-            corner_radius=theme.CORNER_R, command=command,
-        )
-        button.pack(side="right", padx=(8, 0), before=self._results_caption)
-        return button
-
-    def _refresh_actions(self) -> None:
-        """Enable the file actions that suit what is on screen."""
-        ready = "normal" if self._poll_results and not self._polling else "disabled"
-        for button in (self._save_btn, self._compare_btn):
-            button.configure(state=ready)
-        self._export_btn.configure(
-            state="disabled" if self._exporting else ready,
-            text="Exporting…" if self._exporting else "Export to Excel",
-        )
-        self._open_btn.configure(state="disabled" if self._polling else "normal")
-
-    # ── Navigation ─────────────────────────────────────────────────────────
-
-    def _navigate(self, key: str) -> None:
-        """Raise the correct content panel and update the sidebar nav highlight."""
-        self._sidebar.set_nav_active(key)
-        if key == "about":
-            self._about_view.tkraise()
-        elif key == "compare":
-            self._compare_view.tkraise()
+        self.setObjectName("window")
+        self.setAccessibleName("PiNT Live")
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.setMinimumSize(1000, 560)
+        if _MAC:                                # run the page up behind the window's own buttons
+            self.setWindowFlags(self.windowFlags() | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint)
+            self.setAttribute(Qt.WA_ContentsMarginsRespectsSafeArea, False)
         else:
-            self._results_view.tkraise()
+            self.setWindowTitle("PiNT Live")    # a Mac would draw it over the page
+        self.sheets: list = []
+        self.space = Workspace()
+        self.polling = False
+        self.exporting: list | None = None      # the results being written to a workbook
+        self._stop = threading.Event()
+        self._export_thread: threading.Thread | None = None
+        self._folder = Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation))
+        self._file = ""                         # the saved poll on screen, if there is one
+        self._done = self._read = self._due = 0
+        # About closing: a question is up, the answer was yes, or it waits for an export (see _carry_on).
+        self._asking = self._sure = self._leaving = False
+        self.updates = updates.UpdateController(allow_launch_check=allow_launch_check)
+
+        self.toast = Toast(self)
+        self.switches = SwitchesPage(
+            self.space, poll=self.poll, retry=self.retry, stop=self.stop, open_poll=self.open_poll, say=self.toast.say)
+        self.results = ResultsPage(
+            self.space, open_poll=self.open_poll, save_poll=self.save_poll, compare=self.compare, export=self.export,
+            addresses=self.address_data, retry=self.retry, show_switches=lambda: self.go(SWITCHES))
+        self.comparison = ComparePage(choose=self.compare, open_poll=self.open_poll)
+        choice = update_settings.appearance((theme.MIDNIGHT, theme.DAYLIGHT, theme.SYSTEM), theme.MIDNIGHT)
+        self.settings = SettingsPage(
+            self.updates, appearance=choice, set_appearance=self._set_appearance, download=self._download_update,
+            show_file=lambda: reveal(self.updates.path), licences=self._licences)
+        self.pages = {SWITCHES: self.switches, RESULTS: self.results, COMPARE: self.comparison, SETTINGS: self.settings}
+        self._stack = QStackedWidget()
+        for page in self.pages.values():
+            self._stack.addWidget(page)
+        body = row(self._sidebar(), self._stack, spacing=0)
+        body.setStretch(1, 1)
+        self.setLayout(body)
+        self.toast.raise_()
+
+        self._staged.connect(self._on_stage)
+        self._polled.connect(self._on_polled)
+        self._exported.connect(self._on_exported)
+        self.switches.changed.connect(self._show_state)
+        self.updates.changed.connect(self._show_update)
+        self._actions()
+        self._show_state()
+        self.go(SWITCHES)
+        self.switches.entry.setFocus()
+        self.retheme()
+        self.updates.check(automatic=True)
+
+    # ── Layout ─────────────────────────────────────────────────────────────
+
+    def retheme(self) -> None:
+        """Colour the title bar to match. Windows 10 refuses this and keeps its own."""
+        if sys.platform != "win32":
+            return
+        for attribute, name in ((35, "sidebar"), (36, "muted")):    # DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR
+            colour = theme.colour(name)
+            value = ctypes.c_uint32(colour.red() | colour.green() << 8 | colour.blue() << 16)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                ctypes.c_void_p(int(self.winId())), attribute, ctypes.byref(value), ctypes.sizeof(value))
+
+    def _sidebar(self) -> QWidget:
+        self.nav = {
+            SWITCHES: NavButton("switches", "Switches"), RESULTS: NavButton("results", "Results"),
+            COMPARE: NavButton("compare", "Compare"), SETTINGS: NavButton("settings", "Settings"),
+        }
+        group = QButtonGroup(self)
+        for name, button in self.nav.items():
+            group.addButton(button)
+            button.clicked.connect(lambda _, name=name: self.go(name))
+        self._poll_label = Label("Polling", weight=SEMIBOLD)
+        self._poll_count = Label(size=12, tone="muted")
+        self._poll_bar = QProgressBar(textVisible=False)
+        self._poll_stop = Button(icon="stop", kind="icon", on_click=self.stop, tip_text="Stop polling", icon_size=14)
+        self._poll_card = Card(column(
+            row(self._poll_label, None, self._poll_count, self._poll_stop, spacing=4), self._poll_bar,
+            spacing=5, margins=(12, 5, 6, 13)))
+        self._poll_bar.setContentsMargins(0, 0, 6, 0)
+        self.update_button = NavButton("download", "", kind="update")
+        self.update_button.clicked.connect(lambda: self.go(SETTINGS))
+        self.update_button.hide()
+        sidebar = QWidget()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(212)
+        sidebar.setLayout(column(
+            _Brand(), 14, self.nav[SWITCHES], self.nav[RESULTS], self.nav[COMPARE], None, self._poll_card, 4,
+            self.update_button, self.nav[SETTINGS], spacing=4, margins=(12, _TITLE_BAR if _MAC else 20, 12, 14)))
+        return sidebar
+
+    def _actions(self) -> None:
+        def action(text: str, run, keys="", role=None) -> QAction:
+            item = QAction(text, self)
+            if keys:
+                item.setShortcut(QKeySequence(keys))
+            if role is not None:
+                item.setMenuRole(role)
+            # A sheet is over the window, so its question comes first.
+            item.triggered.connect(lambda: None if self.sheets else run())
+            self.addAction(item)
+            return item
+
+        self._poll_action = action("Poll switches", self.poll, "Ctrl+R")
+        self._stop_action = action("Stop polling", self.stop, "Ctrl+.")
+        self._save_action = action("Save poll…", self.save_poll, QKeySequence.Save)
+        self._export_action = action("Export to Excel…", lambda: self.export(False), "Ctrl+E")
+        self._open_action = action("Open poll…", self.open_poll, QKeySequence.Open)
+        find = action("Find", self._find, QKeySequence.Find)
+        places = [
+            action(name.title(), lambda name=name: self.go(name), f"Ctrl+{number}")
+            for number, name in enumerate((SWITCHES, RESULTS, COMPARE), start=1)
+        ]
+        settings = action("Settings…", lambda: self.go(SETTINGS), "Ctrl+,", QAction.PreferencesRole)
+        if QApplication.platformName() != "cocoa":
+            return                              # a menu bar inside the window would only repeat its buttons
+        about = action("About PiNT Live", lambda: self.go(SETTINGS), role=QAction.AboutRole)
+        bar = QMenuBar(self)
+        for title, items in {
+            "File": [self._open_action, self._save_action, None, self._export_action, settings, about],
+            "Switches": [self._poll_action, self._stop_action],
+            "View": [*places, None, find],
+            "Help": [action("PiNT Live website", lambda: open_link(WEBSITE))],
+        }.items():
+            shown = bar.addMenu(title)
+            for item in items:
+                shown.addSeparator() if item is None else shown.addAction(item)
+
+    def go(self, name: str) -> None:
+        page = self.pages[name]
+        self.nav[name].setChecked(True)
+        self._stack.setCurrentWidget(page)
+        # Onto the page's list, or the page itself. Otherwise Qt picks out its first button.
+        (page.main if page.main.isVisibleTo(page) else page).setFocus()
+
+    def _find(self) -> None:
+        if self.space.results:
+            self.go(RESULTS)
+            self.results.search.setFocus()
+            self.results.search.selectAll()
+
+    def _show_state(self) -> None:
+        """Offer only what can be done now."""
+        have = bool(self.space.results)
+        idle = not self.polling
+        self.nav[SWITCHES].set_badge(f"{len(self.space.switches):,}" if self.space.switches else "")
+        self.nav[RESULTS].set_badge(f"{len(self.space.results):,}" if have else "")
+        for control in (self.results.open_button, self.switches.open_button, self.comparison.open_button, self._open_action):
+            control.setEnabled(idle)
+        for control in (
+            self.results.save_button, self.results.compare_button, self.comparison.choose_button,
+            self.comparison.empty_button, self._save_action,
+        ):
+            control.setEnabled(have and idle)
+        self.results.set_failed(len(self.space.failed))
+        can_export = have and idle and not self.exporting
+        self.results.export_button.setEnabled(can_export)
+        self.results.export_button.setText("Exporting…" if self.exporting else "Export")
+        self._export_action.setEnabled(can_export)
+        self.results.raw_action.setEnabled(any(switch.raw_outputs for switch in self.space.results))
+        self._poll_action.setEnabled(idle and bool(self.space.switches))
+        self._stop_action.setEnabled(self.polling)
+        self._poll_card.setVisible(self.polling)
+        self.results.set_subtitle(self._describe())
+
+    def _describe(self) -> str:
+        if not self.space.results:
+            return "Polling now" if self.polling else "Nothing polled yet"
+        taken = when(self.space.poll.taken_at)
+        if self.space.opened:
+            by = f", read by PiNT Live {self.space.app_version}" if self.space.app_version != __version__ else ""
+            return f"Saved poll from {taken}{by}  ·  {self._file}"
+        return f"Polled {taken}  ·  {'Not saved' if self.space.unsaved else 'Saved'}"
+
+    def _unkept(self, *, exported_is_enough: bool = True) -> str:
+        """Say how clearing the results would lose them, or nothing if they have been kept."""
+        space = self.space
+        if space.at_risk:
+            why = "are still being exported" if self.exporting is space.results else "have not been saved or exported"
+        elif space.unsaved and not exported_is_enough:
+            why = "have been exported, but not saved as a poll"
+        else:
+            return ""
+        return f"The results of your last poll {why}."
+
+    def _may_lose(self, what: str, title: str, how: str, action: str) -> bool:
+        """Ask first, if there is anything to lose."""
+        return not what or dialogs.ask(self, title, f"{what} {how}", action, danger=True)
 
     # ── Polling ────────────────────────────────────────────────────────────
 
-    def _focus_search(self, event=None):
-        self._navigate("poll")
-        self._search.focus_set()
-        self._search.select_range(0, "end")
-        return "break"
+    def retry(self) -> None:
+        self.poll(retry=True)
 
-    def _schedule_filter(self, event=None) -> None:
-        if self._search_after is not None:
-            self.after_cancel(self._search_after)
-        self._search_after = self.after(180, self._refresh_results)
-
-    def _clear_filters(self) -> None:
-        # CTkEntry loses its hint if it is cleared before it has ever had focus.
-        if self._search.get():
-            self._search.delete(0, "end")
-        self._link_filter.set("All ports")
-
-    def _refresh_results(self) -> None:
-        if self._search_after is not None:
-            self.after_cancel(self._search_after)
-        self._search_after = None
-        if self._polling:
+    def poll(self, *, retry: bool = False) -> None:
+        due = self.space.to_poll(retry=retry)
+        if self.polling or not due:
             return
-        shown = self._results_table.populate(
-            self._poll_results, self._search.get(), self._link_filter.get(),
-        )
-        ports = sum(len(switch.interfaces) for switch in self._poll_results)
-        total = sum(len(switch.ports_and_lags) for switch in self._poll_results)
-        rows = "ports" if total == ports else "ports and LAGs"
-        self._results_caption.configure(text=f"{shown:,} of {total:,} {rows} shown\nExport includes all results")
-        if shown:
-            self._empty_state.place_forget()
-        elif self._poll_results:
-            self._empty_title.configure(text="No matching ports")
-            self._empty_description.configure(text="Try a different search or choose All ports.")
-            self._empty_state.place(relx=0.5, rely=0.5, anchor="center")
-
-    def _update_metrics(self) -> None:
-        values = {
-            "switches": len(self._poll_results),
-            "ports": sum(len(s.interfaces) for s in self._poll_results),
-            "up": sum(i.link.lower() == "up" for s in self._poll_results for i in s.interfaces),
-            "macs": sum(len(s.mac_table) for s in self._poll_results),
-        }
-        for key, value in values.items():
-            self._metric_values[key].configure(text=f"{value:,}")
-
-    def _start_poll(self, config: dict) -> None:
-        """Snapshot current settings, retaining earlier successes for a retry."""
-        if self._polling:
+        self._carry_on()
+        if not retry and all(map(self.space.has_login, due)) and not self._may_lose(
+            self._unkept(), "Poll again?", "Polling again clears them.", "Poll",
+        ):
             return
-        retry_failed = config.get("retry_failed", False)
-        max_workers = config.get("max_workers", 1)
-        if type(max_workers) is not int or not 1 <= max_workers <= 20:
-            messagebox.showwarning(
-                "Polling Settings", "Choose between 1 and 20 simultaneous switches.",
-                parent=self,
-            )
+        self.go(SWITCHES)
+        if not self.switches.ready_to_poll(retry=retry):
             return
+        jobs = self.space.start(retry=retry)
+        self.polling = True
+        self._stop.clear()
+        self._done, self._read, self._due = 0, 0, len(jobs)
+        self.results.banner.hide()
+        if not retry:
+            self._file = ""
+            self.results.clear_filters()
+            self.results.show_results(polling=True)
+            self.comparison.reset(False)
+        self.switches.start([job["row_id"] for job in jobs])
+        self._show_progress()
+        self._show_state()
+        threading.Thread(target=self._poll_worker, args=(jobs, self.space.at_once), daemon=True).start()
 
-        # Resolve everything on the main thread before starting workers.
-        jobs = []
-        for index, sw in enumerate(config["switches"]):
-            row_id = sw.get("row_id", str(index))
-            if retry_failed and row_id not in self._failed_row_ids:
-                continue
-            vendor_cfg = VENDORS[sw["vendor"]]
-            device_type = (
-                vendor_cfg["device_type_telnet"]
-                if config["protocol"] == "Telnet"
-                else vendor_cfg["device_type_ssh"]
-            )
-            jobs.append({
-                "row_id": row_id,
-                "host": sw["host"],
-                "vendor": sw["vendor"],
-                "device_type": device_type,
-                "collector": vendor_cfg["collector"],
-                "parser": vendor_cfg["parser"],
-                "credentials": Credentials(sw["username"], sw["password"]),
-            })
-        if not jobs:
-            return
-        self._job_hosts = {job["row_id"]: job["host"] for job in jobs}
-
-        if not retry_failed:
-            self._results_by_row = {}
-            self._failed_row_ids = set()
-            self._poll_order = [job["row_id"] for job in jobs]
-            self._poll_results = []
-            # Whatever Stop leaves unreached keeps this reason.
-            self._unpolled_by_row = {
-                row_id: UnpolledSwitch(host, "The poll was stopped first")
-                for row_id, host in self._job_hosts.items()
-            }
-            self._unpolled = []
-            self._poll_version = __version__
-            self._unsaved = False
-            self._subtitle.configure(text=_LIVE_SUBTITLE)
-            self._results_table.clear()
-            self._clear_filters()
-            self._sidebar.set_failed_switches(set())
-            self._update_metrics()
-
-        self._polling = True
-        self._stop_event.clear()
-        self._sidebar.set_busy(True)
-        self._sidebar.set_progress(0)
-        self._sidebar.set_status(
-            f"{'Retrying' if retry_failed else 'Polling'} {len(jobs)} switch(es), "
-            f"up to {max_workers} at once…", theme.ACCENT,
-        )
-        self._refresh_actions()
-        if not self._poll_results:
-            self._empty_title.configure(
-                text="Retrying failed switches…" if retry_failed else "Discovering your network…",
-            )
-            self._empty_description.configure(
-                text="Results appear when polling finishes.\nYou can stop at any time and keep completed switches.",
-            )
-            self._empty_state.place(relx=0.5, rely=0.5, anchor="center")
-        self._results_caption.configure(
-            text="Retrying failed switches\nPrevious results retained" if retry_failed else "Polling in progress",
-        )
-        self._navigate("poll")
-        threading.Thread(
-            target=self._poll_worker, args=(jobs, max_workers), daemon=True,
-        ).start()
-
-    def _poll_worker(self, jobs: list[dict], max_workers: int = 1) -> None:
-        """Run bounded background polling; only the queue communicates with Tk."""
-        colours = {
-            "info": theme.ACCENT, "success": theme.LINK_UP,
-            "warning": theme.WARNING, "error": theme.LINK_DOWN,
-        }
+    def _poll_worker(self, jobs: list[dict], at_once: int) -> None:
         try:
-            results, errors, stopped, outcomes = run_poll(
-                jobs, self._stop_event, max_workers, open_session,
-                lambda text, level: self._msg_queue.put(("status", text, colours[level])),
-                lambda progress: self._msg_queue.put(("progress", progress)),
-            )
-        except Exception as exc:
-            results, errors, stopped, outcomes = (
-                [], [("Poll worker", self._friendly_poll_error(exc))],
-                self._stop_event.is_set(), {},
-            )
-        self._msg_queue.put(("done", results, errors, stopped, outcomes))
+            *_, stopped, outcomes = run_poll(jobs, self._stop, at_once, open_session, self._staged.emit, lambda _: None)
+        except Exception as error:
+            stopped = self._stop.is_set()
+            outcomes = {job["row_id"]: (None, friendly_poll_error(error)) for job in jobs}
+        _emit(self._polled, outcomes, stopped)
 
-    @staticmethod
-    def _friendly_poll_error(exc: Exception) -> str:
-        return friendly_poll_error(exc)
+    def stop(self) -> None:
+        """Finish the command each switch is on, and keep what has been read."""
+        self._stop.set()
+        for button in (self._poll_stop, self.switches.stop_button):
+            button.setEnabled(False)
+        self._poll_label.setText("Stopping…")
 
-    def _stop_poll(self) -> None:
-        """Request a cooperative stop between CLI commands or switches."""
-        self._stop_event.set()
-        self._sidebar.set_stop_requested()
-        self._sidebar.set_status(
-            "Stopping… waiting for the current command to finish.", theme.WARNING,
-        )
+    def _on_stage(self, row_id: str, stage, detail: str) -> None:
+        self.switches.show_stage(row_id, stage, detail)
+        if stage in (stage.COLLECTED, stage.INCOMPLETE, stage.FAILED):
+            self._done += 1
+            self._read += stage is not stage.FAILED
+            self._show_progress()
 
-    def _drain_message_queue(self) -> None:
-        """
-        Called every 100 ms on the main thread.
-        Applies any pending GUI updates posted by the worker thread.
-        """
-        try:
-            while True:
-                msg  = self._msg_queue.get_nowait()
-                kind = msg[0]
-                if kind == "update":
-                    self._updates.handle(*msg[1:])
-                elif kind == "status":
-                    self._sidebar.set_status(msg[1], msg[2])
-                elif kind == "progress":
-                    self._sidebar.set_progress(msg[1])
-                elif kind == "done":
-                    self._on_poll_finished(msg[1], msg[2], msg[3], msg[4])
-                elif kind == "exported":
-                    self._on_export_finished(msg[1], msg[2])
-        except queue.Empty:
-            pass
-        finally:
-            # Keep draining after a handler error, which Tk still reports.
-            # Otherwise the app would stay on "Polling…" until restarted.
-            self.after(100, self._drain_message_queue)
+    def _show_progress(self) -> None:
+        self._poll_label.setText("Stopping…" if self._stop.is_set() else "Polling")
+        self._poll_count.setText(f"{self._done:,} of {self._due:,}")
+        self._poll_bar.setMaximum(self._due)
+        self._poll_bar.setValue(self._done)
 
-    def _on_poll_finished(
-        self,
-        results: list[ParsedSwitchData],
-        errors: list[tuple[str, str]],
-        stopped: bool = False,
-        outcomes: dict | None = None,
-    ) -> None:
-        self._polling = False
-        if outcomes is not None:
-            for row_id, (parsed, error) in outcomes.items():
-                if parsed is not None:
-                    self._results_by_row[row_id] = parsed
-                    self._failed_row_ids.discard(row_id)
-                    self._unpolled_by_row.pop(row_id, None)
-                elif error is not None:
-                    self._failed_row_ids.add(row_id)
-                    self._unpolled_by_row[row_id] = UnpolledSwitch(self._job_hosts[row_id], error)
-            self._poll_results = [
-                self._results_by_row[row_id] for row_id in self._poll_order
-                if row_id in self._results_by_row
-            ]
-            self._unpolled = [
-                self._unpolled_by_row[row_id] for row_id in self._poll_order
-                if row_id in self._unpolled_by_row
-            ]
-        else:
-            self._poll_results = results
-        self._unsaved = self._unsaved or bool(results)
-        self._sidebar.set_failed_switches(self._failed_row_ids)
-        self._sidebar.set_busy(False)
-        self._update_metrics()
-        self._refresh_actions()
+    def _on_polled(self, outcomes: dict, stopped: bool) -> None:
+        self.polling = False
+        self._poll_stop.setEnabled(True)
+        self.space.finish(outcomes)
+        self.switches.finish()
+        self.results.show_results()
+        self.comparison.reset(bool(self.space.results))
+        self._show_state()
+        self._show_unpolled()
+        self._show_outcome(outcomes, stopped)
 
-        if self._poll_results:
-            self._refresh_results()
-            summary = (
-                f"Stopped: {len(self._poll_results)} switch(es) completed"
-                if stopped else f"Done: {len(self._poll_results)} switch(es) collected"
-            )
-            incomplete = [switch for switch in self._poll_results if switch.warnings]
-            if len(incomplete) == 1:
-                switch = incomplete[0]
-                summary += (
-                    f", 1 incomplete: {switch.hostname or switch.host} ({'; '.join(switch.warnings)})"
-                )
-            elif incomplete:
-                summary += f", {len(incomplete)} incomplete (marked ⚠, reasons in the Excel Summary)"
-            if errors:
-                summary += f", {len(errors)} failed"
-            self._sidebar.set_status(
-                summary, theme.WARNING if stopped or errors or incomplete else theme.LINK_UP,
-            )
-        else:
-            message = (
-                "Stopped: no switches completed."
-                if stopped else "No data collected. Check IPs and credentials."
-            )
-            self._sidebar.set_status(message, theme.WARNING if stopped else theme.LINK_DOWN)
-            self._empty_title.configure(text="Poll stopped" if stopped else "No data collected")
-            self._empty_description.configure(text=message)
-            self._results_caption.configure(text="No results to export")
+    def _show_outcome(self, outcomes: dict, stopped: bool) -> None:
+        """Move on to the results, or say how the poll went if that would interrupt something."""
+        read = sum(parsed is not None for parsed, _ in outcomes.values())
+        failed = sum(error is not None for _, error in outcomes.values())
+        page = self._stack.currentWidget()
+        if not read and stopped:
+            self.toast.say("Stopped before any switch finished", icon="info")
+        elif not read:
+            self.toast.say("No switch could be read. The reasons are in the list", icon="warning")
+        elif page is self.switches and not self.sheets and not _in_use():
+            self.go(RESULTS)
+        elif page is not self.results:
+            show = () if self.sheets else ("Show results", lambda: self.go(RESULTS))      # not behind a dialog
+            self.toast.say(
+                f"{switches(read)} read" + (f", {failed:,} not read" if failed else ""),
+                *show, icon="warning" if failed else "check")
 
-        if errors:
-            error_text = "\n".join(f"• {host}: {msg}" for host, msg in errors)
-            messagebox.showerror(
-                "Polling Errors",
-                f"Some switches failed:\n\n{error_text}\n\n"
-                "Correct their IPs, credentials or vendors, then choose Retry failed. "
-                "Successful results are kept.", parent=self,
-            )
-
-    # Address imports
-
-    def _apply_arp_table(self, table: ArpTable | None) -> None:
-        """Push the combined ARP/DHCP address table into the results view."""
-        self._results_table.set_arp_table(table)
-        if self._polling:
-            # A retry keeps earlier results on screen. Redraw their rows to
-            # match the new columns without disturbing the polling status.
-            self._results_table.populate(
-                self._poll_results, self._search.get(), self._link_filter.get(),
-            )
-        elif self._poll_results:
-            self._refresh_results()
-
-    def _load_arp_file(self) -> ArpTable | None:
-        """Prompt for one or more ARP .xlsx files and append them to the
-        currently loaded set. Returns the merged table (or None on cancel /
-        if nothing usable was loaded)."""
-        paths = filedialog.askopenfilenames(
-            filetypes=[("Excel workbook", "*.xlsx")],
-            title="Load ARP lists: select one or more",
-        )
-        if not paths:
-            return None
-
-        new_table, errors = load_arp_xlsx_many(paths)
-        return self._merge_address_import(new_table, errors, "ARP")
-
-    def _load_dhcp_file(self) -> ArpTable | None:
-        """Load DHCP lease or reservation exports into the shared lookup."""
-        paths = filedialog.askopenfilenames(
-            filetypes=[
-                ("DHCP exports", "*.txt *.csv *.tsv *.xlsx"),
-                ("Text or CSV", "*.txt *.csv *.tsv"),
-                ("Excel workbook", "*.xlsx"),
-            ],
-            title="Load DHCP exports: select one or more",
-        )
-        if not paths:
-            return None
-        new_table, errors = load_dhcp_many(
-            paths, default_assignment=self._sidebar.dhcp_default_assignment,
-        )
-        return self._merge_address_import(new_table, errors, "DHCP")
-
-    def _merge_address_import(self, new_table, errors, source: str) -> ArpTable | None:
-        """Keep existing data on failure and merge the usable files."""
-
-        if errors:
-            error_text = "\n".join(f"• {p.name}: {msg}" for p, msg in errors)
-            messagebox.showerror(
-                f"{source} Import Errors",
-                f"Some files could not be loaded:\n\n{error_text}",
-            )
-
-        if not new_table.entries:
-            if not errors:
-                messagebox.showwarning(
-                    f"{source} Export Empty",
-                    "No usable IP/MAC rows were found in the selected file(s).",
-                )
-            # Even on full failure, fall through so existing state is unchanged.
-            return self._arp_table
-
-        if self._arp_table is None:
-            self._arp_table = new_table
-        else:
-            self._arp_table.extend(new_table)
-
-        self._refresh_arp_status()
-        self._apply_arp_table(self._arp_table)
-        return self._arp_table
-
-    def _clear_arp_table(self) -> None:
-        self._arp_table = None
-        self._sidebar.set_arp_status("No address files loaded.", loaded=False)
-        self._apply_arp_table(None)
-
-    def _refresh_arp_status(self) -> None:
-        """Show the combined address-file and unique-MAC counts."""
-        if self._arp_table is None or not self._arp_table.entries:
-            self._sidebar.set_arp_status("No address files loaded.", loaded=False)
+    def _show_unpolled(self) -> None:
+        """Say which switches are missing from the results, and why."""
+        missing = self.space.unpolled
+        if not missing or not self.space.results:
+            self.results.banner.hide()
             return
-        n_files = self._arp_table.file_count
-        n_rows  = len(self._arp_table)
-        if n_files == 1:
-            label = f"{self._arp_table.source_paths[0].name} · {n_rows} entries"
-        else:
-            label = f"{n_files} files · {n_rows} entries"
-        self._sidebar.set_arp_status(label, loaded=True)
+        named = "; ".join(f"{item.host} ({item.reason})" for item in missing[:3])
+        more = f"; and {len(missing) - 3:,} more" if len(missing) > 3 else ""
+        self.results.show_missing(
+            f"{switches(len(missing))} not read: {named}{more}", show=not self.space.opened)
 
     # ── Saved polls ────────────────────────────────────────────────────────
 
-    def _current_poll(self) -> Poll:
-        return Poll(self._poll_results, self._unpolled, self._poll_version)
-
-    def _save_poll(self) -> None:
-        if self._polling or not self._poll_results:
-            return
-        poll = self._current_poll()
-        path = filedialog.asksaveasfilename(
-            defaultextension=".json", filetypes=_POLL_FILES, title="Save poll",
-            initialfile=f"pint_live_poll_{poll.taken_at:%Y%m%d_%H%M%S}.json",
-        )
-        if not path:
-            return
-        try:
-            saved = save_poll(poll, Path(path))
-        except Exception as exc:
-            messagebox.showerror("Poll Not Saved", str(exc), parent=self)
-            return
-        self._unsaved = False
-        messagebox.showinfo("Poll Saved", f"Poll saved:\n{saved}", parent=self)
-
-    def _choose_poll(self, title: str) -> Poll | None:
-        path = filedialog.askopenfilename(filetypes=_POLL_FILES, title=title)
-        if not path:
-            return None
-        try:
-            return load_poll(Path(path))
-        except SavedPollError as exc:
-            messagebox.showerror("Poll Not Opened", f"{Path(path).name}\n\n{exc}", parent=self)
-            return None
-
-    def _open_poll(self) -> None:
+    def open_poll(self) -> None:
         """Show a saved poll in place of the results on screen."""
-        if self._polling:
+        if self.polling:
             return
-        poll = self._choose_poll("Open a saved poll")
-        if poll is None:
+        chosen = self._choose_poll("Open a saved poll")
+        if chosen is None:
             return
-        if self._unsaved and not messagebox.askyesno(
-            "Replace Results",
-            "The results on screen have not been saved as a poll. Opening this one replaces them."
-            "\n\nContinue?",
-            icon="warning", parent=self,
-        ):
+        # Only a saved poll can be opened again or compared, and Open is easily taken for Compare.
+        what = self._unkept(exported_is_enough=False)
+        if not self._may_lose(what, "Replace these results?", "Opening this poll replaces them.", "Replace"):
             return
-        # The sidebar rows belong to the results being replaced, so nothing
-        # here can be retried.
-        self._results_by_row, self._poll_order, self._unpolled_by_row = {}, [], {}
-        self._failed_row_ids = set()
-        self._sidebar.set_failed_switches(set())
-        self._poll_results = poll.switches
-        self._unpolled = poll.unpolled
-        self._poll_version = poll.app_version
-        self._unsaved = False
-        self._clear_filters()
-        summary = f"Saved poll from {poll_time(poll)}"
-        if poll.unpolled:
-            summary += f" · {len(poll.unpolled)} not polled"
-        self._subtitle.configure(text=summary)
-        self._sidebar.set_status(f"Opened: {len(poll.switches)} switch(es)")
-        self._update_metrics()
-        self._refresh_actions()
-        self._refresh_results()
-        self._navigate("poll")
+        poll, self._file = chosen
+        self.space.open(poll)
+        self.switches.forget_status()
+        self.results.clear_filters()
+        self.results.show_results()
+        self.comparison.reset(True)
+        self._show_state()
+        self._show_unpolled()
+        self.go(RESULTS)
 
-    def _compare_poll(self) -> None:
+    def _choose_poll(self, title: str) -> tuple[Poll, str] | None:
+        self._carry_on()
+        path, _ = QFileDialog.getOpenFileName(self, title, str(self._folder), _POLLS)
+        if not path:
+            return None
+        self._folder = Path(path).parent
+        try:
+            return load_poll(Path(path)), Path(path).name
+        except SavedPollError as error:
+            dialogs.tell(self, "This poll could not be opened", f"{Path(path).name}\n\n{error}")
+            return None
+
+    def save_poll(self) -> None:
+        if self.polling or not self.space.results:
+            return
+        poll = self.space.poll
+        path = self._save_as("Save poll", f"pint_live_poll_{poll.taken_at:%Y%m%d_%H%M%S}", "json", _POLLS)
+        if path is None:
+            return
+        try:
+            saved = save_poll(poll, path)
+        except Exception as error:
+            dialogs.tell(self, "The poll was not saved", str(error))
+            return
+        self.space.unsaved = self.space.at_risk = False
+        self._file = saved.name
+        self._show_state()
+        self.toast.say(f"Saved {saved.name}", _SHOW, lambda: reveal(saved))
+
+    def compare(self) -> None:
         """Compare the results on screen with a saved poll, whichever came first."""
-        if self._polling or not self._poll_results:
+        if self.polling or not self.space.results:
             return
-        saved = self._choose_poll("Compare with a saved poll")
-        if saved is None:
-            return
-        self._compare_view.show(compare_polls(saved, self._current_poll()))
-        self._navigate("compare")
+        chosen = self._choose_poll("Compare with a saved poll")
+        if chosen is not None:
+            self.comparison.show_comparison(compare_polls(chosen[0], self.space.poll))
+            self.go(COMPARE)
+
+    def _save_as(self, title: str, name: str, suffix: str, kind: str) -> Path | None:
+        self._carry_on()
+        dialog = QFileDialog(self, title, str(self._folder), kind)
+        dialog.setAcceptMode(QFileDialog.AcceptSave)
+        dialog.setDefaultSuffix(suffix)
+        dialog.selectFile(f"{name}.{suffix}")
+        if not dialog.exec():
+            return None
+        path = Path(dialog.selectedFiles()[0])
+        self._folder = path.parent
+        return path
+
+    # ── Address files ──────────────────────────────────────────────────────
+
+    def address_data(self) -> None:
+        dialogs.AddressData(
+            self, self.space, load_arp=self._load_arp, load_dhcp=self._load_dhcp, clear=self._clear_addresses).run()
+
+    def _load_arp(self) -> None:
+        paths = self._choose_files("Load ARP lists", _WORKBOOKS)
+        if paths:
+            self._add_addresses(*load_arp_xlsx_many(paths))
+
+    def _load_dhcp(self, assignment: str) -> None:
+        paths = self._choose_files(
+            "Load DHCP exports", f"DHCP exports (*.txt *.csv *.tsv *.xlsx);;Text or CSV (*.txt *.csv *.tsv);;{_WORKBOOKS}")
+        if paths:
+            self._add_addresses(*load_dhcp_many(paths, default_assignment=assignment))
+
+    def _choose_files(self, title: str, kind: str) -> list[str]:
+        self._carry_on()
+        paths, _ = QFileDialog.getOpenFileNames(self, title, str(self._folder), kind)
+        if paths:
+            self._folder = Path(paths[0]).parent
+        return paths
+
+    def _add_addresses(self, table: ArpTable, errors: list) -> None:
+        """Keep the usable files and explain the rest."""
+        self.space.add_addresses(table)
+        if table.entries:
+            self.results.show_results()
+        if errors:
+            dialogs.tell(self, "Some files could not be loaded", "\n\n".join(f"{path.name}\n{reason}" for path, reason in errors))
+        elif not table.entries:
+            dialogs.tell(self, "Nothing to load", "No rows with both an IP address and a MAC were found.")
+
+    def _clear_addresses(self) -> None:
+        self.space.addresses = None
+        self.results.show_results()
 
     # ── Export ─────────────────────────────────────────────────────────────
 
-    def _export(self) -> None:
-        if self._polling or self._exporting or not self._poll_results:
+    def export(self, raw: bool) -> None:
+        if self.polling or self.exporting or not self.space.results:
             return
-
-        stamp        = datetime.now().strftime("%Y%m%d_%H%M%S")
-        default_name = f"pint_live_export_{stamp}.xlsx"
-
-        path = filedialog.asksaveasfilename(
-            defaultextension=".xlsx",
-            filetypes=[("Excel workbook", "*.xlsx")],
-            initialfile=default_name,
-            title="Save PiNT Live Export",
-        )
-        if not path:
+        if raw and not dialogs.ask(
+            self, "Include raw CLI output?",
+            "It contains each switch's complete running configuration, which may hold password hashes, SNMP "
+            "communities, usernames, IP addresses and other sensitive client data.", "Include it", danger=True,
+        ):
             return
-
-        # An address import changes the table in place, so export a copy of it.
-        arp_table = self._resolve_arp_for_export()
-        if arp_table is not None:
-            arp_table = ArpTable(entries=arp_table.entries)
-        self._exporting = True
-        self._refresh_actions()
-        # Python can collect garbage in any thread, and closed dialogs leave fonts
-        # behind. Once the window has gone, Tk holds a thread up for a second over
-        # each one, so nothing is collected until the workbook is written.
-        gc.disable()
+        path = self._save_as("Export to Excel", f"pint_live_export_{datetime.now():%Y%m%d_%H%M%S}", "xlsx", _WORKBOOKS)
+        if path is None:
+            return
+        # Loading another address file changes the table in place, so export a copy of it.
+        addresses = ArpTable(entries=self.space.addresses.entries) if self.space.addresses is not None else None
+        self.exporting = self.space.results
+        self._show_state()
         # Not a daemon: closing the app waits for a complete workbook.
-        threading.Thread(target=self._export_worker, args=(
-            list(self._poll_results), Path(path), arp_table, self._sidebar.include_raw_outputs,
-        )).start()
+        self._export_thread = threading.Thread(
+            target=self._export_worker, args=(self.exporting, path, addresses, raw), daemon=False)
+        self._export_thread.start()
 
-    def _export_worker(self, results, path: Path, arp_table, include_raw_outputs: bool) -> None:
-        """Write the workbook in the background; only the queue communicates with Tk."""
+    def _export_worker(self, results, path: Path, addresses: ArpTable | None, raw: bool) -> None:
         try:
-            saved = excel_exporter.export(
-                results, path, arp_table=arp_table, include_raw_outputs=include_raw_outputs,
-            )
-        except Exception as exc:
-            self._msg_queue.put(("exported", False, str(exc)))
-            return
-        message = f"Workbook saved:\n{saved}"
-        if include_raw_outputs and not any(switch.raw_outputs for switch in results):
-            message += "\n\nSaved polls do not keep raw CLI output, so there are no raw sheets."
-        self._msg_queue.put(("exported", True, message))
-
-    def _on_export_finished(self, saved: bool, message: str) -> None:
-        gc.enable()
-        self._exporting = False
-        self._refresh_actions()
-        if saved:
-            messagebox.showinfo("Export Complete", message)
+            saved = excel.export(results, path, arp_table=addresses, include_raw_outputs=raw)
+        except Exception as error:
+            _emit(self._exported, None, str(error))
         else:
-            messagebox.showerror("Export Failed", message)
+            _emit(self._exported, saved, "")
 
-    def _resolve_arp_for_export(self) -> ArpTable | None:
-        """Export the same combined address data shown in the results view."""
-        return self._arp_table
+    def _on_exported(self, saved: Path | None, problem: str) -> None:
+        leaving, self._leaving = self._leaving, False
+        if saved is not None and self.exporting is self.space.results:      # another poll may have replaced them
+            self.space.at_risk = False
+        self.exporting = None
+        self._show_state()
+        if saved is None:
+            if leaving:
+                self._come_forward()
+            dialogs.tell(self, "The workbook was not saved", problem)
+        elif leaving:
+            self.close()
+        else:
+            self.toast.say(f"Saved {saved.name}", "Open", lambda: open_file(saved))
+
+    # ── Settings ───────────────────────────────────────────────────────────
+
+    def _set_appearance(self, choice: str) -> None:
+        theme.apply(choice)
+        try:
+            update_settings.save_appearance(choice)
+        except (OSError, ValueError, RuntimeError):
+            self.toast.say("The appearance could not be remembered for next time", icon="warning")
+
+    def _show_update(self) -> None:
+        release = self.updates.release
+        self.update_button.setVisible(release is not None)
+        if release is not None:
+            self.update_button.setText(f"Update to {release.version}")
+
+    def _download_update(self) -> None:
+        self._carry_on()
+        folder = QFileDialog.getExistingDirectory(self, "Choose where to save the update", str(self._folder))
+        if folder:
+            self.updates.download(Path(folder))
+
+    def _licences(self) -> None:
+        notices = Path(asset("licences.txt"))   # written into each packaged build
+        dialogs.Licences(
+            self, notices.read_text(encoding="utf-8") if notices.is_file()
+            else "This copy is running from source, so each package's licence is installed beside it.",
+        ).run()
+
+    # ── Window ─────────────────────────────────────────────────────────────
+
+    def _on_title_bar(self, event) -> bool:
+        return _MAC and event.button() == Qt.LeftButton and event.position().y() < _TITLE_BAR and not self.sheets
+
+    def mousePressEvent(self, event) -> None:
+        if self._on_title_bar(event):
+            self.windowHandle().startSystemMove()
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        if self._on_title_bar(event):
+            self.showNormal() if self.isMaximized() else self.showMaximized()
+
+    def closeEvent(self, event) -> None:
+        if not self._sure and (self.exporting or self._losing()[0]):
+            # Turn this down first. Qt would destroy the window if it were closed again during a question.
+            event.ignore()
+            if self.exporting:      # or nobody would hear that it had failed
+                self._leaving = True
+                self.toast.say("Closing once the export has finished", icon="info")
+            elif self._asking:
+                self._come_forward()
+            else:
+                self._asking = True
+                QTimer.singleShot(0, self._ask_to_close)
+            return
+        self._stop.set()
+        self.updates.shutdown()
+        for sheet in list(self.sheets):
+            sheet.close_with(None)
+        super().closeEvent(event)
+
+    def _carry_on(self) -> None:
+        """Stay open after all, if the window was closed during an export and is being used again."""
+        if self._leaving:
+            self._leaving = False
+            self.toast.hide()
+
+    def _losing(self) -> tuple[str, str]:
+        """What closing now would lose, and how. The first is empty if there is nothing."""
+        if self.polling and self._read:
+            return "The poll is still running.", "Closing loses what it has read."
+        return self._unkept(), "Closing loses them."
+
+    def _ask_to_close(self) -> None:
+        try:
+            self._come_forward()
+            what, how = self._losing()
+            if self._may_lose(what, "Close PiNT Live?", how, "Close"):
+                self._sure = True
+                self.close()
+        finally:
+            self._asking = False
+
+    def _come_forward(self) -> None:
+        """In a minimised window, a question would look as if nothing had happened."""
+        if self.isMinimized():
+            self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.raise_()
+        self.activateWindow()
+
+    def wait_for_export(self) -> None:
+        if self._export_thread is not None:
+            self._export_thread.join()
 
 
-# ── Entry point ────────────────────────────────────────────────────────────
+_SHOW = "Show in Finder" if _MAC else "Show in folder"
 
-def main() -> None:
-    ctk.set_appearance_mode("dark")
-    ctk.set_default_color_theme("blue")
-    app = PintLiveApp()
-    app.mainloop()
+
+def _in_use() -> bool:
+    """Whether someone is typing or has a menu open, so the page should stay where it is."""
+    return isinstance(QApplication.focusWidget(), QLineEdit) or QApplication.activePopupWidget() is not None
+
+
+def _emit(signal, *args) -> None:
+    """Tell the window something, if it is still open."""
+    try:
+        signal.emit(*args)
+    except RuntimeError:
+        pass
+
+
+def open_file(path: Path) -> None:
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
+def reveal(path: Path) -> None:
+    """Show a file where it is saved."""
+    if _MAC:
+        subprocess.Popen(["open", "-R", str(path)])
+    elif sys.platform == "win32":
+        subprocess.Popen(f'explorer /select,"{path}"')
+    else:
+        open_file(path.parent)
+
+
+def _tidy_memory(window: MainWindow) -> QTimer:
+    """Collect garbage on the main thread only. A worker thread that collected a widget would crash Qt."""
+    gc.disable()
+    gc.collect()
+    gc.freeze()
+    turn = 0
+
+    def collect() -> None:
+        nonlocal turn
+        turn += 1
+        busy = window.polling or window.exporting
+        gc.collect(2 if turn % 60 == 0 and not busy else 1 if turn % 10 == 0 else 0)
+
+    timer = QTimer(window, interval=1000)
+    timer.timeout.connect(collect)
+    timer.start()
+    return timer
+
+
+def start(*, allow_launch_check: bool = True) -> tuple[QApplication, MainWindow]:
+    """Open the window in the middle of the screen."""
+    app = QApplication(sys.argv)
+    app.setApplicationName("PiNT Live")
+    app.setApplicationDisplayName("PiNT Live")
+    app.setApplicationVersion(__version__)
+    app.setWindowIcon(QIcon(asset("pint-live.png")))
+    theme.prepare(app)
+    theme.apply(update_settings.appearance((theme.MIDNIGHT, theme.DAYLIGHT, theme.SYSTEM), theme.MIDNIGHT))
+    window = MainWindow(allow_launch_check=allow_launch_check)
+    room = window.screen().availableGeometry()
+    size = QSize(min(1440, room.width() - 40), min(900, room.height() - 60))
+    window.setMinimumSize(window.minimumSize().boundedTo(size))
+    window.setGeometry(QStyle.alignedRect(Qt.LeftToRight, Qt.AlignCenter, size, room))
+    window.show()
+    _tidy_memory(window)
+    return app, window
+
+
+def main() -> int:
+    app, window = start()
+    result = app.exec()
+    window.wait_for_export()
+    return result
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

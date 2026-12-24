@@ -1,0 +1,181 @@
+"""The switch list and the results on screen, kept apart from any interface."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from uuid import uuid4
+
+from pint_live import __version__
+from pint_live.arp import ArpTable
+from pint_live.core.session import Credentials
+from pint_live.models import ParsedSwitchData, Poll, UnpolledSwitch
+from pint_live.vendors import REGISTRY as VENDORS
+
+DEFAULT_VENDOR = "Ruckus"
+PROTOCOLS = ("SSH", "Telnet")
+MOST_AT_ONCE = 20
+
+_STOPPED = "The poll was stopped first"
+
+
+@dataclass
+class Switch:
+    """A switch to poll. A blank username or password uses the shared one."""
+    host: str
+    vendor: str = DEFAULT_VENDOR
+    username: str = ""
+    password: str = field(default="", repr=False)
+    row_id: str = field(default_factory=lambda: uuid4().hex)    # hosts can change or repeat
+
+
+def parse_hosts(text: str, existing=()) -> list[str]:
+    """Split pasted addresses, preserving IPv6 and the first spelling of each host."""
+    seen = {host.casefold() for host in existing}
+    hosts = []
+    for host in re.split(r"[\s,;]+", text.strip()):
+        if host and host.casefold() not in seen:
+            hosts.append(host)
+            seen.add(host.casefold())
+    return hosts
+
+
+class Workspace:
+    """What the user has set up, and the poll being shown. Used on one thread only.
+
+    Results are kept by row rather than by address, so an address polled twice
+    keeps both results, and a corrected switch replaces its own failure.
+    """
+
+    def __init__(self):
+        self.switches: list[Switch] = []
+        self.username = ""
+        self.password = ""
+        self.protocol = PROTOCOLS[0]
+        self.at_once = 1
+
+        self.results: list[ParsedSwitchData] = []
+        self.unpolled: list[UnpolledSwitch] = []    # failed or never reached
+        self.app_version = __version__              # a saved poll keeps its own
+        self.opened = False                         # the results came from a file
+        self.unsaved = False
+        self.at_risk = False                        # neither saved nor exported, so easily lost
+        self.addresses: ArpTable | None = None
+
+        self._failed: set[str] = set()              # rows, including any since taken off the list
+        self._order: list[str] = []
+        self._by_row: dict[str, ParsedSwitchData] = {}
+        self._unpolled_by_row: dict[str, UnpolledSwitch] = {}
+        self._polled_hosts: dict[str, str] = {}
+
+    # ── Switch list ────────────────────────────────────────────────────────
+
+    def add(self, text: str, vendor: str = DEFAULT_VENDOR) -> list[Switch]:
+        """Add every new address in the text and return the switches added."""
+        added = [
+            Switch(host, vendor)
+            for host in parse_hosts(text, (switch.host for switch in self.switches))
+        ]
+        self.switches += added
+        return added
+
+    def remove(self, switches: list[Switch]) -> None:
+        gone = {switch.row_id for switch in switches}
+        self.switches = [switch for switch in self.switches if switch.row_id not in gone]
+
+    def is_listed(self, host: str, *, besides: Switch) -> bool:
+        return any(
+            other.host.casefold() == host.casefold() for other in self.switches if other is not besides
+        )
+
+    def login(self, switch: Switch) -> Credentials:
+        return Credentials(switch.username or self.username, switch.password or self.password)
+
+    def has_login(self, switch: Switch) -> bool:
+        login = self.login(switch)
+        return bool(login.username and login.password)
+
+    # ── Polling ────────────────────────────────────────────────────────────
+
+    def to_poll(self, *, retry: bool = False) -> list[Switch]:
+        return [switch for switch in self.switches if not retry or switch.row_id in self._failed]
+
+    @property
+    def failed(self) -> set[str]:
+        """The rows that Retry polls again."""
+        return {switch.row_id for switch in self.to_poll(retry=True)}
+
+    def start(self, *, retry: bool = False) -> list[dict]:
+        """Return a job for each switch, which later edits to the list do not change.
+
+        A retry keeps the switches that worked. A new poll clears the last one.
+        """
+        jobs = []
+        for switch in self.to_poll(retry=retry):
+            vendor = VENDORS[switch.vendor]
+            jobs.append({
+                "row_id": switch.row_id,
+                "host": switch.host,
+                "vendor": switch.vendor,
+                "device_type": vendor[f"device_type_{self.protocol.lower()}"],
+                "collector": vendor["collector"],
+                "parser": vendor["parser"],
+                "credentials": self.login(switch),
+            })
+        if not jobs:
+            return []
+        self._polled_hosts = {job["row_id"]: job["host"] for job in jobs}
+        if not retry:
+            self._show([], [], __version__)
+            self._order = list(self._polled_hosts)
+            # Whatever Stop leaves unreached keeps this reason.
+            self._unpolled_by_row = {
+                row_id: UnpolledSwitch(host, _STOPPED) for row_id, host in self._polled_hosts.items()
+            }
+        return jobs
+
+    def finish(self, outcomes: dict) -> None:
+        """Merge what a poll returned: ``{row_id: (parsed, error)}``, without unreached rows."""
+        read = any(parsed is not None for parsed, _ in outcomes.values())
+        for row_id, (parsed, error) in outcomes.items():
+            if parsed is not None:
+                self._by_row[row_id] = parsed
+                self._unpolled_by_row.pop(row_id, None)
+                self._failed.discard(row_id)
+                self.unsaved = self.at_risk = True
+            elif error is not None:
+                self._unpolled_by_row[row_id] = UnpolledSwitch(self._polled_hosts[row_id], error)
+                self._failed.add(row_id)
+        if read:        # otherwise the list stays the one that an export may be writing
+            self.results = [self._by_row[row_id] for row_id in self._order if row_id in self._by_row]
+        self.unpolled = [
+            self._unpolled_by_row[row_id] for row_id in self._order if row_id in self._unpolled_by_row
+        ]
+
+    # ── Saved polls ────────────────────────────────────────────────────────
+
+    @property
+    def poll(self) -> Poll:
+        return Poll(self.results, self.unpolled, self.app_version)
+
+    def open(self, poll: Poll) -> None:
+        """Show a saved poll. The switch list belongs to the last one, so nothing can be retried."""
+        self._show(poll.switches, poll.unpolled, poll.app_version)
+        self.opened = True
+
+    def _show(self, results, unpolled, app_version: str) -> None:
+        self.results, self.unpolled, self.app_version = results, unpolled, app_version
+        self.opened = self.unsaved = self.at_risk = False
+        self._failed = set()
+        self._order, self._by_row, self._unpolled_by_row = [], {}, {}
+
+    # ── Address files ──────────────────────────────────────────────────────
+
+    def add_addresses(self, table: ArpTable) -> None:
+        """Combine more ARP or DHCP entries with those already loaded."""
+        if not table.entries:
+            return
+        if self.addresses is None:
+            self.addresses = table
+        else:
+            self.addresses.extend(table)

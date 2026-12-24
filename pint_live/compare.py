@@ -24,10 +24,10 @@ NOTHING = "—"
 _CONFIG = "show running-config"
 _VLANS = "show vlan brief"           # Cisco only
 _MACS = "show mac"                   # each vendor's MAC command starts with this
-_NEIGHBOUR_COMMANDS = {
-    "LLDP": "show lldp neighbors detail",
-    "CDP": "show cdp neighbors detail",
-}
+# FastIron lists CDP neighbours with its own protocol's. Versions before 1.0.0
+# asked it for them with Cisco's command, which it refused.
+_CDP = ("show cdp neighbors detail", "show fdp neighbors detail")
+_NEIGHBOUR_COMMANDS = {"LLDP": ("show lldp neighbors detail",), "CDP": _CDP, "CDP/FDP": _CDP}
 
 
 @dataclass
@@ -174,7 +174,7 @@ def _compare_switch(before: _Entry | None, after: _Entry | None) -> SwitchCompar
     return result
 
 
-def _missing(switch: ParsedSwitchData, command: str) -> bool:
+def _missing(switch: ParsedSwitchData, command: str | tuple[str, ...]) -> bool:
     """Whether the poll recorded that this command gave nothing usable."""
     return any(warning.startswith(command) for warning in switch.warnings)
 
@@ -216,7 +216,7 @@ def _switch_notes(before: ParsedSwitchData, after: ParsedSwitchData) -> list[str
     # explain a difference, not when both polls went without it.
     routine = {
         warning for warning in set(before.warnings) & set(after.warnings)
-        if warning.startswith(tuple(_NEIGHBOUR_COMMANDS.values()))
+        if any(warning.startswith(commands) for commands in _NEIGHBOUR_COMMANDS.values())
     }
     for poll, switch in (("earlier", before), ("later", after)):
         warnings = [warning for warning in switch.warnings if warning not in routine]
@@ -235,8 +235,8 @@ def _compare_ports(
     new_ports = {interface.port: interface for interface in after.interfaces}
     old_lags, new_lags = _lag_members(before), _lag_members(after)
     protocols = [
-        protocol for protocol, command in _NEIGHBOUR_COMMANDS.items()
-        if not _missing(before, command) and not _missing(after, command)
+        protocol for protocol, commands in _NEIGHBOUR_COMMANDS.items()
+        if not _missing(before, commands) and not _missing(after, commands)
     ]
     old_seen, new_seen = _neighbours(before, protocols), _neighbours(after, protocols)
     macs_known = not _missing(before, _MACS) and not _missing(after, _MACS)

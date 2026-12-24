@@ -8,7 +8,9 @@ from unittest.mock import patch
 import paramiko
 from netmiko import ConnectHandler
 from netmiko.exceptions import ReadTimeout
-from paramiko.ssh_exception import IncompatiblePeer, NoValidConnectionsError, SSHException
+from paramiko.ssh_exception import (
+    AuthenticationException, IncompatiblePeer, NoValidConnectionsError, SSHException,
+)
 
 from pint_live.core.session import Credentials, SessionError, SwitchTarget, open_session
 from pint_live.vendors import REGISTRY
@@ -56,7 +58,7 @@ class SessionPortTests(unittest.TestCase):
 
 
 class ConnectionFailureTests(unittest.TestCase):
-    """Netmiko reports nearly all of these as a timeout."""
+    """Netmiko reports nearly all of these as a timeout, except a refused login."""
 
     def _message(self, cause, protocol="ssh"):
         # Fail inside the installed Netmiko, so its own error wraps the cause.
@@ -72,23 +74,25 @@ class ConnectionFailureTests(unittest.TestCase):
     def test_the_actual_cause_is_reported(self):
         refused = ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
         no_route = OSError(errno.EHOSTUNREACH, "No route to host")
-        closed = "192.0.2.1 closed the connection before login. Are all its sessions in use?"
+        closed = "The switch closed the connection before login. Are all its sessions in use?"
         for cause, expected in [
-            (TimeoutError("timed out"), "Connection to 192.0.2.1 timed out. Is the host reachable?"),
+            (TimeoutError("timed out"), "The connection timed out. Is the switch reachable?"),
             (socket.gaierror(socket.EAI_NONAME, "Name not known"),
-             "Could not find 192.0.2.1. Check the name, or use the switch's IP address."),
+             "The name could not be found. Check it, or use the switch's IP address."),
             (NoValidConnectionsError({("2001:db8::1", 22): no_route, ("192.0.2.1", 22): refused}),
-             "Connection to 192.0.2.1 was refused. Is SSH enabled on the switch?"),
+             "The connection was refused. Is SSH enabled on the switch?"),
             (NoValidConnectionsError({("192.0.2.1", 22): no_route}),
-             "Could not connect to 192.0.2.1: No route to host"),
+             "Could not connect: No route to host"),
             (IncompatiblePeer("Incompatible ssh peer (no acceptable kex algorithm)"),
-             "Could not connect to 192.0.2.1: Incompatible ssh peer (no acceptable kex algorithm)"),
+             "Could not connect: Incompatible ssh peer (no acceptable kex algorithm)"),
             (SSHException("Error reading SSH protocol banner"), closed),
             (SSHException("Negotiation failed."), closed),
             (ConnectionResetError(errno.ECONNRESET, "Connection reset by peer"), closed),
             (EOFError(), closed),
             (SSHException("No existing session"),
-             "192.0.2.1 answered but did not finish setting up SSH. The switch may be busy."),
+             "The switch answered but did not finish setting up SSH. It may be busy."),
+            (AuthenticationException("Authentication failed."),
+             "The login was refused. Check the username and password."),
         ]:
             with self.subTest(cause=repr(cause)):
                 self.assertEqual(self._message(cause), expected)
@@ -97,7 +101,7 @@ class ConnectionFailureTests(unittest.TestCase):
         refused = ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
         self.assertEqual(
             self._message(refused, "telnet"),
-            "Connection to 192.0.2.1 was refused. Is Telnet enabled on the switch?",
+            "The connection was refused. Is Telnet enabled on the switch?",
         )
 
 

@@ -1,129 +1,135 @@
-"""Run update work away from Tk and deliver results through the app queue."""
+"""Check for and download updates in the background. The Settings page shows the progress."""
 
 from __future__ import annotations
 
 from http.client import HTTPException
 from pathlib import Path
-from queue import Queue
 from threading import Event, Thread
-from tkinter import filedialog
+
+from PySide6.QtCore import QObject, Signal
 
 from pint_live import update_settings
 from pint_live.updates import Cancelled, Release, UpdateError, check_for_updates, download_update
-from pint_live.ui.update_dialog import UpdateDialog
+
+IDLE, CHECKING, AVAILABLE, DOWNLOADING, CANCELLING, SAVED = (
+    "idle", "checking", "available", "downloading", "cancelling", "saved",
+)
 
 
-def _check(messages: Queue, automatic: bool) -> None:
-    try:
-        result = check_for_updates()
-    except UpdateError as error:
-        result = str(error)
-    except (OSError, HTTPException, ValueError, RecursionError):
-        result = "Could not check GitHub. Check your connection and try again."
-    messages.put(("update", "checked", result, automatic))
+class UpdateController(QObject):
+    changed = Signal()
+    _checked = Signal(object, bool)         # workers only emit; Qt delivers these on the main thread
+    _progressed = Signal(object)
+    _finished = Signal(object)
 
-
-def _download(messages: Queue, release: Release, folder: Path, stop: Event) -> None:
-    percent = -1
-
-    def progress(received: int) -> None:
-        # One event per percentage point keeps fast transfers from flooding Tk.
-        nonlocal percent
-        current = received * 100 // release.size
-        if current != percent:
-            percent = current
-            messages.put(("update", "progress", received))
-
-    try:
-        result = download_update(release, folder, stop, progress)
-    except Cancelled:
-        result = None
-    except FileExistsError:
-        result = "A file with that name already exists. Choose another folder."
-    except UpdateError as error:
-        result = str(error)
-    except (OSError, HTTPException, ValueError):
-        result = "Download failed. Check your connection and choose a writable local folder."
-    messages.put(("update", "finished", result))
-
-
-class UpdateController:
-    def __init__(self, root, about, messages: Queue, *, allow_launch_check: bool = True):
-        self.root = root
-        self.about = about
-        self.messages = messages
-        self.dialog = None
-        self._checking = False
+    def __init__(self, *, allow_launch_check: bool = True):
+        super().__init__()
+        self.state = IDLE
+        self.message = ""
+        self.problem = False                # whether the message reports a failure
+        self.release: Release | None = None
+        self.received = 0
+        self.path: Path | None = None
+        self.automatic = allow_launch_check and update_settings.automatic_checks()
         self._stop = Event()
-        self._automatic = allow_launch_check and update_settings.automatic_checks()
-        about.on_check = self.check
-        about.on_auto_change = self._set_automatic
-        about.set_automatic(self._automatic)
-        if self._automatic:
-            root.after_idle(lambda: self.check(automatic=True))
+        self._checked.connect(self._on_checked)
+        self._progressed.connect(self._on_progress)
+        self._finished.connect(self._on_finished)
 
-    def _set_automatic(self, enabled: bool) -> None:
+    def _set(self, state: str, message: str = "", *, problem: bool = False) -> None:
+        self.state, self.message, self.problem = state, message, problem
+        self.changed.emit()
+
+    def set_automatic(self, enabled: bool) -> None:
         try:
             update_settings.save_automatic_checks(enabled)
         except (OSError, ValueError, RuntimeError):
-            self.about.set_automatic(self._automatic)
-            self.about.set_check_status("Could not save this preference.", self._checking)
+            self._set(self.state, "Could not save this preference.", problem=True)
         else:
-            self._automatic = enabled
+            self.automatic = enabled
+            self.changed.emit()
 
-    def check(self, automatic: bool = False) -> None:
-        if self._checking or (automatic and not self._automatic):
-            return
-        if self.dialog is not None:
-            self.dialog.lift()
-            return
-        self._checking = True
-        self.about.set_check_status("Checking for updates…", True)
-        Thread(target=_check, args=(self.messages, automatic), daemon=True).start()
+    # ── Checking ───────────────────────────────────────────────────────────
 
-    def handle(self, kind: str, result, automatic: bool = False) -> None:
-        """Called only on the Tk thread by PintLiveApp."""
-        if kind == "checked":
-            self._checking = False
-            if isinstance(result, Release) and (not automatic or self._automatic):
-                self.about.set_check_status(f"PiNT Live {result.version} is available.", False)
-                self.dialog = UpdateDialog(
-                    self.root, result, lambda: self._download(result), self._cancel, self._close,
-                )
-            elif automatic:
-                self.about.set_check_status("", False)
-            else:
-                self.about.set_check_status(result or "PiNT Live is up to date.", False)
-        elif kind == "progress":
-            self.dialog.show_progress(result)
-        elif kind == "finished":
-            if isinstance(result, Path):
-                self.dialog.show_complete(result)
-            elif self._stop.is_set():
-                self._close()
-                self.about.set_check_status("Download cancelled.", False)
-            else:
-                self.dialog.show_error(result)
-
-    def _download(self, release: Release) -> None:
-        folder = filedialog.askdirectory(
-            parent=self.dialog, title="Choose where to save the update", mustexist=True,
-        )
-        if not folder:
+    def check(self, *, automatic: bool = False) -> None:
+        if self.state not in (IDLE, AVAILABLE) or automatic and not self.automatic:
             return
+        self._set(CHECKING, "Checking for updates…")
+        Thread(target=self._check, args=(automatic,), daemon=True).start()
+
+    def _check(self, automatic: bool) -> None:
+        try:
+            result = check_for_updates()
+        except UpdateError as error:
+            result = str(error)
+        except (OSError, HTTPException, ValueError, RecursionError):
+            result = "Could not check GitHub. Check your connection and try again."
+        self._emit(self._checked, result, automatic)
+
+    def _on_checked(self, result, automatic: bool) -> None:
+        if isinstance(result, Release) and (not automatic or self.automatic):
+            self.release = result
+            self._set(AVAILABLE, f"PiNT Live {result.version} is available.")
+        elif automatic:
+            self._set(IDLE)                 # nobody asked, so a failure is not worth mentioning
+        else:
+            self._set(IDLE, result or "PiNT Live is up to date.", problem=result is not None)
+
+    # ── Downloading ────────────────────────────────────────────────────────
+
+    def download(self, folder: Path) -> None:
         self._stop = Event()
-        self.dialog.show_progress(0)
-        # Allow the worker to clean up its staging directory on application exit.
-        Thread(target=_download, args=(self.messages, release, Path(folder), self._stop),
-               daemon=False).start()
+        self.received = 0
+        self._set(DOWNLOADING)
+        # Not a daemon, so closing the app lets it clear up its unfinished file.
+        Thread(target=self._download, args=(self.release, folder, self._stop), daemon=False).start()
 
-    def _cancel(self) -> None:
+    def _download(self, release: Release, folder: Path, stop: Event) -> None:
+        percent = -1
+
+        def progress(received: int) -> None:
+            nonlocal percent
+            current = received * 100 // release.size
+            if current != percent:          # one update per point is plenty
+                percent = current
+                self._emit(self._progressed, received)
+
+        try:
+            result = download_update(release, folder, stop, progress)
+        except Cancelled:
+            result = None
+        except FileExistsError:
+            result = "A file with that name already exists. Choose another folder."
+        except UpdateError as error:
+            result = str(error)
+        except (OSError, HTTPException, ValueError):
+            result = "Download failed. Check your connection and choose a writable local folder."
+        self._emit(self._finished, result)
+
+    @staticmethod
+    def _emit(signal, *args) -> None:
+        try:
+            signal.emit(*args)
+        except RuntimeError:                # the window closed while this was running
+            pass
+
+    def _on_progress(self, received: int) -> None:
+        if self.state == DOWNLOADING:
+            self.received = received
+            self.changed.emit()
+
+    def _on_finished(self, result) -> None:
+        if isinstance(result, Path):
+            self.path = result
+            self._set(SAVED, "File size and SHA-256 verified.")
+        elif self._stop.is_set():
+            self._set(AVAILABLE, "Download cancelled.")
+        else:
+            self._set(AVAILABLE, result, problem=True)
+
+    def cancel(self) -> None:
         self._stop.set()
-        self.dialog.show_cancelling()
-
-    def _close(self) -> None:
-        self.dialog.destroy()
-        self.dialog = None
+        self._set(CANCELLING, "Cancelling download…")
 
     def shutdown(self) -> None:
         self._stop.set()

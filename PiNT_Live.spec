@@ -5,8 +5,8 @@ Run scripts/build_release.py to build, smoke-test and package release assets.
 PyInstaller must run on the target OS/architecture; it is not a cross-compiler.
 """
 
-import runpy
 import re
+import runpy
 import sys
 from pathlib import Path
 
@@ -14,7 +14,8 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy
 
 root = Path(SPECPATH)
 version = runpy.run_path(str(root / "pint_live" / "__init__.py"))["__version__"]
-logo = root / "pint_live" / "ui" / "assets" / "PiNT_InAppLogo.png"
+licences = runpy.run_path(str(root / "scripts" / "licences.py"))
+assets = root / "pint_live" / "ui" / "assets"
 is_macos = sys.platform == "darwin"
 
 a = Analysis(
@@ -22,20 +23,35 @@ a = Analysis(
     pathex=[str(root)],
     binaries=[],
     datas=(
-        collect_data_files("customtkinter")
-        + collect_data_files("ntc_templates")
+        collect_data_files("ntc_templates")
         # ntc_templates and invoke read importlib.metadata at import time.
         # Include Netmiko's dependency metadata, including platform markers.
         + copy_metadata("netmiko", recursive=True)
-        + [(str(logo), "pint_live/ui/assets")]
+        + [(str(assets / "pint-live.png"), "pint_live/ui/assets")]
     ),
     hiddenimports=collect_submodules("netmiko"),
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["pytest", "unittest", "doctest"],
+    excludes=["pytest", "unittest", "doctest", "tkinter", "PIL", "setuptools", "PySide6.QtNetwork"],
     noarchive=False,
 )
+
+# PyInstaller adds every Qt plugin and translation in case an app needs it, and
+# the libraries behind them. PiNT Live draws its own widgets, icons and PNGs.
+unused_qt = re.compile(
+    r"^QtNetwork$|^PySide6.*("
+    r"Qt6?(Network|OpenGL|Pdf|Qml|Quick|VirtualKeyboard)|opengl32sw|d3dcompiler|/translations/|"
+    r"/plugins/(generic|iconengines|imageformats|networkinformation|platforminputcontexts|tls)/|"
+    r"/platforms/\w*(direct2d|minimal|offscreen))",
+    re.IGNORECASE,
+)
+for bundled in (a.binaries, a.datas):
+    bundled[:] = [item for item in bundled if not unused_qt.search(item[0].replace("\\", "/"))]
+
+notices = Path(workpath) / "licences.txt"
+notices.write_text(licences["notices"](item[0] for item in [*a.pure, *a.binaries]), encoding="utf-8")
+a.datas.append(("pint_live/ui/assets/licences.txt", str(notices), "DATA"))
 
 pyz = PYZ(a.pure)
 
@@ -49,7 +65,7 @@ exe = EXE(
     [],
     exclude_binaries=is_macos,
     name="PiNT Live",
-    icon=str(logo),
+    icon=str(assets / ("pint-live.icns" if is_macos else "pint-live.ico")),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -71,12 +87,13 @@ if is_macos:
     app = BUNDLE(
         coll,
         name="PiNT Live.app",
-        icon=str(logo),
+        icon=str(assets / "pint-live.icns"),
         bundle_identifier="com.pintlive.desktop",
         version=re.match(r"\d+\.\d+\.\d+", version).group(),
         info_plist={
             "CFBundleDisplayName": "PiNT Live",
             "CFBundleVersion": version,
+            "LSMinimumSystemVersion": "12.0",       # Qt 6.9's own minimum
             "NSHighResolutionCapable": True,
             "NSLocalNetworkUsageDescription": (
                 "PiNT Live connects to switches you select to read network data."
