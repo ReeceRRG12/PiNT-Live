@@ -2,6 +2,64 @@
 
 Oldest entries moved word for word from `PROJECT_STATE.md`, newest first.
 
+## Active checkpoint, v0.9.1 release, 22 December 2026
+
+- Reece approved releasing v0.9.1 after Claude set out what that covers: merging `fix/wide-windows` into `main`, the tag, new Windows and Mac builds, and the website update.
+- A maintenance release of the changes in the next checkpoint. Version, workflow default, build usage text, README and release notes agree on 0.9.1.
+- Checked before the merge, from a clean export of `4e3ecad`: all 211 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14 under emulation). Packaged builds made on both start, report 0.9.1 and open fully on screen.
+- `main` was fast-forwarded to `4e3ecad` and pushed together with annotated tag `v0.9.1`. The branch `fix/wide-windows` is local only and holds nothing that is not on `main`.
+- [Native run 51189488376](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51189488376) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 211 tests and started the packaged app with the correct update target.
+- Published at 22:51 UTC on 22 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.1 for the right processor.
+- The published files were opened on screen, not only started by their build jobs:
+  - Apple Silicon app, which bundles Tk 8.6: 1570 × 820 on a 1728 × 1117 screen, with every results column showing.
+  - Windows EXE at 125% scaling: 1318 × 680, fully on screen, twice in a row. v0.9.0 opened at 1041 × 525 there.
+- The updater in v0.8.0, v0.8.1 and v0.9.0 offers v0.9.1 for all three packages. v0.9.0 downloaded and verified the Apple Silicon DMG.
+- Evidence is in the ignored `dist/release/v0.9.1/`.
+- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.1 at 22:52 UTC, from website commit `325c061`. The Compare screenshot was retaken, with the same invented sample data, because the old one showed the empty strip this release removes.
+- Not tested: live switches, and Windows scaling other than 125%. The Intel DMG was started only by its build job.
+- **Next action:** none for this release. The next action from v0.9.0 below still stands.
+
+## Checkpoint, comparison columns and opening size, 22 December 2026
+
+- Reece asked Claude to fix the comparison table columns in wide windows, then to open the app wider so long switch names fit. Reece then asked for a commit. A push, version change or release was not part of these requests.
+- **Columns**, in `ui/compare_view.py`: `CompareTable` works out its column widths again whenever the window, the display scaling or the list changes.
+  - Switch names get the width they need first. The rest is shared between Before and After, MACs gone and New MACs, or Details. Description gets a smaller share, because the real ones fitted but only just.
+  - Without spare width, the columns and sideways scrolling are as before. The results table is unchanged.
+  - Tk's own `stretch` option was tested and not used. It cannot put names first, and by itself it squeezed Before and After to about 66 pixels in the smallest window instead of scrolling.
+  - A column dragged by hand goes back to its set width when the window is resized. It already did when changing lists.
+- **Opening size**, in `ui/scale_manager.py`: the app opens at 1570 × 820 where the screen has room, instead of 1240 × 820. Every results column then shows without scrolling, unless ARP or DHCP files add more.
+  - **Bug found and fixed:** with Windows display scaling, the screen size was scaled twice, because Tk measures the screen before customtkinter makes the app DPI aware. The published v0.9.0 EXE opened at 1041 × 525 on a 125% screen with room for 1240 × 681. The app now asks Windows for the usable area.
+  - Windows starts each new window further from the corner, so a wide one could open partly off the screen. The app now centres it in the usable area. macOS still chooses the position.
+- Checked:
+  - 211 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14.8 under emulation, 125% scaling).
+  - Comparison table, with invented polls: no empty space at 1240, 1512 and 1900 pixels wide on macOS, or maximised on Windows. v0.9.0 left 663 pixels empty at 1900. At 980 × 620 it still scrolls.
+  - Opening size: four launches in a row on Windows were fully on screen at 1318 × 680, the most that screen allows. On macOS it opened at 1570 × 820, fully on a 1728 × 1117 screen.
+  - The macOS checks used Tk 9.0.3 and Tk 8.6.16, taken from the published Mac app.
+  - On real Ruckus polls collected earlier, v0.9.0 cut off most switch names at every width. All of them fit at the new opening size. A screen 1512 pixels wide opens the app at 1448, which cut off one name. A screen 1440 wide opens it at 1376, which cut off up to three. Very long VLAN and MAC lists are still clipped, and selecting a row shows them in full.
+- Started from a background shell, Tk can place the Mac window mostly below the screen. The published app opened normally does not, so check positions that way.
+- Not tested: Windows scaling other than 125%, which is covered by unit tests only.
+- Committed on `fix/wide-windows` at `fdb7d5c`, and released in v0.9.1. See the checkpoint above.
+
+## Active checkpoint, v0.9.0 release, 22 December 2026
+
+- Reece asked Claude to push the feature branch, make Windows and macOS builds and update the website. Asked which version, Reece chose v0.9.0 stable, which covers the merge into `main`, the tag, the GitHub release and the website update.
+- `feature/compare-polls` was pushed at `50b5942`. Version, workflow default, build usage text, README and release notes agree on 0.9.0.
+- Checked on Windows 11 before the merge, using x64 Python 3.14.8 under emulation on the local ARM64 guest at 125% scaling:
+  - All 209 tests pass, and they pass on macOS ARM64 too.
+  - The app was driven through save, reopen and compare at 1240 × 820 and 980 × 620 with no callback errors.
+  - The real Windows file dialogs opened and saved a poll. They added the `.json` extension and handled a path containing `£`.
+  - The packaged x64 EXE built, passed its startup check and contains the new modules.
+- A capture taller than the guest's screen showed a white strip. It was only the part off the screen, and it painted normally once moved into view.
+- `main` was fast-forwarded to the branch. `main`, the branch and annotated tag `v0.9.0` were pushed together at `40475ae`.
+- [Native run 51178062098](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51178062098) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 209 tests and started the packaged app with the correct update target.
+- Published at 21:53 UTC on 22 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.0 for the right processor. The published Apple Silicon app passed its startup check on this Mac.
+- The updater in v0.8.0 and v0.8.1 offers v0.9.0 for all three packages. v0.8.1 downloaded and verified the Apple Silicon DMG.
+- Evidence is in the ignored `dist/release/v0.9.0/`.
+- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.0 at 21:55 UTC, from website commit `dc4298d`. It adds a Compare polls section and a screenshot made from invented sample data.
+- Not tested: live switches. The published Windows EXE and Intel DMG were started only by their build jobs.
+- **Next action:** compare two live polls around the next real cutover. Then agree with Reece which open findings to take on.
+- The save and compare polls checkpoint is now in `PROJECT_STATE_ARCHIVE.md`. Still open from it, suggested but not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison. HP and Cisco comparisons have not been tried with real output.
+
 ## Checkpoint, save and compare polls, 22 December 2026
 
 - Reece asked Claude to add saving a poll, reopening it and showing what changed after a cutover. MAC-only differences go in a separate list, and a switch that failed to poll must show as unknown, not removed. A commit, push, version change or release was not part of the request.

@@ -2,6 +2,51 @@
 
 ---
 
+## v0.9.4 (Stable) · More complete switch data
+
+Released 24 December 2026. [Download v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4) for Windows x64, Apple Silicon or Intel Mac.
+
+This maintenance release reads MACs, VLANs and ports that earlier versions could miss, tells you when a switch’s data is incomplete, and exports large sites much faster.
+
+**Upgrading from v0.8.0 or later?** Use **About → Check for updates**. From v0.7.0 or earlier, download the v0.9.4 package for your computer and install it manually.
+
+### Fixed
+
+- Cisco: some models lay out the MAC table differently, so their MAC addresses were missing or not matched to a port. They now appear on the right ports.
+- Cisco: VLAN names were blank on switches that are VTP servers or clients. PiNT Live now also runs `show vlan brief` to get them. VLAN lists in the configuration, such as `vlan 20,30-40`, are read too.
+- HP/Aruba: 10G ports showed the wrong speed and no duplex. Ports with a RADIUS override, which the switch marks with `*`, lost their VLANs and MACs. Empty transceiver slots were left out.
+- Ruckus: if a switch paused for more than three seconds part-way through a command, the rest of that output was lost. PiNT Live now waits up to 30 seconds for it to carry on.
+- Exporting to Excel froze the window. It now runs in the background and is much faster, most of all with raw CLI output included.
+- ARP and DHCP workbooks: MAC addresses that Excel had stored as numbers were skipped.
+- Two quick clicks on **Edit** opened two dialogs.
+
+### Changed
+
+- A switch is now also marked ⚠ if some of its MAC addresses couldn’t be read, or if a Cisco or Ruckus configuration was cut short. The reason is under **Collection notes** on the Excel Summary.
+- You can search for a MAC address in any format, such as `aa:bb:cc:dd:ee:ff` or `aabb.ccdd.eeff`.
+- ARP imports accept the column headings used by Cisco, Windows and Linux ARP tables.
+- Cisco: multicast and broadcast addresses, and the switch’s own, are left out of the MAC list because they aren’t devices on a port.
+- For DHCP, the advice is now to export **Address Leases**, which includes reservations. Lists exported from **Reservations** have been reported without MAC addresses.
+
+### Comparing with older polls
+
+Details that an earlier version missed, such as Cisco VLAN names, count as changes when you compare its poll with a new one. For a clean comparison, make both polls with v0.9.4.
+
+### Installation
+
+Save or export any results you want to keep, then quit PiNT Live before switching versions.
+
+- **Windows x64** users can run the new portable EXE.
+- **Mac** users should choose the Apple Silicon or Intel DMG, open it and drag PiNT Live into Applications.
+
+Each package has a matching SHA-256 file. The builds are not publisher-signed or Apple-notarised. Follow your operating system’s security prompts.
+
+### Validation
+
+Checked on macOS and Windows 11 with synthetic data, a simulated Ruckus switch, earlier Ruckus output and public Cisco and HP samples. Not checked on live switches.
+
+---
+
 ## v0.9.3 (Stable) · SSH to older switches
 
 Released 24 December 2026. [Download v0.9.3](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.3) for Windows x64, Apple Silicon or Intel Mac.

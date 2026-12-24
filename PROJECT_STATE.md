@@ -3,10 +3,48 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable** is the stable v0.9.3 maintenance release on GitHub: SSH to older switches, and connection errors that name the cause.
+- **Current deliverable** is the stable v0.9.4 maintenance release on GitHub: more complete switch data, a warning when it is incomplete, and faster exports.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.3 manually. The website shows v0.9.3. Open findings for Codex are listed below.
+- **Release approved and prepared.** The next checkpoint says how far it has got. The website shows v0.9.3 until Reece approves its update.
+- **Next, not agreed:** findings 19 and 1, as described under the remaining review findings. Open findings for Codex are listed below.
+
+## Active checkpoint, v0.9.4 release, 24 December 2026
+
+- Reece asked Claude to make a new release with the changes made so far. It holds the fixes in the next checkpoint and nothing else. Findings 19 and 1 are not in it.
+- Version, workflow default, build usage text, README and release notes agree on 0.9.4.
+- Checked from an export of the release files:
+  - 257 tests pass on macOS ARM64 with Tk 9.0, and on Python 3.12 with Tk 8.6.16, the versions inside the published Mac app. They also pass on Windows 11 (x64 Python 3.14 under emulation).
+  - On Tk 8.6, the setup dialogs fit, and closing or quitting part-way through an export leaves a complete workbook.
+  - The build script packaged the Apple Silicon app and passed its start check.
+- A poll saved by an earlier version, compared with a new one, shows the details it missed as changes. For example, every Cisco VLAN is listed as added. The release notes say so.
+- **Next action:** fast-forward `main` to the release commit, push it with annotated tag `v0.9.4`, then verify the run and the six downloads. After that, ask Reece before pushing the website update. The Live page still suggests a Reservations list from the DHCP console, so change that with it.
+
+## Checkpoint, remaining review findings, 24 December 2026
+
+- With v0.9.3 live, Reece asked Claude to work on the other fixes for the next version. That covers findings 24 to 30 from the review below, and older finding 3, which is in the same code as 26. Reece approved the release separately, as described above.
+- **24, Cisco MACs:** `parsers/cisco_ios.py` finds the MAC wherever it sits on the line, so all 11 public captures now give the right ports. For every vendor, `parsers/common.py` counts lines that hold a MAC but give no entry. The switch is then marked ⚠, with "had 2 entries that could not be read".
+  - **Decision:** multicast and broadcast entries, the switch's own addresses and blocked ones are left out, because none is a device on a port. That includes the shared address of a multicast load-balancing cluster.
+- **25, Ruckus output:** the collector reads on until the output ends with the prompt, through pauses of up to 30 seconds. After a longer silence the switch is retried once instead of being kept half read. If the learned prompt never appears, timing alone decides, as before. A Cisco or Ruckus configuration without its closing `end` is marked ⚠.
+  - The prompt has to come last. On 50 of the 102 real polls, `show version` starts with prompts left over from logging in.
+- **26 and 3, HP ports:** `10GigFD` reads as 10G full duplex, the `*` for a RADIUS override is removed, and empty transceiver slots are listed.
+- **27, Cisco VLANs:** `show vlan brief` is a new command. It supplies names the configuration leaves out, and lists such as `vlan 20,30-40` are read. A comparison reports VLAN changes only if both commands worked in both polls.
+- **28, Excel export:** an invented 26-switch site with 2,000 raw lines each takes 1.8 seconds of processor time instead of 28.6. The workbooks are identical apart from their timestamp. The export now runs in its own thread, because the same site still takes 8 to 9 seconds on the Windows test machine.
+  - **Found while testing:** closing the app during an export left a hidden process running for over 45 seconds and a broken workbook. Python had collected garbage in the export thread, and deleting a Tk font there waits a second once the window has gone. `ui/app.py` now holds garbage collection until the export ends. Keep that if the export changes.
+- **29, DHCP advice:** the README, the sidebar and the import error now point to Address Leases, or to PowerShell for a reservation list. The README adds that Reservations lists have been reported without MACs. That is still not checked on a server.
+- **30:** a MAC can be searched for in any format. Only one setup dialog opens at a time. The Edit dialog says that blank fields use the shared login. ARP imports accept Cisco, Windows and Linux headings, and both imports read MACs that Excel stored as numbers. The unused `timeout=30` is gone. A saved poll with a damaged LAG ID is refused with the usual message.
+- Verified:
+  - 257 tests, 30 of them new, pass on macOS ARM64 and Windows 11 (x64 Python 3.14 under emulation). They fail for each of 42 faults added on purpose. The Ruckus Stop test was tightened after the Windows run and rerun on macOS only.
+  - A made-up Ruckus switch on this Mac, polled through Netmiko, paused for five and six seconds. The old collector lost all 200 MACs and part of the configuration. The new one lost nothing, and takes the same time when there are no pauses.
+  - All 102 real Ruckus polls give the same ports, MACs, VLANs, LAGs and neighbours as before, with no new warnings (counts only). The 6 HP interface captures now give every port.
+  - The app on both systems: the dialogs fit, at 125% on Windows too, and the window never paused for more than 0.7 seconds during an export. Closing or quitting part-way ends with a complete workbook, in packaged builds made from this code on both systems as well.
+- Not tested: live switches and a real Windows DHCP server.
+- **Recommended next, not agreed:**
+  - **19**, because all 102 real polls refuse the CDP command. Every one of those switches is marked ⚠, which hides the new warnings from 24 and 25.
+  - **1**, because real HP output confirms it. Members of an HP trunk have no VLANs or MACs.
+- Idea, not agreed: Ruckus commands still wait for three quiet seconds each, about 21 of the 27 seconds a small switch takes. The prompt could end that wait early, once this is proven on a real switch.
+- The work was done on the local branch `fix/remaining-review-findings`, cut from `de2d68a`, and goes out in v0.9.4.
+- **Next action:** Reece to agree whether 19 and 1 come next.
 
 ## Active checkpoint, v0.9.3 release, 24 December 2026
 
@@ -23,7 +61,7 @@
 - [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.3 at 01:02 UTC, from website commit `d7b3e2b`. It has its own 24 December card. No screenshot changed. The commit matches the checked draft exactly, and every GitHub link on the Live page responds.
 - GitHub warns that the workflow's actions target Node.js 20 and now run on Node.js 24. They worked, so newer versions can wait for the next workflow change.
 - Not tested: live switches. The published Windows EXE and Intel DMG were started only by their build jobs.
-- **Next action:** none for this release. A login to a real older switch would confirm the main fix. Work on findings 24 to 30 below has started on the local branch `fix/remaining-review-findings`, with no version agreed.
+- **Next action:** none for this release. A login to a real older switch would confirm the main fix. For findings 24 to 30, see the checkpoint above.
 
 ## Checkpoint, SSH fixes, 23 December 2026
 
@@ -43,7 +81,7 @@
 - Reviewed v0.9.2 at `5948743`: all application code, the build script, workflow and spec. 224 tests pass on macOS ARM64.
 - Checked against four real Ruckus polls collected earlier (102 switch polls, counts only), 42 public captures from ntc-templates (13 HP, 24 Cisco, 5 Ruckus), a local SSH server limited to older algorithms, and fake local switches polled through the app's own code.
 
-**New findings, most serious first.** 22 and 23 are fixed, as described above. The rest are not approved for a change yet.
+**New findings, most serious first.** 22 and 23 are fixed in v0.9.3. 24 to 30 are fixed in v0.9.4.
 
 22. **Fixed in v0.9.3. Packaged builds from v0.7.0-beta.3 to v0.9.2 cannot use SSH with older switches.** `pyproject.toml` has no upper limits, so each build takes the newest Paramiko: 5.0.0 in betas 3 to 5, 5.1.0 from v0.7.0 on. Paramiko 5 removed the SHA-1 key exchanges and `ssh-rsa` (SHA-1) host keys. A local server offering only one of those is refused. Cisco's 2960-X guide for 15.2(6)E shows exactly those algorithms, and forum posts show the same for ProCurve. v0.6.1, the last build tested on hardware, came out while the newest Netmiko (4.7.0) still excluded Paramiko 5. Netmiko 4.8.0 allows it.
 23. **Fixed in v0.9.3. SSH connection failures other than a wrong login all read as timeouts.** `core/session.py:43` replaces the cause, so a refused connection, an unknown host name and an algorithm mismatch all read "timed out, is the host reachable?".
@@ -76,7 +114,7 @@ Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewe
 
 1. HP LAG members: forum output lists them as `B4-Trk1`. `parsers/hp_aruba.py` keeps that whole text as the port, so it matches neither the `Trk1` VLANs nor the member's MACs.
 2. HP `show system`: if two columns share a line, the firmware field also takes `Base MAC Addr`. The model stays blank when there is no `Chassis` line.
-3. HP `show interfaces brief`: a port with a blank Type is dropped, for example an empty SFP slot.
+3. **Fixed in v0.9.4, with 26.** HP `show interfaces brief`: a port with a blank Type is dropped, for example an empty SFP slot.
 4. HP `show mac-address`: a VLAN column, if present, is ignored.
 5. Ruckus model: community posts show `HW: Stackable ICX7150-...`, but `_parse_version` accepts only `HW: Ruckus` or `HW: ICX`. **Confirmed on real output, 22 December 2026:** the `Stackable` line leaves the model blank.
 6. Ruckus LLDP: `Chassis ID (MAC address)` and `Port ID (MAC address)` are not mapped, so a neighbour without a system name has a blank ID. This label format is in the existing test fixture.
@@ -158,61 +196,7 @@ The most useful next step is one sanitised capture each from an HP switch with a
 - On a 1728-pixel Windows screen at 125%, the opening window still scrolls a little and cuts off long names. Maximised, they fit.
 - Not tested: live switches, and Windows scaling other than 125%.
 - Committed on `fix/results-table-widths` at `7ee440f`, and released in v0.9.2. See the v0.9.2 checkpoint above.
-
-## Active checkpoint, v0.9.1 release, 22 December 2026
-
-- Reece approved releasing v0.9.1 after Claude set out what that covers: merging `fix/wide-windows` into `main`, the tag, new Windows and Mac builds, and the website update.
-- A maintenance release of the changes in the next checkpoint. Version, workflow default, build usage text, README and release notes agree on 0.9.1.
-- Checked before the merge, from a clean export of `4e3ecad`: all 211 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14 under emulation). Packaged builds made on both start, report 0.9.1 and open fully on screen.
-- `main` was fast-forwarded to `4e3ecad` and pushed together with annotated tag `v0.9.1`. The branch `fix/wide-windows` is local only and holds nothing that is not on `main`.
-- [Native run 51189488376](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51189488376) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 211 tests and started the packaged app with the correct update target.
-- Published at 22:51 UTC on 22 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.1 for the right processor.
-- The published files were opened on screen, not only started by their build jobs:
-  - Apple Silicon app, which bundles Tk 8.6: 1570 × 820 on a 1728 × 1117 screen, with every results column showing.
-  - Windows EXE at 125% scaling: 1318 × 680, fully on screen, twice in a row. v0.9.0 opened at 1041 × 525 there.
-- The updater in v0.8.0, v0.8.1 and v0.9.0 offers v0.9.1 for all three packages. v0.9.0 downloaded and verified the Apple Silicon DMG.
-- Evidence is in the ignored `dist/release/v0.9.1/`.
-- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.1 at 22:52 UTC, from website commit `325c061`. The Compare screenshot was retaken, with the same invented sample data, because the old one showed the empty strip this release removes.
-- Not tested: live switches, and Windows scaling other than 125%. The Intel DMG was started only by its build job.
-- **Next action:** none for this release. The next action from v0.9.0 below still stands.
-
-## Checkpoint, comparison columns and opening size, 22 December 2026
-
-- Reece asked Claude to fix the comparison table columns in wide windows, then to open the app wider so long switch names fit. Reece then asked for a commit. A push, version change or release was not part of these requests.
-- **Columns**, in `ui/compare_view.py`: `CompareTable` works out its column widths again whenever the window, the display scaling or the list changes.
-  - Switch names get the width they need first. The rest is shared between Before and After, MACs gone and New MACs, or Details. Description gets a smaller share, because the real ones fitted but only just.
-  - Without spare width, the columns and sideways scrolling are as before. The results table is unchanged.
-  - Tk's own `stretch` option was tested and not used. It cannot put names first, and by itself it squeezed Before and After to about 66 pixels in the smallest window instead of scrolling.
-  - A column dragged by hand goes back to its set width when the window is resized. It already did when changing lists.
-- **Opening size**, in `ui/scale_manager.py`: the app opens at 1570 × 820 where the screen has room, instead of 1240 × 820. Every results column then shows without scrolling, unless ARP or DHCP files add more.
-  - **Bug found and fixed:** with Windows display scaling, the screen size was scaled twice, because Tk measures the screen before customtkinter makes the app DPI aware. The published v0.9.0 EXE opened at 1041 × 525 on a 125% screen with room for 1240 × 681. The app now asks Windows for the usable area.
-  - Windows starts each new window further from the corner, so a wide one could open partly off the screen. The app now centres it in the usable area. macOS still chooses the position.
-- Checked:
-  - 211 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14.8 under emulation, 125% scaling).
-  - Comparison table, with invented polls: no empty space at 1240, 1512 and 1900 pixels wide on macOS, or maximised on Windows. v0.9.0 left 663 pixels empty at 1900. At 980 × 620 it still scrolls.
-  - Opening size: four launches in a row on Windows were fully on screen at 1318 × 680, the most that screen allows. On macOS it opened at 1570 × 820, fully on a 1728 × 1117 screen.
-  - The macOS checks used Tk 9.0.3 and Tk 8.6.16, taken from the published Mac app.
-  - On real Ruckus polls collected earlier, v0.9.0 cut off most switch names at every width. All of them fit at the new opening size. A screen 1512 pixels wide opens the app at 1448, which cut off one name. A screen 1440 wide opens it at 1376, which cut off up to three. Very long VLAN and MAC lists are still clipped, and selecting a row shows them in full.
-- Started from a background shell, Tk can place the Mac window mostly below the screen. The published app opened normally does not, so check positions that way.
-- Not tested: Windows scaling other than 125%, which is covered by unit tests only.
-- Committed on `fix/wide-windows` at `fdb7d5c`, and released in v0.9.1. See the checkpoint above.
-
-## Active checkpoint, v0.9.0 release, 22 December 2026
-
-- Reece asked Claude to push the feature branch, make Windows and macOS builds and update the website. Asked which version, Reece chose v0.9.0 stable, which covers the merge into `main`, the tag, the GitHub release and the website update.
-- `feature/compare-polls` was pushed at `50b5942`. Version, workflow default, build usage text, README and release notes agree on 0.9.0.
-- Checked on Windows 11 before the merge, using x64 Python 3.14.8 under emulation on the local ARM64 guest at 125% scaling:
-  - All 209 tests pass, and they pass on macOS ARM64 too.
-  - The app was driven through save, reopen and compare at 1240 × 820 and 980 × 620 with no callback errors.
-  - The real Windows file dialogs opened and saved a poll. They added the `.json` extension and handled a path containing `£`.
-  - The packaged x64 EXE built, passed its startup check and contains the new modules.
-- A capture taller than the guest's screen showed a white strip. It was only the part off the screen, and it painted normally once moved into view.
-- `main` was fast-forwarded to the branch. `main`, the branch and annotated tag `v0.9.0` were pushed together at `40475ae`.
-- [Native run 51178062098](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51178062098) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 209 tests and started the packaged app with the correct update target.
-- Published at 21:53 UTC on 22 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.0 for the right processor. The published Apple Silicon app passed its startup check on this Mac.
-- The updater in v0.8.0 and v0.8.1 offers v0.9.0 for all three packages. v0.8.1 downloaded and verified the Apple Silicon DMG.
-- Evidence is in the ignored `dist/release/v0.9.0/`.
-- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.0 at 21:55 UTC, from website commit `dc4298d`. It adds a Compare polls section and a screenshot made from invented sample data.
-- Not tested: live switches. The published Windows EXE and Intel DMG were started only by their build jobs.
-- **Next action:** compare two live polls around the next real cutover. Then agree with Reece which open findings to take on.
-- The save and compare polls checkpoint is now in `PROJECT_STATE_ARCHIVE.md`. Still open from it, suggested but not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison. HP and Cisco comparisons have not been tried with real output.
+- The v0.9.1 and v0.9.0 release checkpoints, and the one for comparison columns and opening size, are now in `PROJECT_STATE_ARCHIVE.md`. Still open from them:
+  - The v0.9.0 next action: compare two live polls around the next real cutover, then agree with Reece which open findings to take on.
+  - Suggested but not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison.
+  - HP and Cisco comparisons have not been tried with real output, and Windows scaling other than 125% is covered by unit tests only.
