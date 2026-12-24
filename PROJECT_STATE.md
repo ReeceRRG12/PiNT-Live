@@ -6,7 +6,7 @@
 - **Current deliverable** is the stable v0.9.4 maintenance release on GitHub: more complete switch data, a warning when it is incomplete, and faster exports.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.4 manually. The website still shows v0.9.3. Its update is drafted and needs Reece's approval.
+- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.4 manually. The website shows v0.9.4.
 - **Next, not agreed:** findings 19 and 1, as described under the remaining review findings. Open findings for Codex are listed below.
 
 ## Active checkpoint, v0.9.4 release, 24 December 2026
@@ -25,8 +25,8 @@
 - The updater in v0.8.0, v0.8.1 and v0.9.0 to v0.9.3 offers v0.9.4 for all three packages. v0.9.3 downloaded and verified the Apple Silicon DMG.
 - Not tested: live switches and a real Windows DHCP server.
 - Evidence and the script that checks the published files are in the ignored `dist/release/v0.9.4/`.
-- **Website, drafted and not published:** `site_update.py` in that folder updates the homepage card, the Live page and the 24 December card, and corrects the DHCP advice. It was applied to a copy of website commit `11612b9`, where all four page checks passed.
-- **Next action:** Reece to approve the website push. Then run the script on `~/PiNetworkTools.com`, repeat the page checks, publish, verify the live pages and record it here.
+- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.4 at 01:58 UTC, from website commit `75d99c3`, after Reece approved it separately. It also corrects the DHCP advice on the Live page. All 24 live files match that commit, and the new parts work in Chrome at 1280 and 390 px.
+- **Next action:** none for this release. Next work, once Reece agrees: findings 19 and 1, described in the next checkpoint.
 
 ## Checkpoint, remaining review findings, 24 December 2026
 
