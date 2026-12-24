@@ -34,7 +34,7 @@ PiNT Live has a completely new interface. Polling, Excel exports and saved polls
 
 ### Changed
 
-- Update checks are now in **Settings**. **Check automatically on launch** has become **Check for updates when PiNT Live opens**, and keeps the choice you made.
+- Update checks are now in **Settings**. **Check automatically on launch** has become **Check when PiNT Live opens**, and keeps the choice you made.
 - The MAC address total counts each address once. It used to count every entry in the MAC tables, so a device was counted again on each switch that could see it.
 - Messages about failed connections are shorter, because the switch is named beside them.
 - PiNT Live is now built with Qt, so the downloads are slightly larger. **Settings → Licences** has the licences of everything included.

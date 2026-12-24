@@ -22,7 +22,7 @@
 - **Decision, PySide6 6.9.3 for release builds:** it is the newest version whose Mac files all run on macOS 12. From 6.10 some need macOS 13 or 15. The project's own `.venv` has 6.11.3, because Python 3.14 needs it. Release builds stay on Python 3.12.
 - **19, Ruckus neighbours:** the collector now asks for `show fdp neighbors detail`, the FastIron command that lists CDP and FDP neighbours. The parser follows the layouts in the FastIron 08.0.30 and 08.0.60 references.
 - **1 and 4, HP/Aruba:** trunk members keep their own port names and show the VLANs of their trunk. The trunk has a row with its MACs, and is listed as a LAG. Older saved polls get the same treatment when opened, so comparisons still match. A VLAN column in the MAC table is read.
-- **Packages:** `PiNT_Live.spec` leaves out the parts of Qt the app does not use. `scripts/licences.py` gathers every bundled licence for **Settings → Licences**, and stops the build if one is missing. Test builds are 43.7 MB for Apple Silicon and 38.2 MB for Windows. The v0.9.4 downloads are 34 to 36 MB.
+- **Packages:** `PiNT_Live.spec` leaves out the parts of Qt the app does not use. `scripts/licences.py` gathers every bundled licence for **Settings → Licences**, and stops the build if one is missing. The downloads are 36.4 MB for Windows, 40.7 MB for Apple Silicon and 43.2 MB for Intel. The v0.9.4 ones are 34 to 36 MB.
 - **Workflow:** a manual run can now build from a branch, to try the packages before tagging. It cannot publish.
 - **Independent review:** a second Claude agent tested the new interface with scripts of its own. It found no crash, hang or leaked credentials, but 12 bugs. All are fixed and gone when its scripts are run again. Each fix has a test that fails on the code it reviewed. The main ones:
   - Results could be lost without a question.
@@ -40,19 +40,18 @@
   - All 102 real Ruckus switch results read exactly as in v0.9.4. They also go through every page of the new interface, saving, comparing and exporting without an error (counts only). Searching them for each VLAN and LAG finds the right ports, 146 of 146.
   - The real window on macOS and on Windows 11 at 125%, in both themes. Every page fits at 1000 x 560, with 226 switches in the list. Stopping, closing and quitting part-way through a poll all end cleanly. With unsaved results, real clicks on the close button ask once on both systems, and cancelling keeps them.
   - A packaged Mac app with a test script inside polled made-up switches over real SSH, then saved, exported with raw output, compared and reopened the results. The packaged apps on both systems pass their start check with no Qt messages. The tests, the real polls, the window on Windows, both packages and the self-driving app were run again on the final code. The other checks here were made before the last fixes.
-- **Not tested:** live switches, real Windows DHCP exports, any Mac older than macOS 15 and Windows 10. The Intel Mac package, and Windows with the release versions, have not been built yet.
+  - Trial builds from the branch, [run 51615613835](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51615613835): 339 tests passed on Windows x64, Apple Silicon and Intel, and each package passed its start check. The EXE and the Apple Silicon app were then opened on screen, and closed cleanly. The Intel app was only started by its build job.
+- **Not tested:** live switches, real Windows DHCP exports, any Mac older than macOS 15 and Windows 10.
 - Two builds at once on this Mac failed: they share PyInstaller's cache, and `hdiutil verify` found the image still in use. Each passed when run alone.
 - Ideas, not agreed:
   - Netmiko waits its three quiet seconds twice for each Ruckus command, so a switch takes about 45 seconds, the same as in v0.9.4. Ending the wait at the prompt would be much quicker, once proven on a real switch.
   - Remember the size and position of the window.
 - The ignored `dist/release/v1.0.0/` holds the release page text, the script that checks the published files, the website update script and its pictures. The website draft passes that site's own checks. Its `checks/` folder has the scripts behind the checks above. The `.dmg` in `dist/release/` is a local test build and must never be published. The Windows checks also left `build/win-check` here and `%TEMP%\pint100` in the virtual machine. Delete both after the release.
 - **Next action, approved:**
-  1. Commit the branch, staging files by name. Leave out `.DS_Store`.
-  2. Push the branch and build it without publishing: `gh workflow run desktop-release.yml --ref feature/qt-interface -f tag=v1.0.0 -f ref=feature/qt-interface`. Open the Windows EXE and the Apple Silicon app it makes.
-  3. Fast-forward `main`, then push it with the annotated tag `v1.0.0`. The workflow publishes the release.
-  4. Replace the text of the GitHub release with `release-page.md`, then run `verify.py`.
-  5. Apply `site_update.py` to a fresh copy of the website, run its checks, publish and check the live pages.
-  6. Record the results here.
+  1. Fast-forward `main`, then push it with the annotated tag `v1.0.0`. The workflow publishes the release.
+  2. Replace the text of the GitHub release with `release-page.md`, then run `verify.py`.
+  3. Apply `site_update.py` to a fresh copy of the website, run its checks, publish and check the live pages.
+  4. Record the results here.
 
 ## Active checkpoint, v0.9.4 release, 24 December 2026
 

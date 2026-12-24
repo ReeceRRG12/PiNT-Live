@@ -55,7 +55,7 @@ These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or
 
 If you have v0.8.0 to v0.9.4, you can get v1.0.0 from **About → Check for updates**. If you have v0.7.0 or earlier, download and install v1.0.0 manually first. From v1.0.0 on, updates are in **Settings**:
 
-1. Open **Settings** and select **Check for updates**. **Check for updates when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
+1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
 3. Follow progress or choose **Cancel**. A stalled connection may take a few seconds to stop. Choose a local folder that supports download security metadata and hard links, such as Downloads on NTFS or APFS. Existing files are never replaced.
 4. When verification completes, the app shows the saved path. Export any results you want to keep and quit PiNT Live. On Windows, launch the new portable EXE yourself. On macOS, open the DMG in Finder and drag PiNT Live into Applications. Follow your system's security prompts.
