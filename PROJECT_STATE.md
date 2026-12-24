@@ -6,7 +6,7 @@
 - **Current deliverable** is the stable v0.9.4 maintenance release on GitHub: more complete switch data, a warning when it is incomplete, and faster exports.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release approved and prepared.** The next checkpoint says how far it has got. The website shows v0.9.3 until Reece approves its update.
+- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.4 manually. The website still shows v0.9.3. Its update is drafted and needs Reece's approval.
 - **Next, not agreed:** findings 19 and 1, as described under the remaining review findings. Open findings for Codex are listed below.
 
 ## Active checkpoint, v0.9.4 release, 24 December 2026
@@ -18,7 +18,15 @@
   - On Tk 8.6, the setup dialogs fit, and closing or quitting part-way through an export leaves a complete workbook.
   - The build script packaged the Apple Silicon app and passed its start check.
 - A poll saved by an earlier version, compared with a new one, shows the details it missed as changes. For example, every Cisco VLAN is listed as added. The release notes say so.
-- **Next action:** fast-forward `main` to the release commit, push it with annotated tag `v0.9.4`, then verify the run and the six downloads. After that, ask Reece before pushing the website update. The Live page still suggests a Reservations list from the DHCP console, so change that with it.
+- `main` was fast-forwarded to `a56958e` and pushed together with annotated tag `v0.9.4`, at 01:48 UTC. The branch `fix/remaining-review-findings` is local only and holds nothing that is not on `main`.
+- [Native run 51485749742](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51485749742) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 257 tests and started the packaged app with Paramiko 3.5.1 and the correct update target.
+- Published at 01:53 UTC on 24 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.4 for the right processor.
+- The published Windows EXE was opened on screen at 125% scaling: 1666 × 897, fully on screen, and it closed cleanly. The published Apple Silicon app passed its start check here but was not opened by hand. The Intel app was started only by its build job.
+- The updater in v0.8.0, v0.8.1 and v0.9.0 to v0.9.3 offers v0.9.4 for all three packages. v0.9.3 downloaded and verified the Apple Silicon DMG.
+- Not tested: live switches and a real Windows DHCP server.
+- Evidence and the script that checks the published files are in the ignored `dist/release/v0.9.4/`.
+- **Website, drafted and not published:** `site_update.py` in that folder updates the homepage card, the Live page and the 24 December card, and corrects the DHCP advice. It was applied to a copy of website commit `11612b9`, where all four page checks passed.
+- **Next action:** Reece to approve the website push. Then run the script on `~/PiNetworkTools.com`, repeat the page checks, publish, verify the live pages and record it here.
 
 ## Checkpoint, remaining review findings, 24 December 2026
 
