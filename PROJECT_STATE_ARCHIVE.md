@@ -2,6 +2,35 @@
 
 Oldest entries moved word for word from `PROJECT_STATE.md`, newest first.
 
+## Active checkpoint, v0.9.3 release, 24 December 2026
+
+- Reece asked Claude on 23 December 2026 to merge the SSH fixes into `main` and release v0.9.3. The website update was not named, so Reece approved it separately on 24 December.
+- A maintenance release of the SSH fixes below. Version, workflow default, build usage text, README and release notes agree on 0.9.3.
+- Checked before the merge, from a clean export of `90128a7`: all 227 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14 under emulation), including logins to a server limited to older algorithms. Packaged builds made on both start and report 0.9.3 with Paramiko 3.5.1. On Windows, eight real connection failures each gave the right message.
+- The first packaged start on Windows ran past its 90-second limit while the Mac was heavily loaded. Timed straight afterwards, v0.9.3 took 39 and 41 seconds and the published v0.9.2 took 64, so the load was the cause.
+- `main` was fast-forwarded to `90128a7` and pushed together with annotated tag `v0.9.3`. The branch `fix/older-ssh-switches` is local only and holds nothing that is not on `main`.
+- [Native run 51471618014](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51471618014) passed first time on Windows x64, Apple Silicon and Intel Mac. These are the first builds to use the exact library versions. Each passed 227 tests and started the packaged app with Paramiko 3.5.1 and the correct update target.
+- Published at 00:26 UTC on 24 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.3 for the right processor.
+- The published Apple Silicon app was also opened on screen. A laptop crash cut short the same check of the published Windows EXE, so only its build job has started that file. The Windows package built here from the same commit did start, as above.
+- The updater, unchanged since v0.8.0, offers v0.9.3 to v0.8.0, v0.8.1, v0.9.0, v0.9.1 and v0.9.2 for all three packages. It downloaded and verified the Apple Silicon DMG.
+- Evidence is in the ignored `dist/release/v0.9.3/`.
+- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.3 at 01:02 UTC, from website commit `d7b3e2b`. It has its own 24 December card. No screenshot changed. The commit matches the checked draft exactly, and every GitHub link on the Live page responds.
+- GitHub warns that the workflow's actions target Node.js 20 and now run on Node.js 24. They worked, so newer versions can wait for the next workflow change.
+- Not tested: live switches. The published Windows EXE and Intel DMG were started only by their build jobs.
+- **Next action:** none for this release. A login to a real older switch would confirm the main fix. For findings 24 to 30, see the checkpoint above.
+
+## Checkpoint, SSH fixes, 23 December 2026
+
+- Reece asked Claude to fix findings 22 and 23 from the review below, then to commit the work. No merge, push or release was part of either request.
+- **22, older switches:** `pyproject.toml` now needs `paramiko>=3.5.1,<4`. Packaged builds install the exact versions in `scripts/build-constraints.txt`, which are those v0.9.2 was built with apart from Paramiko. The packaged smoke test reports the bundled Paramiko version and fails if the older algorithms are missing.
+- **Decision:** Paramiko 3.5.1, not 4.0.0 as the review suggested, because 4.0.0 removed DSA host keys. The FastIron 08.0.60 guide says a plain `crypto key generate` creates a DSA key. Both versions have the low-severity advisory CVE-2026-44405, which is about the SHA-1 support these switches need. Modern algorithms are still preferred.
+- **23, error messages:** `core/session.py` now reports the error behind Netmiko's timeout: timed out, refused, name not found, closed before login, SSH setup not finished, or the library's own reason, such as no acceptable kex algorithm. Telnet uses the same wording.
+- Verified on macOS ARM64 with the exact versions: 227 tests pass, 3 of them new. OpenSSH limited to six older algorithm sets, including 2960-X and ProCurve style ones, reaches the password check every time, and so does a DSA-only server. Paramiko 5.1.0 fails all six. Twelve real failures on this Mac give the right message, and a poll of a fake Ruckus switch is unchanged. The exact versions are available for all three release targets on Python 3.12. A packaged Apple Silicon build from this code passed the smoke test with Paramiko 3.5.1, and the same check rejects 5.1.0.
+- The project `.venv` now has the same versions.
+- Not tested: live switches.
+- Committed on `fix/older-ssh-switches` at `4f6f2a0`, with the review entry below, and released in v0.9.3. See the checkpoint above.
+- Still worth doing: a login to a real older switch.
+
 ## Active checkpoint, v0.9.2 release, 23 December 2026
 
 - Reece approved releasing v0.9.2 on 22 December 2026, after Claude set out what that covers: committing the LAG fix, merging it and the table widths into `main`, new Windows and Mac builds on GitHub, and the website update.

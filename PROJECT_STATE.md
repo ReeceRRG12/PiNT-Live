@@ -3,15 +3,16 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable** is v1.0.0: a new interface built with Qt, and fixes for neighbours on Ruckus and trunks on HP/Aruba.
+- **Current deliverable** is the stable v1.0.0 release on GitHub: a new interface built with Qt, and fixes for neighbours on Ruckus and trunks on HP/Aruba.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads, checksums and website are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches. v1.0.0 needs macOS 12 or later, or Windows 10 version 1809 or later.
-- **Release under way.** Reece approved v1.0.0 on 24 December 2026: the commit, trial builds on GitHub, publishing and the website update. Until those results are recorded here, treat v0.9.4 as the published version.
+- **Release complete.** Users on v0.8.0 or later can update from **About → Check for updates**. Users on v0.7.0 or earlier install v1.0.0 manually. macOS 11 users stay on v0.9.4. The website shows v1.0.0.
+- **Next, not agreed:** poll one real ICX with v1.0.0, to confirm the new neighbour command. After that, the ideas in the checkpoint below and the open findings for Codex.
 
 ## Active checkpoint, v1.0.0 with a new interface, 24 December 2026
 
 - Reece asked Claude for a 1.0 release with a big interface overhaul, to look like a real professional product. Reece chose to rebuild the interface in Qt (PySide6), and to fix findings 19 and 1 in the same release. Polling, exports and saved polls keep working as they did.
-- **Status:** finished on the branch `feature/qt-interface`, cut from `ea3471f`. Reece approved the whole release on 24 December 2026. Version, workflow default, build usage text, README, screenshots and release notes agree on 1.0.0.
+- **Status:** released. Reece approved the commit, the trial builds, publishing and the website update together on 24 December 2026. Version, workflow default, build usage text, README, screenshots and release notes agree on 1.0.0.
 - **Where things are now:**
   - `core/workspace.py` holds the switch list, the logins, the results and the jobs for a poll, with no interface code. A headless CLI can use it as it is (finding 16).
   - `port_rows.py` joins each port to its MACs, addresses, LAG and neighbours, and does the searching.
@@ -41,17 +42,21 @@
   - The real window on macOS and on Windows 11 at 125%, in both themes. Every page fits at 1000 x 560, with 226 switches in the list. Stopping, closing and quitting part-way through a poll all end cleanly. With unsaved results, real clicks on the close button ask once on both systems, and cancelling keeps them.
   - A packaged Mac app with a test script inside polled made-up switches over real SSH, then saved, exported with raw output, compared and reopened the results. The packaged apps on both systems pass their start check with no Qt messages. The tests, the real polls, the window on Windows, both packages and the self-driving app were run again on the final code. The other checks here were made before the last fixes.
   - Trial builds from the branch, [run 51615613835](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51615613835): 339 tests passed on Windows x64, Apple Silicon and Intel, and each package passed its start check. The EXE and the Apple Silicon app were then opened on screen, and closed cleanly. The Intel app was only started by its build job.
-- **Not tested:** live switches, real Windows DHCP exports, any Mac older than macOS 15 and Windows 10.
+- **Not tested:** live switches, real Windows DHCP exports, any Mac older than macOS 15 and Windows 10. A login to a real older switch would still confirm the SSH fixes in v0.9.3.
 - Two builds at once on this Mac failed: they share PyInstaller's cache, and `hdiutil verify` found the image still in use. Each passed when run alone.
 - Ideas, not agreed:
   - Netmiko waits its three quiet seconds twice for each Ruckus command, so a switch takes about 45 seconds, the same as in v0.9.4. Ending the wait at the prompt would be much quicker, once proven on a real switch.
   - Remember the size and position of the window.
-- The ignored `dist/release/v1.0.0/` holds the release page text, the script that checks the published files, the website update script and its pictures. The website draft passes that site's own checks. Its `checks/` folder has the scripts behind the checks above. The `.dmg` in `dist/release/` is a local test build and must never be published. The Windows checks also left `build/win-check` here and `%TEMP%\pint100` in the virtual machine. Delete both after the release.
-- **Next action, approved:**
-  1. Fast-forward `main`, then push it with the annotated tag `v1.0.0`. The workflow publishes the release.
-  2. Replace the text of the GitHub release with `release-page.md`, then run `verify.py`.
-  3. Apply `site_update.py` to a fresh copy of the website, run its checks, publish and check the live pages.
-  4. Record the results here.
+- **Released:**
+  - `main` was fast-forwarded to `fa5a6c5` and pushed together with annotated tag `v1.0.0`, at 15:39 UTC. The code is the same as in the trial builds. The branch `feature/qt-interface` is also on GitHub and holds nothing that is not on `main`.
+  - [Native run 51616689730](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51616689730) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 339 tests and started the packaged app with Qt 6.9.3, Paramiko 3.5.1 and the correct update target.
+  - Published at 15:46 UTC on 24 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 1.0.0 for the right processor.
+  - The published Windows EXE was opened on screen at 125% scaling: 1696 x 883, fully on screen. Its pages opened and it closed cleanly. The published Apple Silicon app was also opened on screen and quit cleanly. The Intel app was started only by its build job.
+  - The updater in v0.8.0, v0.8.1 and v0.9.0 to v0.9.4 offers v1.0.0 for all three packages. v0.9.4 downloaded and verified the Apple Silicon DMG.
+  - [PiNetworkTools.com](https://pinetworktools.com/live) went live with v1.0.0 at 15:48 UTC, from website commit `1f0b9d3`. All 32 live files match that commit, and the new parts work in Chrome at 1280 and 390 px. The homepage's launch link still leads to PiNT Desktop 2.0.0. That is left for Reece to decide.
+- GitHub warns that the workflow's actions target Node.js 20 and now run on Node.js 24. They work. Newer versions can go in with the next workflow change, tried with a branch build first.
+- Evidence, the check scripts and the script that checks the published files are in the ignored `dist/release/v1.0.0/`.
+- **Next action:** none for this release.
 
 ## Active checkpoint, v0.9.4 release, 24 December 2026
 
@@ -97,35 +102,6 @@
 - Idea, not agreed: Ruckus commands still wait for three quiet seconds each, about 21 of the 27 seconds a small switch takes. The prompt could end that wait early, once this is proven on a real switch.
 - The work was done on the local branch `fix/remaining-review-findings`, cut from `de2d68a`, and goes out in v0.9.4.
 - **Next action:** Reece to agree whether 19 and 1 come next.
-
-## Active checkpoint, v0.9.3 release, 24 December 2026
-
-- Reece asked Claude on 23 December 2026 to merge the SSH fixes into `main` and release v0.9.3. The website update was not named, so Reece approved it separately on 24 December.
-- A maintenance release of the SSH fixes below. Version, workflow default, build usage text, README and release notes agree on 0.9.3.
-- Checked before the merge, from a clean export of `90128a7`: all 227 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14 under emulation), including logins to a server limited to older algorithms. Packaged builds made on both start and report 0.9.3 with Paramiko 3.5.1. On Windows, eight real connection failures each gave the right message.
-- The first packaged start on Windows ran past its 90-second limit while the Mac was heavily loaded. Timed straight afterwards, v0.9.3 took 39 and 41 seconds and the published v0.9.2 took 64, so the load was the cause.
-- `main` was fast-forwarded to `90128a7` and pushed together with annotated tag `v0.9.3`. The branch `fix/older-ssh-switches` is local only and holds nothing that is not on `main`.
-- [Native run 51471618014](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51471618014) passed first time on Windows x64, Apple Silicon and Intel Mac. These are the first builds to use the exact library versions. Each passed 227 tests and started the packaged app with Paramiko 3.5.1 and the correct update target.
-- Published at 00:26 UTC on 24 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.3 for the right processor.
-- The published Apple Silicon app was also opened on screen. A laptop crash cut short the same check of the published Windows EXE, so only its build job has started that file. The Windows package built here from the same commit did start, as above.
-- The updater, unchanged since v0.8.0, offers v0.9.3 to v0.8.0, v0.8.1, v0.9.0, v0.9.1 and v0.9.2 for all three packages. It downloaded and verified the Apple Silicon DMG.
-- Evidence is in the ignored `dist/release/v0.9.3/`.
-- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.3 at 01:02 UTC, from website commit `d7b3e2b`. It has its own 24 December card. No screenshot changed. The commit matches the checked draft exactly, and every GitHub link on the Live page responds.
-- GitHub warns that the workflow's actions target Node.js 20 and now run on Node.js 24. They worked, so newer versions can wait for the next workflow change.
-- Not tested: live switches. The published Windows EXE and Intel DMG were started only by their build jobs.
-- **Next action:** none for this release. A login to a real older switch would confirm the main fix. For findings 24 to 30, see the checkpoint above.
-
-## Checkpoint, SSH fixes, 23 December 2026
-
-- Reece asked Claude to fix findings 22 and 23 from the review below, then to commit the work. No merge, push or release was part of either request.
-- **22, older switches:** `pyproject.toml` now needs `paramiko>=3.5.1,<4`. Packaged builds install the exact versions in `scripts/build-constraints.txt`, which are those v0.9.2 was built with apart from Paramiko. The packaged smoke test reports the bundled Paramiko version and fails if the older algorithms are missing.
-- **Decision:** Paramiko 3.5.1, not 4.0.0 as the review suggested, because 4.0.0 removed DSA host keys. The FastIron 08.0.60 guide says a plain `crypto key generate` creates a DSA key. Both versions have the low-severity advisory CVE-2026-44405, which is about the SHA-1 support these switches need. Modern algorithms are still preferred.
-- **23, error messages:** `core/session.py` now reports the error behind Netmiko's timeout: timed out, refused, name not found, closed before login, SSH setup not finished, or the library's own reason, such as no acceptable kex algorithm. Telnet uses the same wording.
-- Verified on macOS ARM64 with the exact versions: 227 tests pass, 3 of them new. OpenSSH limited to six older algorithm sets, including 2960-X and ProCurve style ones, reaches the password check every time, and so does a DSA-only server. Paramiko 5.1.0 fails all six. Twelve real failures on this Mac give the right message, and a poll of a fake Ruckus switch is unchanged. The exact versions are available for all three release targets on Python 3.12. A packaged Apple Silicon build from this code passed the smoke test with Paramiko 3.5.1, and the same check rejects 5.1.0.
-- The project `.venv` now has the same versions.
-- Not tested: live switches.
-- Committed on `fix/older-ssh-switches` at `4f6f2a0`, with the review entry below, and released in v0.9.3. See the checkpoint above.
-- Still worth doing: a login to a real older switch.
 
 ## Checkpoint, full code review, 23 December 2026
 
