@@ -209,5 +209,116 @@ class CiscoParserTests(unittest.TestCase):
         self.assertEqual(parse(raw).interfaces[1].untagged_vlan, "")
 
 
+class CiscoMacTableTests(unittest.TestCase):
+    """Each model lays this table out differently. The addresses are made up."""
+
+    def _parse(self, table):
+        raw = _raw()
+        raw.mac_table_output = table
+        data = parse(raw)
+        return [(entry.vlan, entry.mac, entry.entry_type, entry.port) for entry in data.mac_table], data.warnings
+
+    def test_every_known_layout_gives_the_port(self):
+        for layout, table, expected in [
+            ("fixed switches", """
+Vlan    Mac Address       Type        Ports
+----    -----------       --------    -----
+ All    0100.0ccc.cccc    STATIC      CPU
+ All    0011.2233.4400    STATIC      CPU
+  20    aabb.cc11.2233    DYNAMIC     Gi1/0/3
+  20    aabb.cc11.2234    STATIC      Drop
+""", [("20", "AABB.CC11.2233", "Dynamic", "Gi1/0/3")]),
+            ("Catalyst 6500", """
+Legend: * - primary entry
+        R - router's gateway mac address entry
+      vlan   mac address    type   learn    age                 ports
+-----+----+---------------+-------+-----+----------+-----------------------------
+ *       20 aabb.cc11.2233  dynamic  Yes        5     Po1
+   R     20 0011.2233.4400   static   No       -      Router
+         30 aabb.cc11.2234  dynamic  Yes      280     Te1/1/9
+""", [("20", "AABB.CC11.2233", "Dynamic", "Po1"), ("30", "AABB.CC11.2234", "Dynamic", "Te1/1/9")]),
+            ("Catalyst 4500", """
+Unicast Entries
+ vlan     mac address     type        protocols               port
+---------+---------------+--------+---------------------+-------------------------
+  20      aabb.cc11.2233   dynamic ip,ipx,assigned,other Port-channel15
+  20      aabb.cc11.2234   dynamic ip,ipv6 GigabitEthernet1/48
+  20      0011.2233.4400    static ip,ipx,assigned,other Switch
+Multicast Entries
+ vlan     mac address     type    ports
+---------+---------------+-------+--------------------------------------------
+  20      ffff.ffff.ffff   system Gi1/1,Gi1/2,Gi1/3,Gi1/4,Gi1/5,Gi1/6
+                                  Gi1/7,Po15,Switch
+""", [("20", "AABB.CC11.2233", "Dynamic", "Po15"), ("20", "AABB.CC11.2234", "Dynamic", "Gi1/48")]),
+            ("older models", """
+Destination Address  Address Type  VLAN  Destination Port
+-------------------  ------------  ----  --------------------
+aabb.cc11.2233       Dynamic         20  FastEthernet0/3
+""", [("20", "AABB.CC11.2233", "Dynamic", "Fa0/3")]),
+        ]:
+            with self.subTest(layout=layout):
+                self.assertEqual(self._parse(table), (expected, []))
+
+    def test_entry_repeated_for_each_forwarding_engine_is_listed_once(self):
+        row = "      20 aabb.cc11.2233  dynamic  Yes      160     Po1\n"
+        entries, _ = self._parse(row + "*" + row[1:] + row.replace(" 20 ", " 30 "))
+        self.assertEqual([(vlan, port) for vlan, _, _, port in entries], [("20", "Po1"), ("30", "Po1")])
+
+    def test_static_entry_for_several_ports_is_listed_on_each(self):
+        entries, _ = self._parse("  20    02bf.0a01.0a14    STATIC      Gi1/0/1 Gi1/0/2\n")
+        self.assertEqual([port for *_, port in entries], ["Gi1/0/1", "Gi1/0/2"])
+
+    def test_unknown_layout_is_reported_rather_than_left_blank(self):
+        entries, warnings = self._parse(
+            "  20    aabb.cc11.2233    DYNAMIC     Gi1/0/3\n"
+            "  20    aabb.cc11.2234    DYNAMIC     -\n  20    aabb.cc11.2235    DYNAMIC     ?\n"
+        )
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(warnings, ["show mac address-table had 2 entries that could not be read"])
+
+
+class CiscoVlanNameTests(unittest.TestCase):
+    TABLE = """
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+1    default                          active    Gi1/0/3, Gi1/0/4
+10   USERS                            active    Gi1/0/5
+20   Not active yet                   active
+30   VLAN0030                         active
+40   GUEST                            act/lshut
+50   OLD                              suspended
+1002 fddi-default                     act/unsup
+"""
+
+    def _vlans(self, config, table=""):
+        raw = _raw(config)
+        raw.vlans_output = table
+        data = parse(raw)
+        return data, {vlan.vlan_id: vlan.name for vlan in data.vlans}
+
+    def test_names_missing_from_the_configuration_come_from_the_vlan_table(self):
+        # A VTP server or client leaves every VLAN out of its configuration.
+        data, vlans = self._vlans(_trunk_config("10,20,30,40"), self.TABLE)
+        self.assertEqual(vlans, {
+            "1": "default", "10": "USERS", "20": "Not active yet", "30": "", "40": "GUEST", "50": "OLD",
+        })
+        self.assertEqual(data.interfaces[0].untagged_vlan, "1 (default)")
+        self.assertEqual(
+            data.interfaces[0].tagged_vlans, "10 (USERS), 20 (Not active yet), 30, 40 (GUEST)",
+        )
+        self.assertEqual(data.interfaces[1].untagged_vlan, "20 (Not active yet)")
+
+    def test_configuration_supplies_what_the_vlan_table_does_not(self):
+        config = "vlan 10\n name STAFF\n!\nvlan 60-62,70\n!\nvlan internal allocation policy ascending\n!\n"
+        for table, expected in [
+            ("", {"10": "STAFF", "60": "", "61": "", "62": "", "70": ""}),
+            ("% Invalid input detected at '^' marker.", {"10": "STAFF", "60": "", "61": "", "62": "", "70": ""}),
+            ("10   USERS                            active\n",
+             {"10": "STAFF", "60": "", "61": "", "62": "", "70": ""}),
+        ]:
+            with self.subTest(table=table):
+                self.assertEqual(self._vlans(config, table)[1], expected)
+
+
 if __name__ == "__main__":
     unittest.main()

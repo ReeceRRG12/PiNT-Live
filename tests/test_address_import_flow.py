@@ -9,24 +9,15 @@ from openpyxl import Workbook, load_workbook
 
 from pint_live.arp import ArpEntry, ArpTable
 from pint_live.models import InterfaceEntry, MacEntry, ParsedSwitchData
-from pint_live.ui.app import PintLiveApp
 from pint_live.ui.sidebar import Sidebar
-
-
-def _app():
-    app = object.__new__(PintLiveApp)
-    app._arp_table = None
-    app._poll_results = []
-    app._polling = False
-    app._sidebar = Mock(dhcp_default_assignment="DHCP lease", include_raw_outputs=False)
-    app._results_table = Mock()
-    app._refresh_results = Mock()
-    return app
+from tests.test_retry_flow import _app, export_now
 
 
 class AddressImportFlowTests(unittest.TestCase):
     def setUp(self):
         self.app = _app()
+        self.app._sidebar = Mock(dhcp_default_assignment="DHCP lease", include_raw_outputs=False)
+        self.app._refresh_results = Mock()
         self.dialogs = self.enterContext(patch("pint_live.ui.app.messagebox"))
 
     def test_windows_text_and_arp_merge_then_export_the_displayed_assignments(self):
@@ -63,7 +54,7 @@ class AddressImportFlowTests(unittest.TestCase):
             )]
             output = root / "results.xlsx"
             with patch("pint_live.ui.app.filedialog.asksaveasfilename", return_value=str(output)):
-                self.app._export()
+                export_now(self.app)
             workbook = load_workbook(output)
             try:
                 sheet = workbook["test-switch"]

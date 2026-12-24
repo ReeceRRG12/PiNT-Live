@@ -4,8 +4,10 @@ from datetime import datetime
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from openpyxl import load_workbook
+from openpyxl.worksheet.worksheet import Worksheet
 
 from pint_live.arp import ArpEntry, ArpTable
 from pint_live.exporters.excel import export
@@ -207,6 +209,22 @@ class ExcelExportTests(unittest.TestCase):
                     self.assertEqual(
                         column("IP address"), [f"ip-{mac}" if mac in hosts else "" for mac in macs],
                     )
+
+    def test_long_output_does_not_rescan_the_sheet_for_every_line(self):
+        # ``max_row`` reads every cell, which made large exports take half a minute.
+        read, scans = Worksheet.max_row.fget, []
+        counted = property(lambda sheet: scans.append(sheet) or read(sheet))
+        counts = []
+        with tempfile.TemporaryDirectory() as directory, patch.object(Worksheet, "max_row", counted):
+            for size in (5, 200):
+                scans.clear()
+                device = ParsedSwitchData(
+                    host="10.0.0.1", interfaces=[_interface(port=f"1/1/{n}") for n in range(size)],
+                    lags=[LagEntry(str(n)) for n in range(size)], raw_outputs={"show version": "line\n" * size},
+                )
+                export([device] * 2, Path(directory) / "large.xlsx", include_raw_outputs=True)
+                counts.append(len(scans))
+        self.assertEqual(counts[0], counts[1])
 
     def test_empty_export_still_has_a_summary(self):
         with tempfile.TemporaryDirectory() as directory:

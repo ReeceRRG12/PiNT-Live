@@ -12,6 +12,7 @@ individual UI modules; this file only:
 
 from __future__ import annotations
 
+import gc
 import queue
 import sys
 import threading
@@ -87,6 +88,7 @@ class PintLiveApp(ctk.CTk):
         self._stop_event = threading.Event()
         self._search_after = None
         self._polling = False
+        self._exporting = False
 
         self._build_layout()
         assets.set_taskbar_icon(self)
@@ -246,8 +248,12 @@ class PintLiveApp(ctk.CTk):
     def _refresh_actions(self) -> None:
         """Enable the file actions that suit what is on screen."""
         ready = "normal" if self._poll_results and not self._polling else "disabled"
-        for button in (self._save_btn, self._compare_btn, self._export_btn):
+        for button in (self._save_btn, self._compare_btn):
             button.configure(state=ready)
+        self._export_btn.configure(
+            state="disabled" if self._exporting else ready,
+            text="Exporting…" if self._exporting else "Export to Excel",
+        )
         self._open_btn.configure(state="disabled" if self._polling else "normal")
 
     # ── Navigation ─────────────────────────────────────────────────────────
@@ -441,6 +447,8 @@ class PintLiveApp(ctk.CTk):
                     self._sidebar.set_progress(msg[1])
                 elif kind == "done":
                     self._on_poll_finished(msg[1], msg[2], msg[3], msg[4])
+                elif kind == "exported":
+                    self._on_export_finished(msg[1], msg[2])
         except queue.Empty:
             pass
         finally:
@@ -690,10 +698,8 @@ class PintLiveApp(ctk.CTk):
     # ── Export ─────────────────────────────────────────────────────────────
 
     def _export(self) -> None:
-        if self._polling or not self._poll_results:
+        if self._polling or self._exporting or not self._poll_results:
             return
-
-        arp_table = self._resolve_arp_for_export()
 
         stamp        = datetime.now().strftime("%Y%m%d_%H%M%S")
         default_name = f"pint_live_export_{stamp}.xlsx"
@@ -707,21 +713,43 @@ class PintLiveApp(ctk.CTk):
         if not path:
             return
 
+        # An address import changes the table in place, so export a copy of it.
+        arp_table = self._resolve_arp_for_export()
+        if arp_table is not None:
+            arp_table = ArpTable(entries=arp_table.entries)
+        self._exporting = True
+        self._refresh_actions()
+        # Python can collect garbage in any thread, and closed dialogs leave fonts
+        # behind. Once the window has gone, Tk holds a thread up for a second over
+        # each one, so nothing is collected until the workbook is written.
+        gc.disable()
+        # Not a daemon: closing the app waits for a complete workbook.
+        threading.Thread(target=self._export_worker, args=(
+            list(self._poll_results), Path(path), arp_table, self._sidebar.include_raw_outputs,
+        )).start()
+
+    def _export_worker(self, results, path: Path, arp_table, include_raw_outputs: bool) -> None:
+        """Write the workbook in the background; only the queue communicates with Tk."""
         try:
             saved = excel_exporter.export(
-                self._poll_results,
-                Path(path),
-                arp_table=arp_table,
-                include_raw_outputs=self._sidebar.include_raw_outputs,
+                results, path, arp_table=arp_table, include_raw_outputs=include_raw_outputs,
             )
-            message = f"Workbook saved:\n{saved}"
-            if self._sidebar.include_raw_outputs and not any(
-                switch.raw_outputs for switch in self._poll_results
-            ):
-                message += "\n\nSaved polls do not keep raw CLI output, so there are no raw sheets."
-            messagebox.showinfo("Export Complete", message)
         except Exception as exc:
-            messagebox.showerror("Export Failed", str(exc))
+            self._msg_queue.put(("exported", False, str(exc)))
+            return
+        message = f"Workbook saved:\n{saved}"
+        if include_raw_outputs and not any(switch.raw_outputs for switch in results):
+            message += "\n\nSaved polls do not keep raw CLI output, so there are no raw sheets."
+        self._msg_queue.put(("exported", True, message))
+
+    def _on_export_finished(self, saved: bool, message: str) -> None:
+        gc.enable()
+        self._exporting = False
+        self._refresh_actions()
+        if saved:
+            messagebox.showinfo("Export Complete", message)
+        else:
+            messagebox.showerror("Export Failed", message)
 
     def _resolve_arp_for_export(self) -> ArpTable | None:
         """Export the same combined address data shown in the results view."""

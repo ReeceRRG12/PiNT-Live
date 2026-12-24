@@ -23,6 +23,18 @@ def _raw(config, ports=("1/1/1", "1/1/20", "1/1/21"), lag_output=""):
     )
 
 
+class RuckusMacTableTests(unittest.TestCase):
+    def test_macs_in_an_unknown_layout_are_reported(self):
+        raw = _raw("")
+        raw.mac_table_output = (
+            "MAC-Address     Port  Type    VLAN\n0000.0000.0001  1/1/1 Dynamic 10\n"
+            "10  0000.0000.0002  1/1/20  Dynamic\n"
+        )
+        data = parse(raw)
+        self.assertEqual([entry.mac for entry in data.mac_table], ["0000.0000.0001"])
+        self.assertEqual(data.warnings, ["show mac-address had 1 entry that could not be read"])
+
+
 class RuckusVlanNameTests(unittest.TestCase):
     def test_vlan_names_are_read_in_full(self):
         for header, expected in [

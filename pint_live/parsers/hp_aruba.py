@@ -4,6 +4,7 @@ import re
 from typing import Optional
 
 from pint_live.models import InterfaceEntry, MacEntry, VlanEntry, ParsedSwitchData
+from pint_live.parsers.common import unread_macs
 
 
 # ---------------------------------------------------------------------------
@@ -36,20 +37,23 @@ def _parse_system(output: str, data: ParsedSwitchData) -> None:
 #
 #  Status and Counters - Port Status
 #
-#   Port    Type       | Intrusion  Enabled  Link    ActMode    SpDpx
-#   ------- ---------- + ---------  -------  ------  ---------  ------
-#   1       100/1000T  |  No        Yes       Down   1000FDx    1000FDx
-#   2       100/1000T  |  No        Yes       Up     1000FDx    1000FDx
-#   A1      1000T      |  No        Yes       Up     1000FDx    1000FDx
+#                           | Intrusion                           MDI  Flow Bcast
+#   Port         Type       | Alert     Enabled Status Mode       Mode Ctrl Limit
+#   ------------ ---------- + --------- ------- ------ ---------- ---- ---- -----
+#   1            100/1000T  | No        Yes     Up     1000FDx    MDIX off  0
+#   A8*          SFP+SR     | No        Yes     Up     10GigFD    NA   off  0
+#   E3                      | No        Yes     Down   .               off  0
+#
+# An asterisk marks a value set by RADIUS. An empty transceiver slot has no
+# type, and its mode is a dot or blank.
 
 _INTF_RE = re.compile(
-    r"^\s*(?P<port>\S+)\s+"
-    r"(?P<type>\S+)\s+\|\s+"
+    r"^\s*(?P<port>\S+?)\*?\s+"
+    r"(?:(?P<type>\S+)\s+)?\|\s+"
     r"(?P<intrusion>\S+)\s+"
     r"(?P<enabled>\S+)\s+"
-    r"(?P<link>Up|Down)\s+"
-    r"(?P<actmode>\S+)\s+"
-    r"(?P<spdpx>\S+)",
+    r"(?P<link>Up|Down)"
+    r"(?:\s+(?P<mode>\d\S*|Auto\S*))?",
     re.IGNORECASE,
 )
 
@@ -63,9 +67,7 @@ def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
         link_raw = m.group("link").capitalize()
         # If admin-disabled, override link state
         link = "Disabled" if enabled == "no" else link_raw
-        actmode = m.group("actmode")  # e.g. "1000FDx", "100HDx", "Auto"
-        # Split speed and duplex from actmode (e.g. "1000FDx" → speed=1000, duplex=Full)
-        speed, duplex = _split_actmode(actmode)
+        speed, duplex = _split_mode(m.group("mode") or "")
         data.interfaces.append(InterfaceEntry(
             port=m.group("port"),
             link=link,
@@ -78,13 +80,13 @@ def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
         ))
 
 
-def _split_actmode(actmode: str) -> tuple[str, str]:
-    """Parse '1000FDx' → ('1G', 'Full'), '100HDx' → ('100M', 'Half'), 'Auto' → ('Auto', 'Auto')."""
-    m = re.match(r"(\d+)(FDx|HDx)", actmode, re.IGNORECASE)
+def _split_mode(mode: str) -> tuple[str, str]:
+    """Parse '1000FDx' → ('1G', 'Full'), '100HDx' → ('100M', 'Half'), '10GigFD' → ('10G', 'Full')."""
+    m = re.match(r"(\d+)(Gig)?(FD|HD)", mode, re.IGNORECASE)
     if not m:
-        return actmode, ""
-    speed_mbps = int(m.group(1))
-    duplex = "Full" if m.group(2).upper() == "FDX" else "Half"
+        return mode, ""
+    speed_mbps = int(m.group(1)) * (1000 if m.group(2) else 1)
+    duplex = "Full" if m.group(3).upper() == "FD" else "Half"
     if speed_mbps >= 1000:
         speed = f"{speed_mbps / 1000:g}G"  # keeps 2.5G distinct from 2G
     else:
@@ -119,9 +121,11 @@ def _normalise_mac(mac: str) -> str:
 
 
 def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
+    skipped = []
     for line in output.splitlines():
         m = _MAC_RE.match(line)
         if not m:
+            skipped.append(line)
             continue
         data.mac_table.append(MacEntry(
             mac=_normalise_mac(m.group("mac")),
@@ -129,6 +133,7 @@ def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
             vlan="",        # HP's basic mac table has no VLAN column
             entry_type="Dynamic",
         ))
+    data.warnings += unread_macs("show mac-address", skipped)
 
 
 # ---------------------------------------------------------------------------

@@ -112,6 +112,30 @@ class ArpImportTests(unittest.TestCase):
         self.assertEqual(table.entries[0].ip, "192.0.2.2")
         self.assertEqual(table.entries[0].hostname, "printer")
 
+    def test_headings_from_common_arp_tables_are_recognised(self):
+        for ip, mac in [
+            ("Address", "Hardware Addr"), ("Internet Address", "Physical Address"),
+            ("Address", "HWaddress"), ("IP-Address", "MAC_Address"), (" ip address ", "Mac Address:"),
+        ]:
+            wb = Mock()
+            wb.active.iter_rows.return_value = iter([("Type", mac, ip), ("ARPA", "aabb.ccdd.eeff", "192.0.2.1")])
+            with self.subTest(ip=ip, mac=mac), patch("pint_live.arp.load_workbook", return_value=wb):
+                self.assertEqual(load_arp_xlsx(Path("arp.xlsx")).lookup("aabbccddeeff").ip, "192.0.2.1")
+
+    def test_mac_that_excel_stored_as_a_number_keeps_its_leading_zeros(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "arp.xlsx"
+            wb = Workbook()
+            for row in (["IP", "MAC"], ["192.0.2.1", 1122334455], ["192.0.2.2", 180000000012.0],
+                        ["192.0.2.3", 42], ["192.0.2.4", 1122334455.5], ["192.0.2.5", None]):
+                wb.active.append(row)
+            wb.save(path)
+            wb.close()
+            table = load_arp_xlsx(path)
+        self.assertEqual([(entry.ip, entry.mac) for entry in table.entries], [
+            ("192.0.2.1", "001122334455"), ("192.0.2.2", "180000000012"),
+        ])
+
     def test_validation_failures_always_close_workbook(self):
         for rows in ([], [("Wrong header",)]):
             with self.subTest(rows=rows):

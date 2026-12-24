@@ -55,6 +55,31 @@ class IncompleteCollectionTests(unittest.TestCase):
             ["show running-config returned nothing"],
         )
 
+    def test_configuration_without_its_last_line_is_reported(self):
+        for heading in ("Current configuration:", "Building configuration...\n\nCurrent configuration : 512 bytes"):
+            config = heading + "\n!\nhostname SW\n" + "!\n" * 10
+            with self.subTest(heading=heading):
+                self.assertEqual(collection_warnings({"show running-config": config + "end\n\n"}), [])
+                self.assertEqual(
+                    collection_warnings({"show running-config": config}),
+                    ["show running-config was cut short"],
+                )
+
+    def test_what_the_parser_could_not_read_is_reported_too(self):
+        def collect(connection, host, stop_requested):
+            parsed = _parsed(host)
+            parsed.raw_outputs = {"show running-config": ""}
+            parsed.warnings = ["show mac-address had 2 entries that could not be read"]
+            return parsed
+
+        results, _, _, _ = run_poll(
+            [_job("192.0.2.1", collect)], threading.Event(), 1, lambda *args, **kwargs: Mock(),
+            lambda text, level: None, lambda progress: None,
+        )
+        self.assertEqual(results[0].warnings, [
+            "show running-config returned nothing", "show mac-address had 2 entries that could not be read",
+        ])
+
     def test_partial_switch_is_kept_but_not_announced_as_a_success(self):
         def collect(connection, host, stop_requested):
             parsed = _parsed(host)

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from pint_live.arp import ArpEntry, ArpTable, normalise_assignment
+from pint_live.arp import ArpEntry, ArpTable, mac_cell_text, normalise_assignment
 
 
 class DhcpLoadError(Exception):
@@ -22,7 +22,7 @@ class DhcpLoadError(Exception):
 
 
 _EXPORT_HINT = (
-    "Use the DHCP console's Address Leases or Reservations > Export List, "
+    "Use the DHCP console's Address Leases > Export List, which includes reservations, "
     "a PowerShell Export-Csv file, or an Excel table with IP and MAC/ClientId columns. "
     "Native DHCP backups, netsh exports and XML are not supported."
 )
@@ -48,15 +48,19 @@ def _key(value) -> str:
     return re.sub(r"[^a-z0-9]", "", str(value).lower())
 
 
-def _cell(row, columns: dict[str, int], name: str) -> str:
+def _value(row, columns: dict[str, int], name: str):
     index = columns.get(name)
-    if index is None or index >= len(row) or row[index] is None:
-        return ""
-    return str(row[index]).strip()
+    return None if index is None or index >= len(row) else row[index]
 
 
-def _mac(value: str, *, client_id: bool = False) -> str:
+def _cell(row, columns: dict[str, int], name: str) -> str:
+    value = _value(row, columns, name)
+    return "" if value is None else str(value).strip()
+
+
+def _mac(value, *, client_id: bool = False) -> str:
     """Accept MACs and Ethernet (01 + MAC) client IDs, never arbitrary DUIDs."""
+    value = mac_cell_text(value)
     if not re.fullmatch(r"[0-9a-fA-F:.\-\s]+", value):
         return ""
     compact = re.sub(r"[:.\-\s]", "", value).lower()
@@ -139,9 +143,9 @@ def _table_from_rows(rows, path: Path, default: str) -> ArpTable:
         except ValueError:
             continue
         # Unique ID in DHCP console exports can also contain the Ethernet prefix.
-        mac = _mac(_cell(row, columns, "mac"), client_id=True)
+        mac = _mac(_value(row, columns, "mac"), client_id=True)
         if not mac:
-            mac = _mac(_cell(row, columns, "client_id"), client_id=True)
+            mac = _mac(_value(row, columns, "client_id"), client_id=True)
         if not mac:
             continue
         assignment, skip, uncertain = _assignment(row, columns, default)

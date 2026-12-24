@@ -4,6 +4,7 @@ import re
 from typing import Optional
 
 from pint_live.models import InterfaceEntry, LagEntry, MacEntry, NeighborEntry, VlanEntry, ParsedSwitchData
+from pint_live.parsers.common import unread_macs
 
 
 # ---------------------------------------------------------------------------
@@ -84,9 +85,11 @@ _MAC_RE = re.compile(
 
 
 def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
+    skipped = []
     for line in output.splitlines():
         m = _MAC_RE.match(line.strip())
         if not m:
+            skipped.append(line)
             continue
         data.mac_table.append(MacEntry(
             mac=m.group("mac").upper(),
@@ -94,6 +97,7 @@ def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
             vlan=m.group("vlan"),
             entry_type=m.group("type").capitalize(),
         ))
+    data.warnings += unread_macs("show mac-address", skipped)
 
 
 # ---------------------------------------------------------------------------

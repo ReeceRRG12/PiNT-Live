@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from netmiko import ConnectHandler
 from netmiko.exceptions import ReadTimeout
 from openpyxl import load_workbook
 
@@ -214,27 +215,87 @@ class CollectorCancellationTests(unittest.TestCase):
             ruckus.collect(connection, "10.0.0.1", lambda: True)
         connection.send_command.assert_not_called()
 
-    def test_ruckus_commands_use_timing_reader(self):
-        connection = Mock()
-        connection.send_command_timing.side_effect = [
-            "SW: Version 09.0.10h",
-            "interfaces",
-            "macs",
-            "lags",
-            "lldp neighbors",
-            "cdp neighbors",
-            "running config",
-        ]
 
-        raw = ruckus.collect(connection, "10.0.0.1")
+class RuckusCollectionTests(unittest.TestCase):
+    PROMPT = "\nSSH@SW-01 - Main Hall#"
 
-        self.assertEqual(raw.version_output, "SW: Version 09.0.10h")
-        self.assertEqual(raw.lldp_neighbors_output, "lldp neighbors")
-        self.assertEqual(raw.cdp_neighbors_output, "cdp neighbors")
-        self.assertEqual(connection.send_command_timing.call_count, 7)
+    def setUp(self):
+        self.enterContext(patch.object(ruckus, "_PAUSE_LIMIT", 0.3))
+
+    def _connection(self, replies):
+        """A switch whose replies arrive in pieces, one after each pause."""
+        # The installed driver, without a connection, so its own prompt handling is used.
+        connection = ConnectHandler(device_type="ruckus_fastiron", host="192.0.2.1", auto_connect=False)
+        connection.base_prompt = "SSH@SW-01 - Main Hall"
+        pieces = [list(reply) for reply in replies]
+        waiting = []
+
+        def send(command, **kwargs):
+            waiting[:] = pieces.pop(0)
+            return waiting.pop(0)
+
+        connection.send_command_timing = Mock(side_effect=send)
+        connection.send_command = Mock()
+        connection.read_channel = Mock(side_effect=lambda: waiting.pop(0) if waiting else "")
+        return connection
+
+    def _collect(self, replies):
+        connection = self._connection(replies)
+        return ruckus.collect(connection, "192.0.2.1"), connection
+
+    def test_commands_use_timing_reader(self):
+        names = ["version", "interfaces", "macs", "lags", "lldp", "cdp", "config"]
+        raw, connection = self._collect([[name + self.PROMPT] for name in names])
+
+        self.assertEqual(
+            [raw.version_output, raw.interfaces_output, raw.mac_table_output, raw.lag_output,
+             raw.lldp_neighbors_output, raw.cdp_neighbors_output, raw.running_config_output], names,
+        )
         connection.send_command.assert_not_called()
+        connection.read_channel.assert_not_called()     # nothing to wait for
         for call in connection.send_command_timing.call_args_list:
-            self.assertEqual(call.kwargs, {"last_read": 3.0, "read_timeout": 120})
+            self.assertEqual(call.kwargs, {"last_read": 3.0, "read_timeout": 120, "strip_prompt": False})
+
+    def test_output_that_pauses_is_read_to_the_end(self):
+        quick = [["ok" + self.PROMPT]]
+        raw, _ = self._collect(
+            quick * 2 + [["", "", "mac 1\nma", "", "c 2" + self.PROMPT]] + quick * 3
+            + [["Current configuration:\n", "vlan 10\n", "end" + self.PROMPT]],
+        )
+        self.assertEqual(raw.mac_table_output, "mac 1\nmac 2")
+        self.assertEqual(raw.lag_output, "ok")
+        self.assertEqual(raw.running_config_output, "Current configuration:\nvlan 10\nend")
+
+    def test_prompts_left_over_from_logging_in_do_not_end_the_first_command(self):
+        late = self.PROMPT + "skip-page-display" + self.PROMPT + "show version"
+        raw, _ = self._collect(
+            [[late + "\nCopyright", "", "\nSW: Version 09.0.10h" + self.PROMPT]] + [["ok" + self.PROMPT]] * 6,
+        )
+        self.assertTrue(raw.version_output.endswith("Copyright\nSW: Version 09.0.10h"))
+        self.assertEqual(raw.interfaces_output, "ok")
+
+    def test_message_printed_after_the_prompt_does_not_fail_the_switch(self):
+        message = "\nDynamic Log: port 1/1/1 up"
+        raw, _ = self._collect(
+            [["ok" + self.PROMPT]] + [["ports" + self.PROMPT + message]] + [["ok" + self.PROMPT]] * 5,
+        )
+        self.assertTrue(raw.interfaces_output.startswith("ports\n"))
+        self.assertEqual(raw.running_config_output, "ok")
+
+    def test_switch_that_stops_answering_is_retried_not_kept(self):
+        with self.assertRaises(ReadTimeout):
+            self._collect([["ok" + self.PROMPT], ["Port    Link"]])
+
+    def test_unrecognised_prompt_leaves_the_timing_in_charge(self):
+        raw, connection = self._collect([["version\nother#"], ["ports\nother#"]] + [["ok"]] * 5)
+        self.assertEqual(raw.interfaces_output, "ports\nother#")
+        self.assertEqual(connection.send_command_timing.call_count, 7)
+
+    def test_stop_is_honoured_while_waiting_for_a_paused_switch(self):
+        connection = self._connection([["version", "", "", ""]])
+        with self.assertRaises(PollCancelled):
+            ruckus.collect(connection, "192.0.2.1", Mock(side_effect=[False, False, True]))
+        connection.read_channel.assert_called_once()    # and not until the pause limit
 
 
 class RuckusParserTests(unittest.TestCase):

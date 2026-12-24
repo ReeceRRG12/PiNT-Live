@@ -131,6 +131,7 @@ class SavedPollTests(unittest.TestCase):
             ("missing time", [{key: value for key, value in switch.items() if key != "polled_at"}]),
             ("wrong type", [{**switch, "hostname": 7}]), ("bad port", [{**switch, "interfaces": [{"port": "1/1/1"}]}]),
             ("bad list", [{**switch, "warnings": "text"}]),
+            ("bad LAG", [{**switch, "lags": [{"lag_id": "one"}]}]),
         ]:
             with self.subTest(name):
                 self._document(switches=switches)

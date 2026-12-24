@@ -4,6 +4,7 @@ import re
 from typing import Optional
 
 from pint_live.models import InterfaceEntry, MacEntry, VlanEntry, ParsedSwitchData
+from pint_live.parsers.common import unread_macs
 
 
 # ---------------------------------------------------------------------------
@@ -88,31 +89,93 @@ def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
 # MAC address table  (show mac address-table)
 # ---------------------------------------------------------------------------
 #
+# The columns depend on the model. Most fixed switches print:
+#
 # Vlan    Mac Address       Type        Ports
 # ----    -----------       --------    -----
-#    1    0011.2233.4455    DYNAMIC     Gi1/0/1
+#  All    0100.0ccc.cccc    STATIC      CPU
 #   20    aabb.cc11.2233    DYNAMIC     Gi1/0/3
+#
+# Catalyst 6500, which repeats the table for each forwarding engine:
+#
+#      vlan   mac address    type   learn    age                 ports
+# *      20 aabb.cc11.2233  dynamic  Yes        5     Po1
+#    R   20 0011.2233.4455   static   No       -      Router
+#
+# Catalyst 4500:
+#
+#  vlan     mac address     type        protocols               port
+#   20      aabb.cc11.2233   dynamic ip,ipx,assigned,other Port-channel1
+#
+# Older models:
+#
+# Destination Address  Address Type  VLAN  Destination Port
+# aabb.cc11.2233       Dynamic         20  FastEthernet0/3
 
-_MAC_RE = re.compile(
-    r"^\s*(?P<vlan>\d+)\s+"
-    r"(?P<mac>[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4})\s+"
-    r"(?P<type>\S+)\s+"
-    r"(?P<port>\S+)",
-    re.IGNORECASE,
-)
+_MAC_RE = re.compile(r"(?<!\S)[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}(?!\S)", re.IGNORECASE)
+_MAC_PORT_RE = re.compile(r"(?!ipv)[a-z][\w-]*\d[\d/.]*", re.IGNORECASE)     # ipv6 is a protocol
+# Shown in place of a port: the switch's own addresses, and blocked ones.
+_NOT_PORTS = {"cpu", "router", "route", "switch", "drop"}
 
 
 def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
+    seen: set[tuple[str, str, str]] = set()
+    unread = []
     for line in output.splitlines():
-        m = _MAC_RE.match(line)
-        if not m:
+        found = _MAC_RE.search(line)
+        if not found:
             continue
-        data.mac_table.append(MacEntry(
-            mac=m.group("mac").upper(),
-            port=m.group("port"),
-            vlan=m.group("vlan"),
-            entry_type=m.group("type").capitalize(),
-        ))
+        mac = found.group().upper()
+        if int(mac[1], 16) & 1:
+            continue    # multicast or broadcast, so where to send it rather than a device
+        before = line[:found.start()].split()
+        entry_type, *rest = line[found.end():].replace(",", " ").split() or [""]
+        ports = [_normalize_port(word) for word in rest if _MAC_PORT_RE.fullmatch(word)]
+        if not ports and _NOT_PORTS.isdisjoint(word.lower() for word in rest):
+            unread.append(line)
+        # The VLAN is just before the MAC, or after the type on older models.
+        vlan = next((word for word in (before[-1:] or rest) if word.isdigit()), "")
+        for port in ports:
+            if (mac, vlan, port) in seen:
+                continue
+            seen.add((mac, vlan, port))
+            data.mac_table.append(MacEntry(
+                mac=mac, port=port, vlan=vlan, entry_type=entry_type.capitalize(),
+            ))
+    data.warnings += unread_macs("show mac address-table", unread)
+
+
+# ---------------------------------------------------------------------------
+# VLAN names  (show vlan brief)
+# ---------------------------------------------------------------------------
+#
+# VLAN Name                             Status    Ports
+# ---- -------------------------------- --------- -------------------------------
+# 1    default                          active    Gi1/0/2, Gi1/0/3
+# 20   SERVERS                          active
+# 30   VLAN0030                         active
+# 1002 fddi-default                     act/unsup
+
+# Matched greedily, so that a name containing "active" is still read in full.
+_VLAN_BRIEF_RE = re.compile(
+    r"^(\d+)\s+(\S.*)\s+(?:active|suspended|(?:act|sus)/\S+)(?:\s|$)", re.IGNORECASE,
+)
+
+
+def _parse_vlans(output: str, data: ParsedSwitchData) -> None:
+    """Read every VLAN's name, including those the configuration leaves out.
+
+    A VTP server or client keeps its VLANs in a separate file, so none of them
+    appear in ``show running-config``.
+    """
+    for line in output.splitlines():
+        m = _VLAN_BRIEF_RE.match(line)
+        if not m or 1002 <= int(m.group(1)) <= 1005:
+            continue    # 1002 to 1005 are always present and cannot carry traffic
+        vlan_id, name = m.group(1), m.group(2).strip()
+        # IOS invents this name for an unnamed VLAN and omits it from the configuration.
+        unnamed = name == f"VLAN{int(vlan_id):04d}"
+        data.vlans.append(VlanEntry(vlan_id=vlan_id, name="" if unnamed else name))
 
 
 # ---------------------------------------------------------------------------
@@ -134,7 +197,7 @@ def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
 #  switchport mode access
 # !
 
-_VLAN_ID_RE   = re.compile(r"^vlan\s+(\d+)$", re.IGNORECASE)
+_VLAN_ID_RE   = re.compile(r"^vlan\s+(\d[\d,\s-]*)$", re.IGNORECASE)
 _VLAN_NAME_RE = re.compile(r"^\s+name\s+(.+)$", re.IGNORECASE)
 _INTF_HDR_RE  = re.compile(r"^interface\s+(\S+)", re.IGNORECASE)
 _ACCESS_RE    = re.compile(r"switchport\s+access\s+vlan\s+(\d+)", re.IGNORECASE)
@@ -201,23 +264,31 @@ def _normalize_port(name: str) -> str:
 
 
 def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
-    vlan_map: dict[str, VlanEntry] = {}
-    # First pass: collect VLAN names
-    current_vlan_id: Optional[str] = None
+    # First pass: add any VLANs and names that ``show vlan brief`` did not supply
+    vlan_map = {vlan.vlan_id: vlan for vlan in data.vlans}
+    current_vlan: Optional[VlanEntry] = None
     for line in output.splitlines():
         stripped = line.strip()
         vm = _VLAN_ID_RE.match(stripped)
         if vm:
-            current_vlan_id = vm.group(1)
-            vlan_map[current_vlan_id] = VlanEntry(vlan_id=current_vlan_id, name="")
+            current_vlan = None
+            try:
+                vlan_ids = sorted(_expand_cisco_vlan_list(vm.group(1)))
+            except ValueError:
+                continue
+            for vlan_id in map(str, vlan_ids):
+                vlan_map.setdefault(vlan_id, VlanEntry(vlan_id=vlan_id, name=""))
+            # Unnamed VLANs can share a line, such as "vlan 20,30-40".
+            if len(vlan_ids) == 1:
+                current_vlan = vlan_map[str(vlan_ids[0])]
             continue
         if stripped == "!" or (stripped and not line.startswith(" ")):
-            current_vlan_id = None
+            current_vlan = None
             continue
-        if current_vlan_id:
+        if current_vlan:
             nm = _VLAN_NAME_RE.match(line)
             if nm:
-                vlan_map[current_vlan_id].name = nm.group(1).strip()
+                current_vlan.name = nm.group(1).strip()
 
     data.vlans = list(vlan_map.values())
 
@@ -311,11 +382,13 @@ def parse(raw) -> ParsedSwitchData:
     _parse_version(raw.version_output, data)
     _parse_interfaces(raw.interfaces_output, data)
     _parse_mac_table(raw.mac_table_output, data)
+    _parse_vlans(getattr(raw, "vlans_output", ""), data)
     _parse_running_config(raw.running_config_output, data)
     data.raw_outputs = {
         "show version": raw.version_output,
         "show interfaces status": raw.interfaces_output,
         "show mac address-table": raw.mac_table_output,
+        "show vlan brief": getattr(raw, "vlans_output", ""),
         "show running-config": raw.running_config_output,
     }
     return data

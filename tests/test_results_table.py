@@ -54,6 +54,24 @@ class ResultsTableTests(unittest.TestCase):
         self.assertEqual(_render_rows([switch], query="missing"), [])
         self.assertEqual(len(_render_rows([switch], query="192.0.2.1 icx")), 2)
 
+    def test_mac_is_found_in_any_format(self):
+        switch = ParsedSwitchData(
+            host="192.0.2.1", interfaces=[_interface("1/1/1"), _interface("1/1/2")],
+            mac_table=[MacEntry("AABB.CC11.2233", "1/1/1", "1", "Dynamic"),
+                       MacEntry("AABB.CC11.2244", "1/1/1", "1", "Dynamic"),
+                       MacEntry("0011.2233.4455", "1/1/2", "1", "Dynamic")],
+        )
+        for query, ports in [
+            ("aa:bb:cc:11:22:33", ["1/1/1"]), ("AA-BB-CC-11-22-33", ["1/1/1"]), ("aabbcc112233", ["1/1/1"]),
+            ("aabb.cc11.2233", ["1/1/1"]), ("aabbcc-112233", ["1/1/1"]),
+            ("22:33", ["1/1/1", "1/1/2"]), ("aa:bb:cc", ["1/1/1"]), ("22:44", ["1/1/1"]),
+            ("33:44:55 1/1/2", ["1/1/2"]), ("33:44:55 1/1/1", []),
+            # Not split across two MACs, and an IP address is not taken for one.
+            ("22:33:aa:bb", []), ("12.23", []), ("not-a-mac", []),
+        ]:
+            with self.subTest(query=query):
+                self.assertEqual([row["text"] for row in _render_rows([switch], query=query)], ports)
+
     def test_state_filter_combines_with_arp_search(self):
         switch = ParsedSwitchData(
             host="192.0.2.1", interfaces=[_interface("1/1/1")],

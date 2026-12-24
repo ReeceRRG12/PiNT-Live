@@ -170,6 +170,23 @@ class DhcpImportTests(unittest.TestCase):
         entry = load_dhcp_file(path).entries[0]
         self.assertEqual((entry.hostname, entry.ip_assignment), ("printer", "Static"))
 
+    def test_numeric_macs_are_restored_from_workbooks_but_not_guessed_from_text(self):
+        rows = [["IP", "MAC"], ["192.0.2.1", 1122334455]]
+        path = self.root / "dhcp.xlsx"
+        wb = Workbook()
+        for row in rows:
+            wb.active.append(row)
+        wb.save(path)
+        wb.close()
+        self.assertEqual(load_dhcp_file(path).lookup("001122334455").ip, "192.0.2.1")
+        with self.assertRaisesRegex(DhcpLoadError, "No usable DHCP mappings"):
+            load_dhcp_file(self.text_file("dhcp.csv", rows))
+
+    def test_reservation_list_without_macs_explains_what_to_export(self):
+        path = self.text_file("reservations.txt", [["Reservation"], ["[192.0.2.1] printer"]])
+        with self.assertRaisesRegex(DhcpLoadError, "Address Leases > Export List, which includes reservations"):
+            load_dhcp_file(path, default_assignment="DHCP reserved")
+
     def test_batch_reports_bad_files_and_keeps_successful_duplicate_merges(self):
         first = self.text_file("first.csv", [["IP", "MAC", "Name"],
                                               ["192.0.2.1", "aabbccddeeff", "printer"]])

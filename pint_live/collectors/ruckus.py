@@ -1,9 +1,16 @@
 """Data collector for Ruckus ICX (FastIron OS) switches."""
 
+import re
+import time
 from dataclasses import dataclass, field
 from typing import Optional
 
+from netmiko.exceptions import ReadTimeout
+
 from pint_live.core.polling import PollCancelled
+
+_PAUSE_LIMIT = 30       # seconds of silence allowed part-way through a command
+_READ_LIMIT = 120       # seconds allowed for one command
 
 
 @dataclass
@@ -17,6 +24,24 @@ class RawSwitchData:
     cdp_neighbors_output: str = ""
     running_config_output: str = ""
     error: Optional[str] = None
+
+
+def _read_to_prompt(connection, output: str, stop_requested) -> tuple[str, bool]:
+    """Read on until the output ends with the prompt, and say whether it did."""
+    prompt = re.compile(re.escape(connection.base_prompt) + r"[#>]\s*$")
+    started = heard = time.monotonic()
+    while not prompt.search(output):
+        now = time.monotonic()
+        if now - heard > _PAUSE_LIMIT or now - started > _READ_LIMIT:
+            return output, False
+        if stop_requested():
+            raise PollCancelled()
+        time.sleep(0.1)
+        more = connection.read_channel()
+        if more:
+            output += more
+            heard = time.monotonic()
+    return output, True
 
 
 def collect(connection, host: str, stop_requested=lambda: False) -> RawSwitchData:
@@ -36,6 +61,7 @@ def collect(connection, host: str, stop_requested=lambda: False) -> RawSwitchDat
         "running_config_output": "show running-config",
     }
 
+    wait_for_prompt = True
     for attr, cmd in commands.items():
         if stop_requested():
             raise PollCancelled()
@@ -45,8 +71,19 @@ def collect(connection, host: str, stop_requested=lambda: False) -> RawSwitchDat
         output = connection.send_command_timing(
             cmd,
             last_read=3.0,
-            read_timeout=120,
+            read_timeout=_READ_LIMIT,
+            strip_prompt=False,
         )
-        setattr(data, attr, output)
+        # A busy switch can pause for longer than that part-way through, which
+        # would cut this output short and spill the rest into the next command.
+        # The prompt has to come last, because "show version" often starts with
+        # some left over from logging in.
+        if wait_for_prompt:
+            output, finished = _read_to_prompt(connection, output, stop_requested)
+            if not finished and attr == "version_output":
+                wait_for_prompt = False     # not the prompt Netmiko learned
+            elif not finished and connection.base_prompt not in output:
+                raise ReadTimeout(f"{host} stopped part-way through {cmd}")
+        setattr(data, attr, connection.strip_prompt(output))
 
     return data

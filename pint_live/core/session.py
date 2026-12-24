@@ -67,7 +67,6 @@ def open_session(target: SwitchTarget, device_type: str = "ruckus_fastiron"):
             port=target.port,
             username=target.credentials.username,
             password=target.credentials.password,
-            timeout=30,
             auth_timeout=20,
         )
         return connection

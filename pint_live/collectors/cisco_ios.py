@@ -12,6 +12,7 @@ class RawSwitchData:
     version_output: str = ""
     interfaces_output: str = ""
     mac_table_output: str = ""
+    vlans_output: str = ""
     running_config_output: str = ""
     error: Optional[str] = None
 
@@ -27,6 +28,7 @@ def collect(connection, host: str, stop_requested=lambda: False) -> RawSwitchDat
         "version_output":        "show version",
         "interfaces_output":     "show interfaces status",
         "mac_table_output":      "show mac address-table",
+        "vlans_output":          "show vlan brief",
         "running_config_output": "show running-config",
     }
 

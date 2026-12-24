@@ -1,11 +1,13 @@
 """Exercise poll/retry application state without Tk or live connections."""
 
+import gc
 import queue
 import threading
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from pint_live.arp import ArpEntry, ArpTable
 from pint_live.models import InterfaceEntry, ParsedSwitchData
 from pint_live.ui import theme
 from pint_live.ui.app import PintLiveApp, VENDORS
@@ -48,6 +50,10 @@ def _app():
     app._poll_version = "1.0.0"
     app._unsaved = False
     app._polling = False
+    app._exporting = False
+    app._msg_queue = queue.Queue()
+    app.after = Mock()
+    app._arp_table = None
     app._stop_event = threading.Event()
     app._search_after = None
     app._sidebar = Mock()
@@ -70,6 +76,86 @@ def _app():
     app._metric_values = {key: Mock() for key in ("switches", "ports", "up", "macs")}
     app._navigate = Mock()
     return app
+
+
+class InlineThread:
+    """Does its work when started, so a test can check the result straight away."""
+
+    def __init__(self, target, args=(), daemon=None):
+        self.start = lambda: target(*args)
+
+
+def export_now(app):
+    """Export to the file chosen in the dialog, then show the result."""
+    with patch("pint_live.ui.app.threading.Thread", InlineThread):
+        app._export()
+    app._drain_message_queue()
+
+
+class ExportFlowTests(unittest.TestCase):
+    def setUp(self):
+        self.app = _app()
+        self.app._poll_results = [_parsed("192.0.2.1", "SW-01")]
+        self.app._sidebar.include_raw_outputs = False
+        self.dialogs = self.enterContext(patch("pint_live.ui.app.messagebox"))
+        self.files = self.enterContext(patch("pint_live.ui.app.filedialog"))
+        self.files.asksaveasfilename.return_value = "site.xlsx"
+        self.export = self.enterContext(patch("pint_live.ui.app.excel_exporter.export"))
+        self.addCleanup(gc.enable)
+
+    def _button(self):
+        return self.app._export_btn.configure.call_args.kwargs
+
+    def test_changes_made_during_an_export_do_not_reach_the_workbook(self):
+        self.app._arp_table = ArpTable(entries=[ArpEntry("192.0.2.20", "001122334455")])
+        writing, carry_on, workbook = threading.Event(), threading.Event(), []
+
+        def export(results, path, arp_table, include_raw_outputs):
+            writing.set()
+            carry_on.wait(5)
+            workbook.append(([switch.hostname for switch in results], arp_table.lookup("001122334455").ip))
+            return path
+
+        self.export.side_effect = export
+        self.app._export()
+        self.assertTrue(writing.wait(5))
+        self.assertEqual(self._button(), {"state": "disabled", "text": "Exporting…"})
+        self.assertFalse(gc.isenabled(), "the export thread must never delete a Tk object")
+        self.app._export()      # the shortcut works even though the button is off
+        self.app._arp_table.extend(ArpTable(entries=[ArpEntry("192.0.2.99", "001122334455")]))
+        self.app._poll_results.clear()
+        self.dialogs.showinfo.assert_not_called()
+        carry_on.set()
+        self.app._msg_queue.put(self.app._msg_queue.get(timeout=5))
+        self.app._poll_results = [_parsed("192.0.2.2", "SW-02")]
+        self.app._drain_message_queue()
+
+        self.assertTrue(gc.isenabled())
+        self.assertEqual(workbook, [(["SW-01"], "192.0.2.20")])
+        self.files.asksaveasfilename.assert_called_once()
+        self.dialogs.showinfo.assert_called_once_with("Export Complete", "Workbook saved:\nsite.xlsx")
+        self.assertEqual(self._button(), {"state": "normal", "text": "Export to Excel"})
+
+    def test_closing_the_app_waits_for_the_workbook(self):
+        with patch("pint_live.ui.app.threading.Thread") as thread:
+            self.app._export()
+        self.assertFalse(thread.call_args.kwargs.get("daemon", False))
+
+    def test_failed_export_is_reported_and_can_be_tried_again(self):
+        self.export.side_effect = PermissionError("The workbook is open in Excel")
+        export_now(self.app)
+        self.dialogs.showerror.assert_called_once_with("Export Failed", "The workbook is open in Excel")
+        self.dialogs.showinfo.assert_not_called()
+        self.assertEqual(self._button(), {"state": "normal", "text": "Export to Excel"})
+        self.export.side_effect = None
+        export_now(self.app)
+        self.dialogs.showinfo.assert_called_once()
+
+    def test_cancelled_save_dialog_starts_nothing(self):
+        self.files.asksaveasfilename.return_value = ""
+        export_now(self.app)
+        self.export.assert_not_called()
+        self.assertFalse(self.app._exporting)
 
 
 class RetryFlowTests(unittest.TestCase):
@@ -123,7 +209,7 @@ class RetryFlowTests(unittest.TestCase):
         self.assertIs(self.app._poll_results[0], first)
         self.assertEqual(self.app._failed_row_ids, set())
         self.app._sidebar.set_failed_switches.assert_called_with(set())
-        self.app._export_btn.configure.assert_called_with(state="normal")
+        self.app._export_btn.configure.assert_called_with(state="normal", text="Export to Excel")
 
     def test_full_poll_clears_previous_successes_failures_and_filters(self):
         old = _parsed("192.0.2.1", "old switch")
@@ -171,7 +257,7 @@ class RetryFlowTests(unittest.TestCase):
         self.assertEqual(self.app._failed_row_ids, {"row-3"})
         self.assertFalse(self.app._polling)
         self.app._sidebar.set_failed_switches.assert_called_with({"row-3"})
-        self.app._export_btn.configure.assert_called_with(state="normal")
+        self.app._export_btn.configure.assert_called_with(state="normal", text="Export to Excel")
 
         self.app._start_poll(_config(switches, retry_failed=True))
         jobs, _ = self.thread.call_args.kwargs["args"]
@@ -208,7 +294,7 @@ class RetryFlowTests(unittest.TestCase):
             patch("pint_live.ui.app.filedialog.asksaveasfilename", return_value="/tmp/retry-export.xlsx"),
             patch("pint_live.ui.app.excel_exporter.export", return_value=Path("/tmp/retry-export.xlsx")) as export,
         ):
-            self.app._export()
+            export_now(self.app)
         export.assert_called_once_with(
             [first, second, third], Path("/tmp/retry-export.xlsx"),
             arp_table=None, include_raw_outputs=False,

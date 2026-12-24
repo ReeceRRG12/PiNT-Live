@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 
-from pint_live.parsers.hp_aruba import _expand_hp_port_range, _split_actmode, parse
+from pint_live.parsers.hp_aruba import _expand_hp_port_range, _split_mode, parse
 
 
 def _raw(ports, config):
@@ -50,10 +50,44 @@ class HpParserTests(unittest.TestCase):
     def test_multigigabit_speeds_are_not_rounded_down(self):
         for mode, speed in [
             ("100FDx", "100M"), ("1000FDx", "1G"), ("2500FDx", "2.5G"),
-            ("5000FDx", "5G"), ("10000FDx", "10G"),
+            ("5000FDx", "5G"), ("10000FDx", "10G"), ("10GigFD", "10G"), ("40GigFD", "40G"),
+            ("2500FDx*", "2.5G"),
         ]:
             with self.subTest(mode=mode):
-                self.assertEqual(_split_actmode(mode), (speed, "Full"))
+                self.assertEqual(_split_mode(mode), (speed, "Full"))
+
+    def test_marked_ports_and_empty_slots_are_listed_with_their_vlans_and_macs(self):
+        raw = _raw([], "vlan 10\n   name \"USERS\"\n   untagged A8,E1,E3-E4\n   exit\n")
+        raw.interfaces_output = '''
+ Note: * indicates values dynamically overridden by RADIUS.
+
+                           | Intrusion                           MDI  Flow Bcast
+  Port         Type       | Alert     Enabled Status Mode       Mode Ctrl Limit
+  ------------ ---------- + --------- ------- ------ ---------- ---- ---- -----
+  A8*          SFP+SR     | No        Yes     Up     10GigFD    NA   off  0
+  E1           100/1000T  | No        No      Down   1000FDx*   MDIX off  0
+  E3                      | No        Yes     Down   .               off  0
+  E4                      | No        Yes     Down                   off  0
+'''
+        raw.mac_table_output = "  001122-334455 A8\n"
+        data = parse(raw)
+        self.assertEqual(
+            [(i.port, i.link, i.speed, i.duplex, i.untagged_vlan) for i in data.interfaces],
+            [
+                ("A8", "Up", "10G", "Full", "10 (USERS)"),
+                ("E1", "Disabled", "1G", "Full", "10 (USERS)"),
+                ("E3", "Down", "", "", "10 (USERS)"),
+                ("E4", "Down", "", "", "10 (USERS)"),
+            ],
+        )
+        self.assertEqual([entry.port for entry in data.mac_table], ["A8"])
+
+    def test_macs_in_an_unknown_layout_are_reported(self):
+        raw = _raw(["1"], "")
+        raw.mac_table_output = "  001122-334455 1\n  Port 1: 00:11:22:33:44:66\n"
+        self.assertEqual(
+            parse(raw).warnings, ["show mac-address had 1 entry that could not be read"],
+        )
 
     def test_stacked_switch_keeps_ports_and_vlans(self):
         config = (

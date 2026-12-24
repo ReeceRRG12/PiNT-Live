@@ -6,6 +6,8 @@ Each switch gets a coloured section header, followed by one row
 per interface with link-state colour coding.
 """
 
+import re
+
 from pint_live.arp    import ArpTable
 from pint_live.models import ParsedSwitchData
 from pint_live.ui.tree_table import Column, TreeTable
@@ -30,6 +32,7 @@ _COLUMNS_ARP = [
 ]
 # Imported address fields are inserted directly after MAC(s).
 _MAC_COL_IDX = next(i for i, column in enumerate(_COLUMNS_BASE) if column.label == "MAC(s)")
+_MAC_SEPARATORS = str.maketrans("", "", ":.-")
 
 
 class ResultsTable(TreeTable):
@@ -145,7 +148,19 @@ def _matches_row(switch, values: list, query: str, link_filter: str) -> bool:
     haystack = " ".join(str(value) for value in (
         switch.hostname, switch.host, switch.model, switch.firmware, *values,
     )).casefold()
-    return all(term in haystack for term in terms)
+    return all(
+        term in haystack or _is_part_of_a_mac(term, values[_MAC_COL_IDX]) for term in terms
+    )
+
+
+def _is_part_of_a_mac(term: str, macs: str) -> bool:
+    """Find all or part of a MAC, whichever format it was typed or copied in."""
+    digits = term.translate(_MAC_SEPARATORS)
+    # Anything shorter is more likely to be part of an IP address or a VLAN list.
+    if len(digits) < (4 if ":" in term else 6) or not re.fullmatch(r"[0-9a-f]+", digits):
+        return False
+    return digits in macs.casefold().translate(_MAC_SEPARATORS)
+
 
 def _link_tag(link: str) -> str:
     """Return the Treeview tag that corresponds to a link state."""

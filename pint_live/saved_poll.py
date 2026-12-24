@@ -71,6 +71,8 @@ def load_poll(path: Path) -> Poll:
         poll = _decode(Poll, document)
         if not poll.switches or any(switch.polled_at is None for switch in poll.switches):
             raise ValueError("A poll needs at least one switch, each with a time")
+        if not all(lag.lag_id.isdecimal() for switch in poll.switches for lag in switch.lags):
+            raise ValueError("LAGs are numbered")
     except (TypeError, ValueError) as exc:
         raise SavedPollError("This saved poll is damaged and cannot be opened.") from exc
     for switch in poll.switches:

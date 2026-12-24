@@ -22,6 +22,7 @@ ONLY_AFTER  = "Only polled after"
 NOTHING = "—"
 
 _CONFIG = "show running-config"
+_VLANS = "show vlan brief"           # Cisco only
 _MACS = "show mac"                   # each vendor's MAC command starts with this
 _NEIGHBOUR_COMMANDS = {
     "LLDP": "show lldp neighbors detail",
@@ -195,7 +196,9 @@ def _switch_notes(before: ParsedSwitchData, after: ParsedSwitchData) -> list[str
         if old and new and old.casefold() != new.casefold():
             notes.append(f"{label} changed from {old} to {new}")
 
-    if not _missing(before, _CONFIG) and not _missing(after, _CONFIG):
+    if not any(
+        _missing(switch, command) for switch in (before, after) for command in (_CONFIG, _VLANS)
+    ):
         old_vlans = {vlan.vlan_id: vlan.name for vlan in before.vlans}
         new_vlans = {vlan.vlan_id: vlan.name for vlan in after.vlans}
         for label, found in (

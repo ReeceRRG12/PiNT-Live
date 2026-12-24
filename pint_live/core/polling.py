@@ -33,7 +33,7 @@ _REFUSED_RE = re.compile(
 
 
 def collection_warnings(raw_outputs: dict[str, str]) -> list[str]:
-    """Describe commands the switch refused, which would otherwise look blank.
+    """Describe commands that were refused or cut short, which would otherwise look blank.
 
     A refusal is only a few lines long. Longer output is real data, even if a
     banner or description within it happens to resemble an error.
@@ -45,6 +45,10 @@ def collection_warnings(raw_outputs: dict[str, str]) -> list[str]:
             warnings.append(f"{command} was refused")
         elif command == "show running-config" and not lines:
             warnings.append(f"{command} returned nothing")
+        elif (command == "show running-config" and "end" not in lines
+                and any(line.startswith("Current configuration") for line in lines)):
+            # Cisco and Ruckus begin with that heading and finish with "end".
+            warnings.append(f"{command} was cut short")
     return warnings
 
 
@@ -104,7 +108,7 @@ def run_poll(
                 if not parsed.interfaces:
                     raise ValueError("No interfaces were recognised in the switch output")
                 parsed.polled_at = datetime.now()
-                parsed.warnings = collection_warnings(parsed.raw_outputs)
+                parsed.warnings = collection_warnings(parsed.raw_outputs) + parsed.warnings
                 up = sum(interface.link.lower() == "up" for interface in parsed.interfaces)
                 ports = f"{host}: {up}/{len(parsed.interfaces)} ports up"
                 if parsed.warnings:

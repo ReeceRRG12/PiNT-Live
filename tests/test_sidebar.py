@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import DEFAULT, Mock, patch
 
 from pint_live.ui.sidebar import Sidebar, _SwitchRow, _parse_switch_list, _present_modal
 
@@ -34,6 +34,7 @@ def _sidebar(rows):
     sidebar._failed_row_ids = set()
     sidebar._busy = False
     sidebar._submitting = False
+    sidebar._dialog = None
     sidebar._protocol = Mock(get=Mock(return_value="SSH"))
     sidebar._max_workers = Mock(get=Mock(return_value="1"))
     sidebar.shared_username = "shared-user"
@@ -53,6 +54,29 @@ def _sidebar(rows):
 
     sidebar._add_switch_row = Mock(side_effect=add_row)
     return sidebar
+
+
+class DialogTests(unittest.TestCase):
+    def test_a_second_click_does_not_open_a_second_dialog(self):
+        row = _row("a", "192.0.2.1")
+        sidebar = _sidebar([row])
+        with patch.multiple(
+            "pint_live.ui.sidebar",
+            _SwitchConfigPopup=DEFAULT, _BulkConfigDialog=DEFAULT, _PasteSwitchesDialog=DEFAULT,
+        ) as dialogs:
+            edit = dialogs["_SwitchConfigPopup"]
+            edit.return_value.winfo_exists.return_value = 1
+            for _ in range(2):
+                sidebar._open_row_config(row)
+            sidebar._open_bulk_config()
+            sidebar._open_paste_switches()
+            edit.assert_called_once_with(sidebar, row, True)
+            dialogs["_BulkConfigDialog"].assert_not_called()
+            dialogs["_PasteSwitchesDialog"].assert_not_called()
+
+            edit.return_value.winfo_exists.return_value = 0     # closed
+            sidebar._open_bulk_config()
+            dialogs["_BulkConfigDialog"].assert_called_once_with(sidebar, sidebar)
 
 
 class BulkSwitchTests(unittest.TestCase):

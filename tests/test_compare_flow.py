@@ -12,7 +12,7 @@ from pint_live.models import (
 )
 from pint_live.saved_poll import load_poll, save_poll
 from pint_live.ui.compare_view import _COLUMNS, CompareTable, CompareView, _summary, comparison_warnings
-from tests.test_retry_flow import _app, _config, _switch
+from tests.test_retry_flow import _app, _config, _switch, export_now
 
 BEFORE = datetime(2026, 10, 13, 14, 12, tzinfo=timezone.utc)
 AFTER = BEFORE + timedelta(days=1)
@@ -167,7 +167,7 @@ class SavedPollFlowTests(unittest.TestCase):
         self.app._arp_table = None
         self.app._sidebar.include_raw_outputs = True
         self.files.asksaveasfilename.return_value = str(self.path.with_suffix(".xlsx"))
-        self.app._export()
+        export_now(self.app)
         self.assertIn("no raw sheets", self.dialogs.showinfo.call_args.args[1])
 
 

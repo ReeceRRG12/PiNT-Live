@@ -278,16 +278,21 @@ class _SwitchConfigPopup(ctk.CTkToplevel):
         else:
             ctk.CTkLabel(
                 body,
+                text="Leave blank to use the shared username or password.",
+                fg_color="transparent",
+                text_color=theme.TEXT_DIM,
+                font=theme.font_body(12),
+                anchor="w",
+            ).pack(fill="x", pady=(0, 6))
+            ctk.CTkLabel(
+                body,
                 text="Username",
                 fg_color="transparent",
                 text_color=theme.TEXT_MUTED,
                 font=theme.font_body(12),
                 anchor="w",
             ).pack(fill="x")
-            self._username_entry = ctk.CTkEntry(
-                body, width=280, font=theme.font_body(13),
-                placeholder_text="Use shared when blank",
-            )
+            self._username_entry = ctk.CTkEntry(body, width=280, font=theme.font_body(13))
             self._username_entry.insert(0, row.username)
             self._username_entry.pack(anchor="w", pady=(0, 6))
 
@@ -301,7 +306,6 @@ class _SwitchConfigPopup(ctk.CTkToplevel):
             ).pack(fill="x")
             self._password_entry = ctk.CTkEntry(
                 body, width=280, show="●", font=theme.font_body(13),
-                placeholder_text="Use shared when blank",
             )
             self._password_entry.insert(0, row.password)
             self._password_entry.pack(anchor="w", pady=(0, 10))
@@ -561,6 +565,7 @@ class Sidebar(ctk.CTkFrame):
         self._include_raw_outputs = tk.BooleanVar(value=False)
         self._dhcp_kind = tk.StringVar(value="Leases")
         self._nav_buttons: dict[str, ctk.CTkButton] = {}
+        self._dialog: ctk.CTkToplevel | None = None
         self.shared_username: str = ""
         self.shared_password: str = ""
         self.use_shared_creds: bool = True
@@ -765,7 +770,8 @@ class Sidebar(ctk.CTkFrame):
             hover_color=theme.NAV_ACTIVE_BG, command=lambda: self.on_dhcp_load(),
         ).pack(fill="x", padx=8, pady=(6, 0))
         self._hint(
-            "TXT, CSV, TSV or XLSX. Select Reservations for a reservation-only list. "
+            "TXT, CSV, TSV or XLSX. In the Windows DHCP console, export Address Leases, "
+            "which includes reservations. Select Reservations for a reservation-only list. "
             "Assignment fields in the file take priority."
         )
         self._arp_label = self._hint("No address files loaded.")
@@ -906,15 +912,23 @@ class Sidebar(ctk.CTkFrame):
 
     # ── Modal launchers ────────────────────────────────────────────────────
 
+    def _open_dialog(self, dialog_type, *args) -> ctk.CTkToplevel | None:
+        """Open a dialog unless one is up. Each takes a moment to block the window behind it."""
+        if self._dialog is not None and self._dialog.winfo_exists():
+            return None
+        self._dialog = dialog_type(self, *args)
+        return self._dialog
+
     def _open_row_config(self, row: _SwitchRow) -> None:
-        popup = _SwitchConfigPopup(self, row, self.use_shared_creds)
-        popup.bind("<Destroy>", lambda event: self._refresh_credentials_status() if event.widget is popup else None, add="+")
+        popup = self._open_dialog(_SwitchConfigPopup, row, self.use_shared_creds)
+        if popup is not None:
+            popup.bind("<Destroy>", lambda event: self._refresh_credentials_status() if event.widget is popup else None, add="+")
 
     def _open_bulk_config(self) -> None:
-        _BulkConfigDialog(self, self)
+        self._open_dialog(_BulkConfigDialog, self)
 
     def _open_paste_switches(self) -> None:
-        _PasteSwitchesDialog(self, self)
+        self._open_dialog(_PasteSwitchesDialog, self)
 
     # ── Protocol selection ─────────────────────────────────────────────────
 

@@ -3,8 +3,8 @@ and resolve switch-port MACs to their IPs and hostnames.
 
 Excel format expected:
   • First row contains headers
-  • Columns named (case-insensitive, flexible): IP / IP Address, MAC / MAC Address,
-    Hostname (optional)
+  • Columns named (ignoring case, spaces and punctuation): IP / IP Address,
+    MAC / MAC Address / Hardware Addr, Hostname (optional)
   • Optional IP assignment / IP assignment type column supplies explicit evidence
   • Any extra columns are ignored
 """
@@ -33,12 +33,25 @@ def normalise_mac(mac: str) -> str:
     return hex_only if len(hex_only) == 12 else ""
 
 
+def mac_cell_text(value) -> str:
+    """Read a MAC from a worksheet cell.
+
+    Excel stores one made only of digits as a number and drops its leading zeros.
+    """
+    if isinstance(value, (int, float)) and 1_000_000 <= value < 10**12 and value == int(value):
+        return f"{int(value):012d}"
+    return "" if value is None else str(value).strip()
+
+
 # ── Header matching ────────────────────────────────────────────────────────
 
-_IP_HEADERS       = {"ip", "ip address", "ipaddress", "address"}
-_MAC_HEADERS      = {"mac", "mac address", "macaddress", "hardware address"}
-_HOSTNAME_HEADERS = {"hostname", "host", "name", "device", "device name"}
-_ASSIGNMENT_HEADERS = {"ip assignment", "ip assignment type", "ipassignment", "ipassignmenttype"}
+# Compared without spaces or punctuation. The longer names are what Cisco, Windows
+# and Linux print above their own ARP tables.
+_IP_HEADERS       = {"ip", "ipaddress", "address", "internetaddress"}
+_MAC_HEADERS      = {"mac", "macaddress", "hardwareaddress", "hardwareaddr", "hwaddress", "hwaddr",
+                     "physicaladdress"}
+_HOSTNAME_HEADERS = {"hostname", "host", "name", "device", "devicename"}
+_ASSIGNMENT_HEADERS = {"ipassignment", "ipassignmenttype"}
 
 
 def normalise_assignment(value: str) -> str:
@@ -59,7 +72,7 @@ def normalise_assignment(value: str) -> str:
 def _classify_header(value) -> str | None:
     if value is None:
         return None
-    key = str(value).strip().lower()
+    key = re.sub(r"[^a-z0-9]", "", str(value).lower())
     if key in _IP_HEADERS:
         return "ip"
     if key in _MAC_HEADERS:
@@ -203,7 +216,7 @@ def load_arp_xlsx(path: Path) -> ArpTable:
             if not row:
                 continue
             ip  = _cell_str(row, ip_idx)
-            mac = normalise_mac(_cell_str(row, mac_idx))
+            mac = normalise_mac(mac_cell_text(row[mac_idx]) if mac_idx < len(row) else "")
             if not ip or not mac:
                 continue
             hostname = _cell_str(row, hostname_idx) if hostname_idx is not None else ""

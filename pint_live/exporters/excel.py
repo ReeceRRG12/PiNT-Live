@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 from openpyxl import Workbook
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.cell.cell import Cell, ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
@@ -42,11 +42,25 @@ def _set_literal_text(cell, value: str) -> None:
     cell.data_type = "s"
 
 
-def _append_literal_row(ws, values) -> None:
-    ws.append([_clean_text(value) if isinstance(value, str) else value for value in values])
-    for cell in ws[ws.max_row]:
-        if isinstance(cell.value, str):
-            cell.data_type = "s"
+def _style(ws, **parts):
+    """Prepare a style once. openpyxl is slow to look one up again for every cell."""
+    cell = Cell(ws)
+    for name, value in parts.items():
+        setattr(cell, name, value)
+    return cell._style
+
+
+def _append_literal_row(ws, values, *styles) -> None:
+    """Add a row, given one style for all of it or one for each value."""
+    cells = []
+    for index, value in enumerate(values):
+        cell = Cell(ws, style_array=styles[index % len(styles)])
+        if isinstance(value, str):
+            _set_literal_text(cell, value)
+        else:
+            cell.value = value
+        cells.append(cell)
+    ws.append(cells)
 
 
 def _detail_sheet_name(wb: Workbook, name: str, suffix: str = "") -> str:
@@ -177,6 +191,7 @@ def _write_interfaces_sheet(
         port_neighbors.setdefault(neighbor.local_port, []).append(neighbor)
 
     # --- Data rows ---
+    styles = {}
     for intf in data.ports_and_lags:
         macs_list = port_macs.get(intf.port, [])
         address_columns = [macs_list]
@@ -189,7 +204,12 @@ def _write_interfaces_sheet(
         else:
             address_columns.append(["Unknown"] * len(macs_list))
         neighbors = port_neighbors.get(intf.port, [])
-        fill = _link_fill(intf.link)
+        link = intf.link.lower()
+        if link not in styles:
+            styles[link] = _style(
+                ws, fill=_link_fill(link), border=BORDER,
+                alignment=Alignment(vertical="center"), font=Font(size=10),
+            )
 
         # A busy uplink can hold more MACs than one cell allows. Continue on
         # further rows for the same port rather than losing the remainder.
@@ -209,12 +229,7 @@ def _write_interfaces_sheet(
                 ", ".join(n.remote_port for n in neighbors),
                 ", ".join(n.platform for n in neighbors),
                 intf.description,
-            ])
-            for cell in ws[ws.max_row]:
-                cell.fill = fill
-                cell.border = BORDER
-                cell.alignment = Alignment(vertical="center")
-                cell.font = Font(size=10)
+            ], styles[link])
 
     _set_col_widths(ws, widths)
     ws.freeze_panes = "A5"
@@ -236,6 +251,9 @@ def _write_lags_sheet(wb: Workbook, data: ParsedSwitchData) -> str:
     for col, header in enumerate(headers, start=1):
         _header_style(ws.cell(row=2, column=col), header)
 
+    style = _style(
+        ws, border=BORDER, alignment=Alignment(vertical="top", wrap_text=True), font=Font(size=10),
+    )
     for lag in sorted(data.lags, key=lambda item: int(item.lag_id)):
         up_count = sum(state.lower() == "up" for state in lag.member_states.values())
         known_count = len(lag.member_states)
@@ -252,11 +270,7 @@ def _write_lags_sheet(wb: Workbook, data: ParsedSwitchData) -> str:
             member_health,
             lag.untagged_vlan,
             lag.tagged_vlans,
-        ])
-        for cell in ws[ws.max_row]:
-            cell.border = BORDER
-            cell.alignment = Alignment(vertical="top", wrap_text=True)
-            cell.font = Font(size=10)
+        ], style)
 
     _set_col_widths(ws, widths)
     ws.freeze_panes = "A3"
@@ -286,15 +300,14 @@ def _write_raw_outputs_sheet(wb: Workbook, data: ParsedSwitchData) -> str:
     for col, header in enumerate(headers, start=1):
         _header_style(ws.cell(row=4, column=col), header)
 
+    label, code = (
+        _style(ws, border=BORDER, alignment=Alignment(vertical="top"), font=Font(name=name, size=9))
+        for name in ("Arial", "Courier New")
+    )
     for command, output in data.raw_outputs.items():
         lines = output.splitlines() or [""]
         for line_number, line in enumerate(lines, start=1):
-            _append_literal_row(ws, [command, line_number, line])
-            row = ws.max_row
-            for cell in ws[row]:
-                cell.border = BORDER
-                cell.alignment = Alignment(vertical="top")
-                cell.font = Font(name="Courier New" if cell.column == 3 else "Arial", size=9)
+            _append_literal_row(ws, [command, line_number, line], label, label, code)
 
     _set_col_widths(ws, [26, 9, 120])
     ws.freeze_panes = "C5"
@@ -324,7 +337,8 @@ def _write_summary_sheet(
         _header_style(ws.cell(row=1, column=col), h)
     ws.row_dimensions[1].height = 18
 
-    for data, links in zip(all_data, sheet_links):
+    style = _style(ws, border=BORDER, alignment=Alignment(vertical="center"), font=Font(size=10))
+    for row_idx, (data, links) in enumerate(zip(all_data, sheet_links), start=2):
         total    = len(data.interfaces)
         up       = sum(1 for i in data.interfaces if i.link.lower() == "up")
         disabled = sum(1 for i in data.interfaces if i.link.lower() == "disabled")
@@ -342,13 +356,7 @@ def _write_summary_sheet(
             "",
             "",
             f"Incomplete: {'; '.join(data.warnings)}" if data.warnings else "",
-        ])
-        row_idx = ws.max_row
-        for col in range(1, len(headers) + 1):
-            cell = ws.cell(row=row_idx, column=col)
-            cell.border = BORDER
-            cell.alignment = Alignment(vertical="center")
-            cell.font = Font(size=10)
+        ], style)
         _add_sheet_link(ws.cell(row=row_idx, column=9), links["main"])
         _add_sheet_link(ws.cell(row=row_idx, column=10), links["raw"])
         _add_sheet_link(ws.cell(row=row_idx, column=11), links["lag"])

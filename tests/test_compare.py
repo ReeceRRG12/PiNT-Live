@@ -11,6 +11,7 @@ from pint_live.models import (
     InterfaceEntry, LagEntry, MacEntry, NeighborEntry, ParsedSwitchData, Poll,
     UnpolledSwitch, VlanEntry,
 )
+from pint_live.parsers.common import unread_macs
 
 BEFORE = datetime(2026, 10, 13, 14, 12, tzinfo=timezone.utc)
 AFTER = BEFORE + timedelta(days=1)
@@ -215,6 +216,19 @@ class UnknownTests(unittest.TestCase):
                     result = _compare(before, after)
                     self.assertEqual(result.mac_only, [])
                     self.assertIn(f"{command} was refused", result.notes[0])
+
+    def test_partly_read_mac_table_does_not_look_like_devices_moved(self):
+        before = _switch(macs=[("1/1/1", "0000.0000.0001")])
+        before.warnings = unread_macs("show mac address-table", ["20 0000.0000.0002 ?"])
+        result = _compare(before, _switch(macs=[("1/1/1", "0000.0000.0002")]))
+        self.assertEqual(result.mac_only, [])
+        self.assertIn("1 entry that could not be read", result.notes[0])
+
+    def test_refused_vlan_table_does_not_look_like_vlans_were_removed(self):
+        vlans = [VlanEntry("1", "default"), VlanEntry("10", "USERS")]
+        result = _compare(_switch(vlans=vlans), _switch(refused=["show vlan brief"]))
+        self.assertEqual(len(result.notes), 1)
+        self.assertIn("show vlan brief was refused", result.notes[0])
 
     def test_unsupported_cdp_neither_hides_lldp_changes_nor_adds_a_note(self):
         cdp = ["show cdp neighbors detail"]
