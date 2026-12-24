@@ -6,11 +6,11 @@
 - **Current deliverable** is the stable v0.9.3 maintenance release on GitHub: SSH to older switches, and connection errors that name the cause.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.3 manually. The website update waits for Reece's approval. Open findings for Codex are listed below.
+- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.3 manually. The website shows v0.9.3. Open findings for Codex are listed below.
 
 ## Active checkpoint, v0.9.3 release, 24 December 2026
 
-- Reece asked Claude on 23 December 2026 to merge the SSH fixes into `main` and release v0.9.3. The website update was not named, so it needs its own approval.
+- Reece asked Claude on 23 December 2026 to merge the SSH fixes into `main` and release v0.9.3. The website update was not named, so Reece approved it separately on 24 December.
 - A maintenance release of the SSH fixes below. Version, workflow default, build usage text, README and release notes agree on 0.9.3.
 - Checked before the merge, from a clean export of `90128a7`: all 227 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14 under emulation), including logins to a server limited to older algorithms. Packaged builds made on both start and report 0.9.3 with Paramiko 3.5.1. On Windows, eight real connection failures each gave the right message.
 - The first packaged start on Windows ran past its 90-second limit while the Mac was heavily loaded. Timed straight afterwards, v0.9.3 took 39 and 41 seconds and the published v0.9.2 took 64, so the load was the cause.
@@ -20,10 +20,10 @@
 - The published Apple Silicon app was also opened on screen. A laptop crash cut short the same check of the published Windows EXE, so only its build job has started that file. The Windows package built here from the same commit did start, as above.
 - The updater, unchanged since v0.8.0, offers v0.9.3 to v0.8.0, v0.8.1, v0.9.0, v0.9.1 and v0.9.2 for all three packages. It downloaded and verified the Apple Silicon DMG.
 - Evidence is in the ignored `dist/release/v0.9.3/`.
-- PiNetworkTools.com still shows v0.9.2. The update is written and checked as `website-update.py` in that folder, and is not applied. The website folder has other uncommitted work from 24 December 2026, which needs settling first.
+- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.3 at 01:02 UTC, from website commit `d7b3e2b`. It has its own 24 December card. No screenshot changed. The commit matches the checked draft exactly, and every GitHub link on the Live page responds.
 - GitHub warns that the workflow's actions target Node.js 20 and now run on Node.js 24. They worked, so newer versions can wait for the next workflow change.
 - Not tested: live switches. The published Windows EXE and Intel DMG were started only by their build jobs.
-- **Next action:** once Reece approves it and the website folder is clean, run `website-update.py` on that folder, run the site's checks and publish. After that, a login to a real older switch would confirm the main fix.
+- **Next action:** none for this release. A login to a real older switch would confirm the main fix. Work on findings 24 to 30 below has started on the local branch `fix/remaining-review-findings`, with no version agreed.
 
 ## Checkpoint, SSH fixes, 23 December 2026
 
