@@ -32,6 +32,8 @@ Each package has a matching SHA-256 file. The builds are not publisher-signed or
 
 Checked on macOS and Windows 11 against local SSH servers limited to older algorithms. Not checked on live switches.
 
+[All three native builds](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51471618014) passed 227 tests each and started the packaged app with the correct update target. The published downloads matched their sizes, SHA-256 files and GitHub digests. Both Mac disk images passed integrity checks.
+
 ---
 
 ## v0.9.2 (Stable) · MACs learned on Ruckus LAGs

@@ -2,6 +2,25 @@
 
 Oldest entries moved word for word from `PROJECT_STATE.md`, newest first.
 
+## Checkpoint, save and compare polls, 22 December 2026
+
+- Reece asked Claude to add saving a poll, reopening it and showing what changed after a cutover. MAC-only differences go in a separate list, and a switch that failed to poll must show as unknown, not removed. A commit, push, version change or release was not part of the request.
+- Built on `feature/compare-polls`, from `525c85d`, and released in v0.9.0. See the checkpoint above.
+- New files: `saved_poll.py` (the file format), `compare.py` (matching and differences, without Tk), `ui/compare_view.py`, and `ui/tree_table.py`, which holds the table styling moved out of `ui/results_table.py`. Changed: `models.py` gains `Poll` and `UnpolledSwitch`, and `ui/app.py` gains the footer actions and remembers which switches were not polled.
+- Decisions:
+  - A saved poll is a versioned JSON file. It leaves out raw CLI output and never holds credentials. It records every switch that failed or was not reached, with the reason, and the app version that collected it.
+  - Switches match by address and name together, then by a name unique in both polls, then by address. A cutover can change a management address, so address alone is not enough.
+  - VLANs compare by ID. Speed and port state count only while the link stayed up. A blank detail counts only if the switch answered the command that supplies it.
+  - A switch with no port names in common between the polls is Unknown, not a list of removed ports.
+- Verified:
+  - All 209 tests pass on macOS ARM64 with Python 3.14 (162 existing plus 47 new). On Python 3.12, 202 pass, including all the new ones. The other 7 need a Pillow build for 3.12, which was not installed.
+  - Breaking 38 rules one at a time in private copies made the tests fail every time.
+  - Private October 2026 exports with raw sheets were parsed again with the current parsers, saved, reopened and compared as three pairs. An independent count agreed on every pair, and the saved files held none of the configuration secrets. No client data is in this repository.
+  - Exports made before v0.8.1 undercount VLAN changes on LAG members, because they left those VLANs blank.
+  - The app was driven with anonymised copies at 1240 × 820 and 980 × 620 with no callback errors. The offline source startup check passed.
+- Not tested: live switches, and HP or Cisco comparisons with real output.
+- Suggested later, not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison.
+
 ## Active checkpoint, v0.8.1 release, 22 December 2026
 
 - Reece asked Claude to push the fixes, publish v0.8.1, update the README and release notes, build a new EXE and DMGs, and leave remaining findings for Codex. Normal stable workflow.

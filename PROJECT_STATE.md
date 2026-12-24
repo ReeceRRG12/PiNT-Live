@@ -6,13 +6,24 @@
 - **Current deliverable** is the stable v0.9.3 maintenance release on GitHub: SSH to older switches, and connection errors that name the cause.
 - **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads and checksums are verified.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches.
-- **Release in progress.** See the v0.9.3 checkpoint below. Open findings for Codex are also listed below.
+- **Release complete.** Users on v0.8.0 or later can update from About. Users on v0.7.0 or earlier install v0.9.3 manually. The website update waits for Reece's approval. Open findings for Codex are listed below.
 
 ## Active checkpoint, v0.9.3 release, 24 December 2026
 
 - Reece asked Claude on 23 December 2026 to merge the SSH fixes into `main` and release v0.9.3. The website update was not named, so it needs its own approval.
 - A maintenance release of the SSH fixes below. Version, workflow default, build usage text, README and release notes agree on 0.9.3.
-- **Next action:** merge and tag once local packaged builds pass on macOS and Windows, then verify the published files.
+- Checked before the merge, from a clean export of `90128a7`: all 227 tests pass on macOS ARM64 and on Windows 11 (x64 Python 3.14 under emulation), including logins to a server limited to older algorithms. Packaged builds made on both start and report 0.9.3 with Paramiko 3.5.1. On Windows, eight real connection failures each gave the right message.
+- The first packaged start on Windows ran past its 90-second limit while the Mac was heavily loaded. Timed straight afterwards, v0.9.3 took 39 and 41 seconds and the published v0.9.2 took 64, so the load was the cause.
+- `main` was fast-forwarded to `90128a7` and pushed together with annotated tag `v0.9.3`. The branch `fix/older-ssh-switches` is local only and holds nothing that is not on `main`.
+- [Native run 51471618014](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51471618014) passed first time on Windows x64, Apple Silicon and Intel Mac. These are the first builds to use the exact library versions. Each passed 227 tests and started the packaged app with Paramiko 3.5.1 and the correct update target.
+- Published at 00:26 UTC on 24 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.3 for the right processor.
+- The published Apple Silicon app was also opened on screen. A laptop crash cut short the same check of the published Windows EXE, so only its build job has started that file. The Windows package built here from the same commit did start, as above.
+- The updater, unchanged since v0.8.0, offers v0.9.3 to v0.8.0, v0.8.1, v0.9.0, v0.9.1 and v0.9.2 for all three packages. It downloaded and verified the Apple Silicon DMG.
+- Evidence is in the ignored `dist/release/v0.9.3/`.
+- PiNetworkTools.com still shows v0.9.2. The update is written and checked as `website-update.py` in that folder, and is not applied. The website folder has other uncommitted work from 24 December 2026, which needs settling first.
+- GitHub warns that the workflow's actions target Node.js 20 and now run on Node.js 24. They worked, so newer versions can wait for the next workflow change.
+- Not tested: live switches. The published Windows EXE and Intel DMG were started only by their build jobs.
+- **Next action:** once Reece approves it and the website folder is clean, run `website-update.py` on that folder, run the site's checks and publish. After that, a login to a real older switch would confirm the main fix.
 
 ## Checkpoint, SSH fixes, 23 December 2026
 
@@ -22,7 +33,7 @@
 - **23, error messages:** `core/session.py` now reports the error behind Netmiko's timeout: timed out, refused, name not found, closed before login, SSH setup not finished, or the library's own reason, such as no acceptable kex algorithm. Telnet uses the same wording.
 - Verified on macOS ARM64 with the exact versions: 227 tests pass, 3 of them new. OpenSSH limited to six older algorithm sets, including 2960-X and ProCurve style ones, reaches the password check every time, and so does a DSA-only server. Paramiko 5.1.0 fails all six. Twelve real failures on this Mac give the right message, and a poll of a fake Ruckus switch is unchanged. The exact versions are available for all three release targets on Python 3.12. A packaged Apple Silicon build from this code passed the smoke test with Paramiko 3.5.1, and the same check rejects 5.1.0.
 - The project `.venv` now has the same versions.
-- Not tested: live switches, Windows, the GitHub workflow with the exact versions.
+- Not tested: live switches.
 - Committed on `fix/older-ssh-switches` at `4f6f2a0`, with the review entry below, and released in v0.9.3. See the checkpoint above.
 - Still worth doing: a login to a real older switch.
 
@@ -204,22 +215,4 @@ The most useful next step is one sanitised capture each from an HP switch with a
 - [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.0 at 21:55 UTC, from website commit `dc4298d`. It adds a Compare polls section and a screenshot made from invented sample data.
 - Not tested: live switches. The published Windows EXE and Intel DMG were started only by their build jobs.
 - **Next action:** compare two live polls around the next real cutover. Then agree with Reece which open findings to take on.
-
-## Checkpoint, save and compare polls, 22 December 2026
-
-- Reece asked Claude to add saving a poll, reopening it and showing what changed after a cutover. MAC-only differences go in a separate list, and a switch that failed to poll must show as unknown, not removed. A commit, push, version change or release was not part of the request.
-- Built on `feature/compare-polls`, from `525c85d`, and released in v0.9.0. See the checkpoint above.
-- New files: `saved_poll.py` (the file format), `compare.py` (matching and differences, without Tk), `ui/compare_view.py`, and `ui/tree_table.py`, which holds the table styling moved out of `ui/results_table.py`. Changed: `models.py` gains `Poll` and `UnpolledSwitch`, and `ui/app.py` gains the footer actions and remembers which switches were not polled.
-- Decisions:
-  - A saved poll is a versioned JSON file. It leaves out raw CLI output and never holds credentials. It records every switch that failed or was not reached, with the reason, and the app version that collected it.
-  - Switches match by address and name together, then by a name unique in both polls, then by address. A cutover can change a management address, so address alone is not enough.
-  - VLANs compare by ID. Speed and port state count only while the link stayed up. A blank detail counts only if the switch answered the command that supplies it.
-  - A switch with no port names in common between the polls is Unknown, not a list of removed ports.
-- Verified:
-  - All 209 tests pass on macOS ARM64 with Python 3.14 (162 existing plus 47 new). On Python 3.12, 202 pass, including all the new ones. The other 7 need a Pillow build for 3.12, which was not installed.
-  - Breaking 38 rules one at a time in private copies made the tests fail every time.
-  - Private October 2026 exports with raw sheets were parsed again with the current parsers, saved, reopened and compared as three pairs. An independent count agreed on every pair, and the saved files held none of the configuration secrets. No client data is in this repository.
-  - Exports made before v0.8.1 undercount VLAN changes on LAG members, because they left those VLANs blank.
-  - The app was driven with anonymised copies at 1240 × 820 and 980 × 620 with no callback errors. The offline source startup check passed.
-- Not tested: live switches, and HP or Cisco comparisons with real output.
-- Suggested later, not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison.
+- The save and compare polls checkpoint is now in `PROJECT_STATE_ARCHIVE.md`. Still open from it, suggested but not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison. HP and Cisco comparisons have not been tried with real output.
