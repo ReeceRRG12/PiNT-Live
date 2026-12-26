@@ -1,6 +1,9 @@
-"""Check disk image retries without running macOS tools or building the app."""
+"""Check release safeguards without running native tools or building the app."""
 
 import io
+import json
+import platform
+import plistlib
 import shutil
 import subprocess
 import tempfile
@@ -9,7 +12,62 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import call, patch
 
-from scripts import build_release
+from scripts import build_release, licences
+
+
+class RuntimeTests(unittest.TestCase):
+    def test_interpreter_licence_and_supplementary_notices(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "lib").mkdir()
+            (root / "LICENSE.txt").write_text("Windows notices", encoding="utf-8")
+            (root / "lib" / "LICENSE.txt").write_text("Mac notices", encoding="utf-8")
+            for system, notice in (("win32", "Windows notices"), ("darwin", "Mac notices")):
+                with (
+                    self.subTest(system=system),
+                    patch("sys.platform", system),
+                    patch("sys.base_prefix", directory),
+                    patch("sysconfig.get_path", return_value=str(root / "lib")),
+                ):
+                    text = licences._python_licence()
+                    self.assertTrue(text.startswith(notice))
+                    self.assertIn("OpenSSL", text)
+
+    def test_frozen_python_must_match_build_python(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            report = {"ok": True, "version": "1.2.0"}
+
+            def launch(args, **kwargs):
+                path.write_text(json.dumps(report), encoding="utf-8")
+                return subprocess.CompletedProcess(args, 0)
+
+            with patch("subprocess.run", side_effect=launch), redirect_stdout(io.StringIO()):
+                for version in (None, "0.0.1"):
+                    report["python"] = version
+                    with self.assertRaisesRegex(RuntimeError, "Frozen Python"):
+                        build_release.verify_frozen_app(Path("app"), path, "1.2.0")
+                report["python"] = platform.python_version()
+                build_release.verify_frozen_app(Path("app"), path, "1.2.0")
+
+    def test_minimum_includes_the_last_bundled_library(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            (app / "Contents").mkdir()
+            info = app / "Contents" / "Info.plist"
+            info.write_bytes(plistlib.dumps({"LSMinimumSystemVersion": "12.0"}))
+            targets = [("app", 11 << 16), ("Qt", 12 << 16)]
+            with patch.object(build_release, "_macos_targets", return_value=targets), redirect_stdout(io.StringIO()):
+                build_release.verify_macos_minimum(app)
+                targets.append(("extension", (12 << 16) + 1))
+                with self.assertRaisesRegex(RuntimeError, "extension requires macOS 12.0.1"):
+                    build_release.verify_macos_minimum(app)
+                targets.clear()
+                with self.assertRaisesRegex(RuntimeError, "No macOS binaries"):
+                    build_release.verify_macos_minimum(app)
+                info.write_bytes(plistlib.dumps({"LSMinimumSystemVersion": "13.0"}))
+                with self.assertRaisesRegex(RuntimeError, "declare macOS 12.0"):
+                    build_release.verify_macos_minimum(app)
 
 
 class RepositoryTests(unittest.TestCase):

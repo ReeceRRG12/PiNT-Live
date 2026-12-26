@@ -18,11 +18,11 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## ✨ Features
 
-- **Multi-switch polling** — provide a list of IPs and credentials, PiNT Live connects to each one automatically over SSH (or Telnet, with a warning)
+- **Multi-switch polling** checks SSH host keys before login. Approve new switches together and verify any changed key separately. Telnet has a separate warning.
 - **Mixed-vendor polling in one run** — each switch can be set to **Ruckus**, **Cisco IOS / IOS-XE**, or **HP/Aruba ProCurve** independently, with the correct command set used for each
-- **Per-switch or shared logins**: use one username and password for the whole site, or give any switch its own
-- **Resilient site polling** — a failed switch is recorded without breaking the chain; transient read timeouts receive one clean reconnect/retry, and every session is closed reliably
-- **Incomplete data is marked**: if a switch refuses a command, or part of its reply is cut short or cannot be read, its other data is kept, it is marked ⚠ in the results, and the reason appears under **Collection notes** on the Excel Summary
+- **Shared and individual logins** include an optional enable password. Set overrides for a single switch or several at once.
+- **Resilient polling** keeps successful results and retries an ordinary read timeout once. A refused enable password is never retried automatically.
+- **Collection notes** flag detected refusals, incomplete replies and limited Cisco privileges in Results and on the Excel Summary.
 - **Live progress**: watch each switch connect, be read and finish, with the reason beside any that fail
 - **Everything about a port in one place**: select it to see its VLANs, LAG, neighbour and every device on it
 - **Before and after comparison**: save a poll, reopen it and see what changed after a cutover. Ports where only MAC addresses differ are listed separately, and a switch that failed to poll shows as Unknown, not removed.
@@ -42,21 +42,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v1.1.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.1.0). No Python installation needed.
+[**Download PiNT Live v1.2.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.2.0). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.1.0-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.1.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v1.1.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.2.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.2.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v1.2.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.1.0 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.2.0 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -67,16 +67,16 @@ Checks use the public [PiNT Live GitHub Releases](https://github.com/ReeceRRG12/
 
 These checks detect corruption. Both the package and checksum come from GitHub, so verifying the publisher still requires signing. PiNT Live never launches a download, runs an installer or replaces the running app. Installation remains manual until publisher signing is available.
 
-The launch and appearance preferences are stored separately in `%APPDATA%\PiNT Live\updates.json` on Windows or `~/Library/Application Support/PiNT Live/updates.json` on macOS. They persist when you replace the app. Checks and downloads leave polling sessions, imported data and exported files alone.
+The launch and appearance preferences are stored separately in `%APPDATA%\PiNT Live\updates.json` on Windows or `~/Library/Application Support/PiNT Live/updates.json` on macOS. They persist when you replace the app. Live keeps approved SSH public keys in its own OpenSSH-format `known_hosts` file beside `updates.json`. Checks and downloads leave polling sessions, imported data and exported files alone.
 
 ### Getting started
 
 ![The switch list during a poll, with one line per switch showing how it is getting on](docs/switches.png)
 
-1. On **Switches**, enter the shared username and password.
+1. On **Switches**, enter the shared username and password. Add an **Enable password** only if required.
 2. Choose a vendor, then type or paste your switch IPs or hostnames and press **Add**. Lines, spaces, tabs, commas and semicolons separate entries; duplicates are skipped.
-3. Double-click a switch to change its address, vendor or login. To change several at once, select them and use the controls under the list. A blank login uses the shared one.
-4. Keep **SSH** selected and set **Switches at once** to **1–20** (default **1**), then click **Poll switches**. Each switch shows how it is getting on.
+3. Double-click a switch to change its address, vendor or login. To change several at once, select them and use the controls under the list. Each blank login field uses the corresponding shared value.
+4. Keep **SSH** selected and set **Switches at once** to **1–20** (default **1**), then click **Poll switches**. At the end of the poll, [verify any new or changed SSH keys](#ssh-host-keys-and-enable-mode).
 5. If some switches fail, correct their addresses, logins or vendors and click **Retry**. It uses the current settings and keeps successful results.
 6. On **Results**, search, filter by link state, or select a port to see everything about it. A MAC address can be searched for in any format, and searching for “VLAN 20” or “LAG 6” finds its ports.
 7. Choose **Export**. The workbook includes all collected results regardless of the visible filter. **Address data** adds IPs and hostnames from ARP or DHCP exports, before or after polling.
@@ -94,9 +94,18 @@ The launch and appearance preferences are stored separately in `%APPDATA%\PiNT L
 | ⌘/Ctrl + 1, 2 or 3 | Go to Switches, Results or Compare |
 | ⌘/Ctrl + , | Settings |
 
+### SSH host keys and enable mode
+
+- **First connection.** Live stops before sending the SSH login. At the end of the poll, check each address, key type and SHA-256 fingerprint with the device administrator through a trusted channel. No switches start selected. Select only the verified ones. Check the count on the button before clicking it, for example **Trust 2 and retry**. Live saves the approved keys and retries only those switches. It keeps the other results and the AV scope.
+- **Returning switch.** A matching key lets the login continue. Live repeats the check on every connection, including AV polls, Retry and the second attempt after a read timeout.
+- **Changed key.** Live shows the old and new fingerprints for one switch at a time. **Cancel** is the default. A reset, replacement, key rotation or another site using the same IP can explain a change. You may also have reached a different device. Choose **Replace key and retry** only after independent verification.
+- **Enable mode.** Leave the optional shared field blank if no switch needs it. If only some need it, set it on those rows. When a login stops at `>`, give Live an enable password or use an account that goes straight to `#`. A failed enable exchange stops the attempt. Check the details before pressing **Retry**. HP/Aruba and Ruckus use the login username when challenged for a name. A different Manager username is not supported. Cisco can still return partial data without enable.
+
+**Cisco IOS and IOS-XE.** Live runs `show privilege`. If the command fails or the level is below 15, Live warns that `show running-config` may hide settings. It keeps visible VLANs and leaves missing values unknown. It also withholds the C9300 default for DSCP preservation. Restricted command views can hide lines even at level 15. Check the account's command access before treating a poll as complete. Older saved polls may contain inferred values. Collect a fresh baseline before comparing.
+
 ### AV polls
 
-Highlight the switches to include, choose **AV poll** and enter the AV VLANs. Choose which VLANs should have an active querier. Open **AV findings** in Results to inspect uplink DSCP handling, snooping consistency, querier visibility and fast leave on shared links. Excel includes **IGMP** and **QoS** sheets for AV polls. Raw CLI output is unavailable in this mode.
+Highlight the switches to include, choose **AV poll** and enter the AV VLANs. Choose which VLANs should have an active querier. Open **AV findings** in Results to inspect uplink DSCP handling, snooping consistency, querier visibility and fast leave on shared links. Excel includes **IGMP** and **QoS** sheets for AV polls. To retry an AV poll, select the failed rows and click **Retry**. Live keeps your AV VLAN choices. Raw CLI output is unavailable in this mode.
 
 To try this without connecting to any switches, run `python -m scripts.av_example build/av` in the activated project environment. Open `build/av/AV-example.json` in this build or inspect the accompanying workbook. See the [AV guide](docs/av.md) for the healthy replay, command list, interpretation and hardware checks still needed.
 
@@ -191,11 +200,13 @@ The checks use simulated switch data and do not connect to live hardware. Curren
 
 ## 🔒 Security
 
-Credentials are held in application memory for the polling session and are not written to project files, Excel exports or saved polls. Telnet is supported with an explicit warning, but SSH is strongly recommended.
+Use a trusted management network and the least privileged login that can read the required commands. Live keeps login and enable passwords in memory only. Live excludes both password fields from preferences, host key records, saved polls and Excel exports. Telnet has no host key and sends both passwords and all switch data in plain text. Prefer SSH.
+
+Protect Live's `known_hosts` file. It contains addresses and public keys shared across sites for this user. Names are stored in lower case. Ports other than 22 use `[host]:port`. If Live cannot read the file, SSH stops. If it cannot save an approval, it will not retry those switches. Check the file and folder permissions before trying again.
 
 SSH connections prefer modern algorithms. Older switches that offer only SHA-1 or DSA can still connect, with weaker protection.
 
-Optional raw-output worksheets can contain the complete running configuration, including password hashes, SNMP communities, usernames, management addresses, and other sensitive client data. They are disabled by default and should be handled as confidential when enabled.
+Optional raw-output worksheets can contain the complete running configuration, including any plain-text credentials returned by the switch, password hashes, SNMP communities, usernames, management addresses, and other sensitive client data. They are disabled by default and should be handled as confidential when enabled.
 
 Saved polls leave out raw CLI output, but they hold hostnames, addresses, VLANs and port descriptions. Handle them as confidential too.
 
@@ -217,7 +228,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v1.1.0 (stable)** adds IGMP and QoS inventories and checks for possible DSCP resets, inconsistent snooping, missing active queriers and risky fast leave. The AV checks were tested with synthetic switch replies. Confirm the reported evidence on the equipment before acting. See the [release notes](RELEASE_NOTES.md).
+**v1.2.0 is stable.** SSH identity, enable handling, restricted Cisco replies and AV findings have been checked with simulated switches. Ruckus, HP/Aruba Operator and restricted Cisco logins still need field checks. See the [release notes](RELEASE_NOTES.md).
 
 ---
 

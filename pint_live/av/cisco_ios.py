@@ -10,7 +10,7 @@ from itertools import groupby
 
 from pint_live.av.models import Evidence, Igmp, Qos
 from pint_live.models import InterfaceEntry, LagEntry, NeighborEntry, ParsedSwitchData
-from pint_live.parsers.cisco_ios import _normalize_port, _parse_running_config
+from pint_live.parsers.cisco_ios import _normalize_port, _parse_running_config, privilege_level
 
 _CDP = "show cdp neighbors detail"
 _LLDP = "show lldp neighbors detail"
@@ -100,7 +100,8 @@ def _bundles(data: ParsedSwitchData, output: str, config: str, trunks: set[str])
     missing = [InterfaceEntry(port, "", "", "", "", "Yes", "") for port in channels
                if port not in interfaces and port in trunks]
     if missing:
-        _parse_running_config(config, ParsedSwitchData(host=data.host, interfaces=missing))
+        _parse_running_config(config, ParsedSwitchData(host=data.host, interfaces=missing),
+                              allow_defaults=privilege_level(data) == 15)
         interfaces.update((i.port, i) for i in missing)
     for name, lag in channels.items():
         if port := interfaces.get(name):
@@ -323,7 +324,7 @@ def _config(ev: Evidence, data: ParsedSwitchData, config: str) -> set[str]:
     # Only this documented family/version default, and only with a complete
     # configuration. It says nothing about priority scheduling or counter data.
     dynamic = re.search(r"(?im)^autoconf enable\b", config)
-    if (_c9300(data)
+    if (_c9300(data) and privilege_level(data) == 15
             and config.rstrip().endswith("\nend") and not dynamic
             and not re.search(r"(?im)^(?:no )?mls qos\b", config)):
         default = ev.qos.setdefault("*", Qos())

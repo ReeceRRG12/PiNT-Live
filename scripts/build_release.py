@@ -1,7 +1,7 @@
 """Build and verify native release assets (Python 3.12 recommended).
 
     python -m pip install -c scripts/build-constraints.txt . pyinstaller
-    python scripts/build_release.py --tag v1.1.0
+    python scripts/build_release.py --tag v1.2.0
 
 Windows produces a portable x64 EXE. macOS produces a DMG containing the
 native .app and an Applications shortcut. Outputs live in dist/release/.
@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import platform
+import plistlib
 import re
 import runpy
 import shutil
@@ -29,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def package_version(tag: str) -> str:
     match = re.fullmatch(r"v(\d+\.\d+\.\d+)(?:-(alpha|beta|rc)\.(\d+))?", tag)
     if match is None:
-        raise ValueError("Use a release tag such as v1.1.0-beta.1 or v1.1.0")
+        raise ValueError("Use a release tag such as v1.2.0-beta.1 or v1.2.0")
     version, channel, number = match.groups()
     return version + ({"alpha": "a", "beta": "b", "rc": "rc"}[channel] + number if channel else "")
 
@@ -89,6 +90,40 @@ def verify_macos_crypto() -> None:
         )
 
 
+def _macos_targets(app: Path):
+    """Read every Mach-O slice, including libraries without a filename extension."""
+    from macholib.MachO import MachO
+    from macholib.mach_o import LC_BUILD_VERSION, LC_VERSION_MIN_MACOSX
+    from macholib.util import iter_platform_files
+
+    for filename in iter_platform_files(str(app)):
+        for header in MachO(filename).headers:
+            for command, value, _ in header.commands:
+                if command.cmd == LC_BUILD_VERSION and value.platform == 1:  # macOS
+                    yield filename, value.minos
+                    break
+                if command.cmd == LC_VERSION_MIN_MACOSX:
+                    yield filename, value.version
+                    break
+            else:
+                raise RuntimeError(f"Missing minimum macOS version in {filename}")
+
+
+def verify_macos_minimum(app: Path) -> None:
+    info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    if info.get("LSMinimumSystemVersion") != "12.0":
+        raise RuntimeError("The app must declare macOS 12.0 as its minimum")
+    count = 0
+    for filename, minimum in _macos_targets(app):
+        if minimum > (12 << 16):
+            version = f"{minimum >> 16}.{(minimum >> 8) & 255}.{minimum & 255}"
+            raise RuntimeError(f"{filename} requires macOS {version}, above 12.0")
+        count += 1
+    if not count:
+        raise RuntimeError("No macOS binaries found in the application")
+    print(f"Checked {count} Mach-O slices for macOS 12.0", flush=True)
+
+
 def verify_frozen_app(executable: Path, report_path: Path, source_version: str) -> None:
     report_path.unlink(missing_ok=True)
     result = subprocess.run(
@@ -103,6 +138,8 @@ def verify_frozen_app(executable: Path, report_path: Path, source_version: str) 
     result.check_returncode()
     if not report.get("ok") or report.get("version") != source_version:
         raise RuntimeError("Frozen application smoke check failed; see report above")
+    if report.get("python") != platform.python_version():
+        raise RuntimeError("Frozen Python version does not match the build interpreter")
 
 
 def build(tag: str) -> None:
@@ -134,6 +171,7 @@ def build(tag: str) -> None:
 
     if system == "Darwin":
         run("codesign", "--verify", "--deep", "--strict", str(app))
+        verify_macos_minimum(app)
         actual_arch = subprocess.check_output(["lipo", "-archs", str(executable)], text=True).strip()
         if actual_arch != machine:
             raise RuntimeError(f"Expected {machine} executable, got {actual_arch}")

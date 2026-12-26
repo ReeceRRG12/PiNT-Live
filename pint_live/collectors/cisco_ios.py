@@ -13,6 +13,7 @@ class RawSwitchData:
     mac_table_output: str = ""
     vlans_output: str = ""
     running_config_output: str = ""
+    privilege_output: str = ""
 
 
 def collect(connection, host: str, stop_requested=lambda: False) -> RawSwitchData:
@@ -27,6 +28,7 @@ def collect(connection, host: str, stop_requested=lambda: False) -> RawSwitchDat
         "interfaces_output":     "show interfaces status",
         "mac_table_output":      "show mac address-table",
         "vlans_output":          "show vlan brief",
+        "privilege_output":      "show privilege",
         "running_config_output": "show running-config",
     }
 

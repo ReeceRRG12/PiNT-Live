@@ -78,6 +78,23 @@ class FindingsTests(unittest.TestCase):
         self.assertFalse(_faults(Poll([switch], av_vlans=["20"])))
         self.assertEqual(len(_faults(Poll([switch], av_vlans=["50"]))), 1)
 
+    def test_hidden_cisco_allowed_list_does_not_establish_port_channel_carriage(self):
+        ios = stage(False)
+        ios["show privilege"] = "% Authorization failed"
+        ios["show running-config"] = ios["show running-config"].replace(
+            " switchport trunk allowed vlan 20\n", " switchport trunk native vlan 20\n",
+        )
+        poll = sample(replies={STAGE: ios}, selected=[STAGE])
+        switch, = poll.switches
+        self.assertTrue(any(note.startswith("show running-config") for note in switch.warnings))
+        self.assertNotIn("*", switch.av.qos)
+        self.assertFalse(switch.raw_outputs)
+        report = analyse(poll)
+        bundle = next(row for row in report.qos if row[2] == "Po2")
+        self.assertEqual(bundle[5:9], ("20 (Audio)", "", None, "Not established"))
+        self.assertFalse(_faults(poll))
+        self.assertTrue(any(f.check == "Active querier" and f.level == UNKNOWN for f in report.findings))
+
     def test_down_members_and_contradictory_bundle_settings(self):
         poll = sample(True)
         switch = poll.switches[0]

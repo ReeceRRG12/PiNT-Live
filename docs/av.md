@@ -1,4 +1,4 @@
-# IGMP and QoS in PiNT Live v1.1.0
+# IGMP and QoS in PiNT Live v1.2.0
 
 PiNT Live can replay a complete three-switch example without any network access. The switch output is synthetic. No hardware has been checked with these new commands.
 
@@ -26,10 +26,10 @@ The healthy replay uses identity mappings on the Cisco members, enables snooping
 
 1. In **Switches**, highlight only the switches in the same network that you intend to check. Choose **AV poll**. The ordinary **Poll switches** action still runs the existing inventory poll against the listed switches.
 2. Enter AV VLAN IDs from 1 to 4094, separated by commas or spaces. For the active querier check, leave the second box blank for all selected VLANs, enter a subset, or type `none`. Scope affects analysis. No text entered here is sent to the switches.
-3. **Poll selected** runs the ordinary read-only inventory commands and additional fixed show commands in each selected session. It never follows a neighbour address. **Retry** in an AV poll uses only highlighted failed switches from that poll and retains its VLAN choices. A timeout on an extra command stops the remaining reads on that session so a late answer cannot be mistaken for another command.
+3. **Poll selected** checks SSH host keys before login, then runs the ordinary read-only inventory commands and additional fixed show commands in each selected session. It never follows a neighbour address. **Retry** in an AV poll uses only highlighted failed switches from that poll and retains its VLAN choices. A timeout on an extra command stops the remaining reads on that session so a late answer cannot be mistaken for another command.
 4. Save the poll to review the same scope and parsed evidence later. AV polls discard raw CLI output, including running configurations. Ordinary polls retain the existing separate, warned raw export. Workbooks and saved polls still contain potentially sensitive inventory such as switch names, IP and MAC addresses, port descriptions and policy names. Share accordingly.
 
-Old polls open as before. They have no AV evidence. Compare continues to compare ordinary inventory, including any extra LAG and neighbour information available during an AV poll. For a cutover use the same poll mode on both sides. Compare does not compare AV policy or IGMP fields.
+Polls saved before v1.1.0 have no AV evidence. A v1.1.0 AV poll may already contain inferred Cisco settings. Poll again with suitable permissions to refresh them. Compare continues to compare ordinary inventory, including any extra LAG and neighbour information available during an AV poll. For a cutover use the same poll mode on both sides. Compare does not compare AV policy or IGMP fields.
 
 ## Reading the report
 
@@ -55,7 +55,9 @@ Live reuses LLDP, CDP/FDP and LAG membership. Check stack port naming, elected-q
 
 `show cdp neighbors detail`, `show lldp neighbors detail`, `show etherchannel summary`, `show ip igmp snooping`, `show ip igmp snooping querier detail`, `show ip igmp snooping mrouter`, `show ip igmp snooping groups`, `show mls qos interface`, `show mls qos interface queueing`, `show mls qos maps dscp-output-q`, `show policy-map interface`.
 
-Check member flags, VLAN pruning and the actual policy direction. The wired default is inferred only for a recognised C9300 running 17.12.x with a complete configuration and no overriding evidence. On that platform, verify the physical EtherChannel members. Other models can have different binding rules. See [Cisco's EtherChannel restrictions](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/qos/b_1712_qos_9300_cg.pdf#page=46) and [wired trust defaults](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/qos/b_1712_qos_9300_cg.pdf#page=75).
+The standard poll checks `show privilege`. Below level 15, or if Live cannot read the level, a missing trunk setting stays unknown, including on a port channel. Live keeps explicit VLANs and skips the C9300 default for DSCP preservation. Restricted command views can hide lines even at level 15.
+
+Check member flags, VLAN pruning and the actual policy direction. The wired default is inferred only for a recognised C9300 running 17.12.x with level 15, a complete configuration and no overriding evidence. On that platform, verify the physical EtherChannel members. Other models can have different binding rules. See [Cisco's EtherChannel restrictions](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/qos/b_1712_qos_9300_cg.pdf#page=46) and [wired trust defaults](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/qos/b_1712_qos_9300_cg.pdf#page=75).
 
 Simple DSCP classes, identity mappings, attached service policies and a single static source template are recognised. Nested policies, dynamic bindings, ACLs, table maps and hardware-specific IOS-XE queues require manual verification. Legacy MLS commands can be unavailable. The configured query interval in local querier detail is not a measured interval from the elected device.
 

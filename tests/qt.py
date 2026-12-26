@@ -89,6 +89,7 @@ class MadeUpSwitch:
                 "Gi1/0/2                      notconnect   20           auto   auto 10/100/1000BaseTX\n"
             ),
             "show mac address-table": "   20    aabb.cc11.2233    DYNAMIC     Gi1/0/1\n",
+            "show privilege": "Current privilege level is 15",
             "show vlan brief": "20   VOICE                            active    Gi1/0/2\n",
             "show running-config": "hostname X\ninterface GigabitEthernet1/0/1\n switchport mode trunk\nend\n",
         }

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from pint_live.parsers.cisco_ios import parse
 
 
-def _raw(config="", version=""):
+def _raw(config="", version="", privilege="Current privilege level is 15"):
     return SimpleNamespace(
         host="192.0.2.1",
         version_output=version,
@@ -15,6 +15,7 @@ def _raw(config="", version=""):
         ),
         mac_table_output="   20    aabb.cc11.2233    DYNAMIC     Gi1/0/2\n",
         running_config_output=config,
+        privilege_output=privilege,
     )
 
 
@@ -160,6 +161,38 @@ class CiscoParserTests(unittest.TestCase):
         ]:
             with self.subTest(config=config):
                 self.assertEqual(self._trunk_port("Gi1/0/1", config), expected)
+
+    def test_unconfirmed_privilege_never_grants_default_vlans(self):
+        config = "interface GigabitEthernet1/0/1\n description switchport trunk native vlan 99\n!\nend"
+        for reply in ("", "% Authorization failed", "Current privilege level is 150",
+                      "Current privilege level is 15\nCurrent privilege level is 1", "Level 15"):
+            with self.subTest(reply=reply):
+                switch = parse(_raw(config, privilege=reply))
+                trunk = switch.interfaces[0]
+                self.assertEqual((trunk.untagged_vlan, trunk.tagged_vlans), ("", ""))
+                self.assertTrue(switch.warnings[0].startswith("show running-config"))
+                self.assertIn("privilege level unknown", switch.warnings[0])
+                self.assertEqual(switch.raw_outputs["show privilege"], reply)
+
+    def test_restricted_trunk_needs_a_visible_starting_list_for_add_and_remove(self):
+        for commands, expected in [
+            (("add 10",), ""), (("remove 20",), ""), (("10", "add 20"), "10, 20"),
+            (("10,20", "remove 20"), "10"), (("except 20",), "All except 20"),
+            (("all",), "All (1-4094)"), (("none",), "None"),
+        ]:
+            with self.subTest(commands=commands):
+                raw = _raw(_trunk_config(*commands), privilege="Current privilege level is 14")
+                trunk = parse(raw).interfaces[0]
+                self.assertEqual((trunk.untagged_vlan, trunk.tagged_vlans), ("", expected))
+
+    def test_restricted_login_keeps_visible_native_access_and_voice_vlans(self):
+        for line, voice in [("", None), (" switchport voice vlan 40\n", "40")]:
+            with self.subTest(line=line):
+                raw = _raw("interface Gi1/0/1\n switchport trunk native vlan 99\n!\n"
+                           f"interface Gi1/0/2\n{line}!\nend", privilege="Current privilege level is 1")
+                trunk, access = parse(raw).interfaces
+                self.assertEqual((trunk.untagged_vlan, trunk.tagged_vlans), ("99", ""))
+                self.assertEqual((access.untagged_vlan, access.voice_vlan), ("20", voice))
 
     def test_full_description_replaces_the_truncated_status_name(self):
         full = "Reception desk PC1 patched to panel B port 14"

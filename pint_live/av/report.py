@@ -218,7 +218,8 @@ def analyse(poll: Poll) -> Report:
         known = {v.vlan_id for v in switch.vlans} | (set(av.igmp) - {"*"})
         carried = {v: {end for end in local_ends if end.carries(v)} for v in vlans}
         known.update(v for v, ports in carried.items() if ports)
-        if not known or not av.vendor or any("show running-config" in gap for gap in gaps):
+        if (not known or not av.vendor
+                or any("show running-config" in gap for gap in gaps + switch.warnings)):
             uncertain_membership = True
         defaults = av.igmp.get("*", Igmp())
         for vid in sorted(known or {"Unknown"}, key=lambda v: (len(v), v)):

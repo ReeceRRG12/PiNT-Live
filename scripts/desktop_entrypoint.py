@@ -12,7 +12,10 @@ from pathlib import Path
 
 def smoke_test(report_path: Path) -> int:
     """Exercise the actual bundled GUI and data without contacting switches."""
-    report = {"ok": False, "architecture": platform.machine(), "errors": [], "qt_messages": []}
+    report = {
+        "ok": False, "architecture": platform.machine(), "python": platform.python_version(),
+        "errors": [], "qt_messages": [],
+    }
     try:
         import ntc_templates
         import paramiko

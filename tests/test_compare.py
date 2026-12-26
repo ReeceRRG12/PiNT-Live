@@ -264,13 +264,43 @@ class UnknownTests(unittest.TestCase):
             "Missing details are not counted as changes",
         ])
 
+    def test_filtered_cisco_configuration_does_not_report_trunk_or_voice_changes(self):
+        def read(level, ports):
+            return cisco_ios.parse(cisco_raw.RawSwitchData(
+                "192.0.2.1", privilege_output=f"Current privilege level is {level}",
+                interfaces_output="Gi1/0/1 connected trunk full 1000\nGi1/0/2 connected 20 full 1000\n",
+                running_config_output=f"Current configuration\nhostname CORE\n{ports}end\n",
+            ))
+
+        trunk = "interface Gi1/0/1\n switchport mode trunk\n"
+        access = "interface Gi1/0/2\n"
+        full = read(15, trunk + " switchport trunk native vlan 99\n switchport trunk allowed vlan 10,20\n!\n"
+                    + access + " switchport voice vlan 40\n!\n")
+        port = full.interfaces[0]
+        self.assertEqual((port.untagged_vlan, port.tagged_vlans), ("99", "10, 20"))
+        self.assertFalse(full.warnings)
+        for ports in (trunk + "!\n" + access + "!\n", ""):
+            with self.subTest(ports=ports):
+                restricted = read(5, ports)
+                port = restricted.interfaces[0]
+                self.assertEqual((port.untagged_vlan, port.tagged_vlans), ("", ""))
+                self.assertTrue(restricted.warnings[0].startswith("show running-config"))
+                result = _compare(full, restricted)
+                self.assertIn("privilege level 5", result.notes[0])
+                self.assertEqual(_changes(result), [])
+
+        visible = read(5, trunk + " switchport trunk allowed vlan 20,30\n!\n")
+        self.assertEqual(_changes(_compare(full, visible)), [
+            ("Gi1/0/1", "Tagged VLANs", "Removed: 10", "Added: 30"),
+        ])
+
     def test_cut_short_cisco_config_does_not_reset_trunk_vlans(self):
         header = "Current configuration : 2100 bytes\n!\ninterface GigabitEthernet1/0/1\n"
         full = header + " switchport trunk native vlan 42\n switchport trunk allowed vlan 42,50\n!\nend\n"
 
         def read(config, access):
             switch = cisco_ios.parse(cisco_raw.RawSwitchData(
-                "192.0.2.1", running_config_output=config,
+                "192.0.2.1", running_config_output=config, privilege_output="Current privilege level is 15",
                 interfaces_output=f"Gi1/0/1 connected trunk full 1000\nGi1/0/2 connected {access} full 1000\n",
             ))
             switch.warnings += collection_warnings(switch.raw_outputs)

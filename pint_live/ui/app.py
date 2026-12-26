@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from pint_live import __version__, update_settings
 from pint_live.arp import ArpTable, load_arp_xlsx_many
 from pint_live.compare import compare_polls
+from pint_live.core.host_keys import HostKeyError, KeyReview, save_approved
 from pint_live.core.polling import friendly_poll_error, run_poll
 from pint_live.core.session import open_session
 from pint_live.core.workspace import Workspace
@@ -96,7 +97,7 @@ class _Brand(QWidget):
 
 class MainWindow(QWidget):
     _staged = Signal(object, object, str)       # workers only emit; Qt delivers these on the main thread
-    _polled = Signal(object, bool)
+    _polled = Signal(object, bool, object)
     _exported = Signal(object, str)
 
     def __init__(self, *, allow_launch_check: bool = True):
@@ -299,11 +300,13 @@ class MainWindow(QWidget):
     def retry(self) -> None:
         self.poll(retry=True)
 
-    def poll(self, *, retry: bool = False, av: bool = False) -> None:
-        selected = None
+    def poll(self, *, retry: bool = False, av: bool = False, approved: set[str] | None = None) -> None:
+        selected = approved
         vlans, expected = (), ()
         due = self.space.to_poll(retry=retry)
-        if av or (retry and self.space.av_vlans):
+        if approved is not None:
+            due = [switch for switch in due if switch.row_id in approved]
+        elif av or (retry and self.space.av_vlans):
             selected = {switch.row_id for switch in self.switches.table.selection()}
             due = [switch for switch in due if switch.row_id in selected]
             if not due:
@@ -345,12 +348,16 @@ class MainWindow(QWidget):
         threading.Thread(target=self._poll_worker, args=(jobs, self.space.at_once), daemon=True).start()
 
     def _poll_worker(self, jobs: list[dict], at_once: int) -> None:
+        reviews = {}
         try:
-            *_, stopped, outcomes = run_poll(jobs, self._stop, at_once, open_session, self._staged.emit, lambda _: None)
+            *_, stopped, outcomes = run_poll(
+                jobs, self._stop, at_once, open_session, self._staged.emit, lambda _: None,
+                on_key=reviews.__setitem__,
+            )
         except Exception as error:
             stopped = self._stop.is_set()
             outcomes = {job["row_id"]: (None, friendly_poll_error(error)) for job in jobs}
-        _emit(self._polled, outcomes, stopped)
+        _emit(self._polled, outcomes, stopped, reviews)
 
     def stop(self) -> None:
         """Finish the command each switch is on, and keep what has been read."""
@@ -375,7 +382,7 @@ class MainWindow(QWidget):
         self._poll_bar.setMaximum(self._due)
         self._poll_bar.setValue(self._done)
 
-    def _on_polled(self, outcomes: dict, stopped: bool) -> None:
+    def _on_polled(self, outcomes: dict, stopped: bool, reviews=None) -> None:
         self.polling = False
         self._poll_stop.setEnabled(True)
         self.space.finish(outcomes)
@@ -384,7 +391,39 @@ class MainWindow(QWidget):
         self.comparison.reset(bool(self.space.results))
         self._show_state()
         self._show_unpolled()
+        if reviews and not stopped:
+            approved = self._review_keys(reviews)
+            if approved:
+                self.poll(retry=True, approved=approved)
+                return
         self._show_outcome(outcomes, stopped)
+
+    def _review_keys(self, reviews: dict[str, KeyReview]) -> set[str]:
+        """Only retry unchanged SSH destinations, even if the list was edited mid-poll."""
+        def current():
+            if self.space.protocol != "SSH" or self._stop.is_set() or not self.isVisible():
+                return {}
+            return {
+                switch.row_id: reviews[switch.row_id]
+                for switch in self.space.to_poll(retry=True)
+                if switch.row_id in reviews and switch.host.lower() == reviews[switch.row_id].address
+            }
+
+        pending = current()
+        if not pending:
+            return set()
+        self._carry_on()
+        approved = dialogs.review_host_keys(self, pending)
+        # A menu opened during the poll can still edit rows in the sheet's event loop.
+        approved = approved.intersection(pending, current())
+        if not approved:
+            return set()
+        try:
+            save_approved([key for row_id, key in pending.items() if row_id in approved])
+        except HostKeyError as error:
+            dialogs.tell(self, "SSH host keys were not saved", str(error))
+            return set()
+        return approved
 
     def _show_outcome(self, outcomes: dict, stopped: bool) -> None:
         """Move on to the results, or say how the poll went if that would interrupt something."""

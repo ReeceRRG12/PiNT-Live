@@ -60,6 +60,8 @@ class SwitchesPage(QWidget):
 
         self.username = Field("For example, admin", "Shared username")
         self.password = PasswordField("Shared password", "Shared password")
+        self.enable_password = PasswordField("Optional", "Shared enable password")
+        self.enable_password.textChanged.connect(self._login_changed)
         self.username.textChanged.connect(self._login_changed)
         self.password.textChanged.connect(self._login_changed)
         self.protocol = Segmented([(name, name) for name in PROTOCOLS], space.protocol, "Connection")
@@ -67,12 +69,14 @@ class SwitchesPage(QWidget):
         self.at_once = Stepper(space.at_once, 1, MOST_AT_ONCE, "Switches at once")
         self.at_once.changed.connect(lambda value: setattr(space, "at_once", value))
         settings = row(
-            _named("Shared username", self.username), _named("Shared password", self.password), 8,
+            _named("Shared username", self.username), _named("Shared password", self.password),
+            _named("Enable password", self.enable_password), 8,
             _named("Connection", self.protocol), 8, _named("Switches at once", self.at_once),
             spacing=12, margins=(18, 14, 18, 16),
         )
         settings.setStretch(0, 1)
         settings.setStretch(1, 1)
+        settings.setStretch(2, 1)
 
         self.entry = Field("Add switches by address or host name. You can paste a whole list", "Add switches", "plus")
         self.entry.setMaxLength(1_000_000)      # Qt stops at 32,767, which a long list can pass
@@ -172,13 +176,14 @@ class SwitchesPage(QWidget):
             self.refresh()
 
     def _login_changed(self) -> None:
+        self._space.enable_password = self.enable_password.text()
         self._space.username, self._space.password = self.username.text().strip(), self.password.text()
         self.refresh()
 
     def _choose_protocol(self, protocol: str) -> None:
         if protocol == "Telnet" and not dialogs.ask(
             self.window(), "Use Telnet?",
-            "Telnet is not secure. Your login and everything the switch sends travel as plain text and could be "
+            "Telnet has no host key. Both passwords and all switch output travel as plain text and could be "
             "intercepted.\n\nSSH is strongly recommended.", "Use Telnet", danger=True,
         ):
             self.protocol.set_value(self._space.protocol)
@@ -262,7 +267,7 @@ class SwitchesPage(QWidget):
             f"{len(chosen):,} selected" if chosen else "Double-click to edit, or select switches for an AV poll")
 
     def _cells(self, switch: Switch) -> list[Cell]:
-        own = bool(switch.username or switch.password)
+        own = bool(switch.username or switch.password or switch.enable_password)
         if not self._space.has_login(switch):
             login = Cell("Missing", tone="warning")
         else:

@@ -2,6 +2,36 @@
 
 ---
 
+## v1.2.0 (Stable) · SSH host keys, enable passwords and Cisco VLANs
+
+26 December 2026. [Download v1.2.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.2.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 file. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Before your first poll
+
+- **Verify new switches.** Live stops before SSH authentication. After the poll, one list shows each new address, key type and SHA-256 fingerprint. Nothing starts selected. Verify fingerprints with the device administrator, then trust the matching switches. Live saves their public keys and retries just those rows, keeping any successful results and AV VLAN choices.
+- **Check every changed key separately.** Compare the saved and new fingerprints. A reset, replacement or reuse of an address at another site can explain a change. It can also mean the wrong device answered. Cancel is the default. Live checks keys on ordinary polls, AV polls, Retry and automatic reconnects. An unreadable key file blocks SSH. Telnet still sends credentials in plain text.
+- **Enable password** is optional on the shared login, individual switches and groups. Live keeps both passwords in memory. It reports a rejected enable password without automatically resubmitting it. HP/Aruba uses the login name for a Manager username challenge. A Cisco login at `>` without an enable password keeps readable results with a warning.
+
+### Cisco visibility
+
+- Live runs `show privilege` on IOS and IOS-XE. If level 15 cannot be confirmed, the collection notes warn that `show running-config` may hide settings. Visible VLANs remain available. Hidden settings no longer imply native VLAN 1, all VLANs allowed, or no voice VLAN. Compare skips unknown values.
+- The same rule covers AV port channels and C9300 DSCP preservation. A native VLAN alone cannot establish that an uplink carries it. Restricted command views may still hide lines at level 15.
+- **Polls saved by older versions may contain guessed VLAN or DSCP values.** Opening them does not correct those values. Poll again with suitable read permissions before relying on a baseline.
+
+### Packaged builds and checks
+
+The three packages use Python 3.12.16 from [Astral's 15 December standalone builds](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) with pinned SHA-256 checksums and Qt 6.9.3. The build includes the updated Python licence, records the Python version during startup checks and checks that every bundled Mac binary targets macOS 12 or earlier.
+
+Local checks use simulated switches. Confirm a Ruckus enable challenge, an HP/Aruba Operator login and a restricted Cisco command view on real devices before relying on the results.
+
+---
+
 ## v1.1.0 (Stable) · IGMP and QoS for AV networks
 
 26 December 2026. [Download v1.1.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.1.0) for Windows x64, Apple Silicon or Intel Mac.

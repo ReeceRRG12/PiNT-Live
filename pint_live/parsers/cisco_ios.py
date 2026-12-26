@@ -228,7 +228,7 @@ def _expand_cisco_vlan_list(vlan_str: str) -> set[int]:
     return result
 
 
-def _apply_allowed_vlans(current: set[int] | frozenset[int], expression: str) -> set[int]:
+def _apply_allowed_vlans(current: set[int] | frozenset[int] | None, expression: str) -> set[int]:
     """Apply an IOS allowed-VLAN command to the preceding list, in order."""
     expression = expression.strip().lower()
     if expression == "all":
@@ -239,11 +239,11 @@ def _apply_allowed_vlans(current: set[int] | frozenset[int], expression: str) ->
     operation = parts[0] if parts else ""
     if operation in {"add", "remove", "except"}:
         vlans = _expand_cisco_vlan_list(parts[1] if len(parts) > 1 else "")
-        if operation == "add":
-            return set(current) | vlans
-        if operation == "remove":
-            return set(current) - vlans
-        return set(_ALL_VLANS - vlans)
+        if operation == "except":
+            return set(_ALL_VLANS - vlans)
+        if current is None:
+            raise ValueError("Cannot change an unknown allowed VLAN list")
+        return set(current) | vlans if operation == "add" else set(current) - vlans
     return _expand_cisco_vlan_list(expression)
 
 
@@ -284,7 +284,15 @@ def _voice_vlan(command: str, vlans: dict[str, VlanEntry]) -> Optional[str]:
     return None
 
 
-def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
+def privilege_level(data: ParsedSwitchData) -> Optional[int]:
+    """An absent, refused or ambiguous reply cannot establish full access."""
+    reply = data.raw_outputs.get("show privilege", "")
+    match = re.fullmatch(r"Current[ \t]+privilege[ \t]+level[ \t]+is[ \t]+([0-9]|1[0-5])",
+                         reply.strip(), re.IGNORECASE)
+    return int(match[1]) if match else None
+
+
+def _parse_running_config(output: str, data: ParsedSwitchData, *, allow_defaults: bool) -> None:
     # First pass: add any VLANs and names that ``show vlan brief`` did not supply
     vlan_map = {vlan.vlan_id: vlan for vlan in data.vlans}
     current_vlan: Optional[VlanEntry] = None
@@ -337,7 +345,7 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
             intf_config[current_intf]["voice"] = (
                 "" if voice.group(1) else _voice_vlan(voice.group(2) or "", vlan_map)
             )
-        nm = _NATIVE_RE.search(stripped)
+        nm = _NATIVE_RE.fullmatch(stripped)
         if nm:
             intf_config[current_intf]["native"] = nm.group(1)
         alm = _ALLOWED_RE.search(stripped)
@@ -348,7 +356,7 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
             elif not alm.group(1) and alm.group(2):
                 try:
                     cfg["allowed"] = _apply_allowed_vlans(
-                        cfg.get("allowed", _ALL_VLANS), alm.group(2),
+                        cfg.get("allowed", _ALL_VLANS if allow_defaults else None), alm.group(2),
                     )
                 except ValueError:
                     # A malformed/truncated line must not discard port data
@@ -374,7 +382,7 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
         if intf.tag == "Yes" and intf.port == current_intf:
             continue
         # IOS omits default trunk settings from a complete configuration.
-        if intf.tag == "Yes" and intf.port in intf_config:
+        if allow_defaults and intf.tag == "Yes" and intf.port in intf_config:
             cfg.setdefault("native", "1")
             if not cfg.get("allowed_unreadable"):
                 cfg.setdefault("allowed", set(_ALL_VLANS))
@@ -390,7 +398,7 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
             # The voice setting belongs to an access port. A cut can leave
             # a plausible but incomplete number on the last line.
             if intf.port in intf_config and intf.port != current_intf:
-                voice = cfg.get("voice", "")
+                voice = cfg.get("voice", "" if allow_defaults else None)
                 intf.voice_vlan = vlan_label(voice) if voice else voice
         if intf.tag == "Yes" and "allowed" in cfg:
             allowed = cfg["allowed"]
@@ -417,12 +425,17 @@ def parse(raw) -> ParsedSwitchData:
     _parse_interfaces(raw.interfaces_output, data)
     _parse_mac_table(raw.mac_table_output, data)
     _parse_vlans(getattr(raw, "vlans_output", ""), data)
-    _parse_running_config(raw.running_config_output, data)
     data.raw_outputs = {
         "show version": raw.version_output,
         "show interfaces status": raw.interfaces_output,
         "show mac address-table": raw.mac_table_output,
         "show vlan brief": getattr(raw, "vlans_output", ""),
+        "show privilege": getattr(raw, "privilege_output", ""),
         "show running-config": raw.running_config_output,
     }
+    level = privilege_level(data)
+    if level != 15:
+        reason = "privilege level unknown" if level is None else f"privilege level {level}"
+        data.warnings.append(f"show running-config may hide settings ({reason})")
+    _parse_running_config(raw.running_config_output, data, allow_defaults=level == 15)
     return data

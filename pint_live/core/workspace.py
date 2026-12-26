@@ -21,11 +21,12 @@ _STOPPED = "The poll was stopped first"
 
 @dataclass
 class Switch:
-    """A switch to poll. A blank username or password uses the shared one."""
+    """A switch to poll. Each blank login field uses the shared value."""
     host: str
     vendor: str = DEFAULT_VENDOR
     username: str = ""
     password: str = field(default="", repr=False)
+    enable_password: str = field(default="", repr=False)
     row_id: str = field(default_factory=lambda: uuid4().hex)    # hosts can change or repeat
 
 
@@ -51,6 +52,7 @@ class Workspace:
         self.switches: list[Switch] = []
         self.username = ""
         self.password = ""
+        self.enable_password = ""
         self.protocol = PROTOCOLS[0]
         self.at_once = 1
 
@@ -91,7 +93,10 @@ class Workspace:
         )
 
     def login(self, switch: Switch) -> Credentials:
-        return Credentials(switch.username or self.username, switch.password or self.password)
+        return Credentials(
+            switch.username or self.username, switch.password or self.password,
+            switch.enable_password or self.enable_password,
+        )
 
     def has_login(self, switch: Switch) -> bool:
         login = self.login(switch)

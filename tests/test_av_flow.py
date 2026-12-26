@@ -49,6 +49,7 @@ class AvFlowTests(WindowCase):
         self.finish_poll()
         self.assertEqual([login[0] for login in self.logins], [STAGE, BOOTH])
         self.assertTrue(all(c.startswith("show ") for c in self.network[STAGE].commands))
+        self.assertEqual(self.network[STAGE].commands.count("show privilege"), 1)
         self.assertEqual(self.network[STAGE].commands.count("show running-config"), 1)
         self.assertIn("show ip igmp snooping", self.network[STAGE].commands)
         self.assertNotIn("mock-login", repr(window.space.poll))
@@ -112,11 +113,14 @@ class AvFlowTests(WindowCase):
         self.assertEqual(book["IGMP"]["B3"].value, "Fast leave on a shared port")
         self.assertFalse(self.logins)
 
-    def test_normal_poll_keeps_original_commands_and_workbook(self):
+    def test_normal_poll_reads_privilege_without_av_commands_or_sheets(self):
         self.network = {STAGE: Replay(stage(True))}
         self.start_poll(STAGE)
         self.finish_poll()
-        self.assertEqual(len(self.network[STAGE].commands), 5)
+        self.assertEqual(self.network[STAGE].commands, [
+            "show version", "show interfaces status", "show mac address-table", "show vlan brief",
+            "show privilege", "show running-config",
+        ])
         self.assertTrue(self.window.results.raw_action.isEnabled())
         self.assertFalse(self.window.results.av_button.isVisibleTo(self.window.results))
         self.assertEqual(self.window.space.av_vlans, [])

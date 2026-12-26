@@ -10,6 +10,8 @@ from enum import Enum
 
 from netmiko.exceptions import ReadTimeout
 
+from pint_live.core.enable import EnableError
+from pint_live.core.host_keys import HostKeyError, KeyReview
 from pint_live.core.session import SwitchTarget
 from pint_live.models import ParsedSwitchData
 
@@ -69,6 +71,7 @@ def run_poll(
     open_session: Callable,
     on_stage: Callable[[object, Stage, str], None],
     on_progress: Callable[[float], None],
+    on_key: Callable[[object, KeyReview], None] | None = None,
 ) -> tuple[
     list[ParsedSwitchData], list[tuple[str, str]], bool,
     dict[object, tuple[ParsedSwitchData | None, str | None]],
@@ -79,6 +82,7 @@ def run_poll(
     receives the job's row ID, its stage and any detail worth showing. Credentials
     are supplied in each job snapshot. Cancelled and unstarted jobs have no
     outcome, allowing callers to keep them distinct from failed connections.
+    Key reviews travel separately from the failure text saved in a poll.
     """
     if isinstance(max_workers, bool) or not isinstance(max_workers, int) or not 1 <= max_workers <= 20:
         raise ValueError("Concurrent switches must be a whole number from 1 to 20")
@@ -100,7 +104,7 @@ def run_poll(
 
     def poll_one(job: dict, row_id) -> tuple[ParsedSwitchData | None, str | None] | None:
         host = job["host"]
-        target = SwitchTarget(host=host, credentials=job["credentials"])
+        target = SwitchTarget(host=host, credentials=job["credentials"], port=job.get("port"))
         for attempt in range(1, 3):
             if stop_requested():
                 return None
@@ -116,6 +120,11 @@ def run_poll(
                 notify(on_stage, row_id, Stage.COLLECTING, retry)
                 raw = job["collector"].collect(connection, host, stop_requested)
                 parsed = job["parser"].parse(raw)
+                warning = getattr(connection, "enable_warning", "")
+                if isinstance(warning, str) and warning:
+                    if not parsed.interfaces:
+                        return None, warning
+                    parsed.warnings.append(warning)
                 if not parsed.interfaces:
                     raise ValueError("No interfaces were recognised in the switch output")
                 if job.get("av"):
@@ -133,6 +142,13 @@ def run_poll(
                 stage = Stage.INCOMPLETE if parsed.warnings or parsed.av.gaps else Stage.COLLECTED
                 notify(on_stage, row_id, stage, " · ".join(filter(None, found)))
                 return parsed, None
+            except HostKeyError as exc:
+                if exc.review is not None and on_key is not None:
+                    with lock:
+                        notify(on_key, row_id, exc.review)
+                return None, str(exc)
+            except EnableError as exc:
+                return None, str(exc)
             except PollCancelled:
                 cancelled.set()
                 return None
@@ -146,6 +162,11 @@ def run_poll(
                 # Driver exceptions can contain session or credential text.
                 if job.get("av"):
                     return None, "AV poll failed. Check connectivity, login and read permissions."
+                login = target.credentials
+                for secret in (login.password, getattr(login, "enable_password", "")):
+                    # Some drivers strip whitespace when formatting a failure.
+                    if secret.strip() and secret.strip() in str(exc):
+                        return None, "Poll failed. Check connectivity, login and read permissions."
                 return None, friendly_poll_error(exc)
             finally:
                 if connection is not None:
@@ -167,7 +188,7 @@ def run_poll(
             try:
                 outcome = poll_one(jobs[index], row_id)
             except Exception as exc:
-                outcome = None, ("AV poll failed" if job.get("av") else friendly_poll_error(exc))
+                outcome = None, ("AV poll failed" if jobs[index].get("av") else friendly_poll_error(exc))
             if outcome is not None:
                 if outcome[1] is not None:
                     notify(on_stage, row_id, Stage.FAILED, outcome[1])

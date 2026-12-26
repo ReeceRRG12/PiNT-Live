@@ -1,18 +1,22 @@
 """SSH and Telnet session management via Netmiko."""
 
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 from netmiko import ConnectHandler, NetmikoAuthenticationException, NetmikoTimeoutException
 from netmiko.exceptions import ReadTimeout
-from paramiko.ssh_exception import NoValidConnectionsError
+from paramiko.ssh_exception import IncompatiblePeer, NoValidConnectionsError
+
+from pint_live.core.enable import EnableError, open_with_enable
+from pint_live.core.host_keys import HostKeyError, HostKeyPolicy
 
 
 @dataclass
 class Credentials:
     username: str
-    password: str
+    password: str = field(repr=False)
+    enable_password: str = field(default="", repr=False)
 
 
 @dataclass
@@ -58,23 +62,52 @@ def _failure_message(device_type: str, exc: Exception) -> str:
     return f"Could not connect: {reason}"
 
 
+def _connect(target: SwitchTarget, device_type: str, policy: HostKeyPolicy | None, disabled: dict | None):
+    login = target.credentials
+    connection = ConnectHandler(
+        device_type=device_type,
+        host=target.host,
+        port=target.port,
+        username=login.username,
+        password=login.password,
+        secret=login.enable_password,
+        auth_timeout=20,
+        auto_connect=False,
+        disabled_algorithms=disabled,
+    )
+    try:
+        if policy is not None:
+            connection.key_policy = policy
+        open_with_enable(connection, device_type, login.enable_password)
+        return connection
+    except Exception:
+        # auto_connect=False also makes us responsible for removing Netmiko's
+        # per-session secrets filter on connection or preparation failure.
+        connection.disconnect()
+        raise
+
+
 def open_session(target: SwitchTarget, device_type: str = "ruckus_fastiron"):
     """Open a Netmiko session to a switch. Caller is responsible for disconnecting."""
     try:
-        connection = ConnectHandler(
-            device_type=device_type,
-            host=target.host,
-            port=target.port,
-            username=target.credentials.username,
-            password=target.credentials.password,
-            auth_timeout=20,
-        )
-        return connection
+        policy = None
+        if not device_type.endswith("_telnet"):
+            policy = HostKeyPolicy(target.host, target.port or 22)
+        disabled = policy.disabled_algorithms() if policy else None
+        try:
+            return _connect(target, device_type, policy, disabled)
+        except NetmikoTimeoutException as exc:
+            cause = exc.__context__
+            if not (disabled and isinstance(cause, IncompatiblePeer) and "no acceptable host key" in str(cause)):
+                raise
+            # A replacement switch might offer only another key type. Obtain
+            # its fingerprint with the very same approval policy in force.
+            return _connect(target, device_type, policy, None)
     except NetmikoAuthenticationException:
-        raise SessionError("The login was refused. Check the username and password.")
-    except ReadTimeout:
-        # Prompt detection can time out while connecting. The poller retries
-        # this error once on a fresh connection, so do not disguise it.
+        raise SessionError("The login was refused. Check the username and password.") from None
+    except (ReadTimeout, HostKeyError, EnableError):
         raise
     except Exception as exc:
+        if isinstance(exc, NetmikoTimeoutException) and isinstance(exc.__context__, HostKeyError):
+            raise exc.__context__ from None
         raise SessionError(_failure_message(device_type, exc)) from exc

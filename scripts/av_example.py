@@ -32,6 +32,7 @@ def stage(healthy):
             f"{port} connected trunk full 1000" for port in ("Gi1/0/1", "Gi1/0/2", "Gi1/0/3", "Po2")
         ),
         "show mac address-table": "20 0200.0000.0001 DYNAMIC Po2",
+        "show privilege": "Current privilege level is 15",
         "show vlan brief": "20 Audio active\n30 Clock active",
         "show running-config": f"""Current configuration
 hostname STAGE

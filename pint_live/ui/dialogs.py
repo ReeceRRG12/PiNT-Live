@@ -7,10 +7,12 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractButton, QPlainTextEdit, QWidget
 
+from pint_live.core.host_keys import KeyReview
 from pint_live.core.workspace import Switch, Workspace, parse_hosts
 from pint_live.ui import theme
 from pint_live.ui.widgets import (
-    SEMIBOLD, Button, Field, IconLabel, Label, PasswordField, Segmented, Select, Sheet, column, row, rule,
+    SEMIBOLD, Button, Field, IconLabel, Label, PasswordField, Segmented, Select, Sheet, Toggle,
+    column, row, rule, scrolling,
 )
 from pint_live.ui.wording import count, switches
 from pint_live.vendors import REGISTRY as VENDORS
@@ -29,7 +31,8 @@ class Form(Sheet):
         self.accept_button.setMinimumWidth(92)
         buttons = row(None, spacing=10)
         if cancel:
-            buttons.addWidget(Button(cancel, on_click=self.close_with))
+            self.cancel_button = Button(cancel, on_click=self.close_with)
+            buttons.addWidget(self.cancel_button)
         buttons.addWidget(self.accept_button)
         self.panel.setLayout(column(
             Label(title, 17, SEMIBOLD, wrap=True), *([Label(text, tone="muted", wrap=True)] if text else []),
@@ -78,13 +81,15 @@ class EditSwitch(Form):
         self.username = Field(f"Shared: {space.username}" if space.username else "Shared", "Username")
         self.username.setText(switch.username)
         self.password = PasswordField("Shared", "Password")
+        self.enable_password = PasswordField("Shared", "Enable password")
         self.password.setText(switch.password)
+        self.enable_password.setText(switch.enable_password)
         super().__init__(
-            window, "Edit switch", "",
+            window, "Edit switch", "Leave a login field blank to use its shared value.",
             _labelled("Address or host name", self.host), _labelled("Vendor", self.vendor),
             4, rule(), 4, Label("Its own login", 13, SEMIBOLD),
-            row(_labelled("Username", self.username), _labelled("Password", self.password), spacing=12),
-            Label("Leave either blank to use the shared one.", 12, tone="muted"),
+            row(_labelled("Username", self.username), _labelled("Password", self.password),
+                _labelled("Enable password", self.enable_password), spacing=12), width=600,
         )
 
     def accept(self) -> None:
@@ -94,6 +99,7 @@ class EditSwitch(Form):
         if self._space.is_listed(hosts[0], besides=self._switch):
             return self.refuse(f"{hosts[0]} is already in the list.", self.host)
         self._switch.host, self._switch.vendor = hosts[0], self.vendor.value
+        self._switch.enable_password = self.enable_password.text()
         self._switch.username, self._switch.password = self.username.text().strip(), self.password.text()
         self.close_with(True)
 
@@ -105,16 +111,116 @@ class SetLogin(Form):
         self._switches = chosen
         self.username = Field("Shared", "Username")
         self.password = PasswordField("Shared", "Password")
+        self.enable_password = PasswordField("Shared", "Enable password")
         super().__init__(
             window, f"Login for {switches(len(chosen))}",
-            "Leave either blank to go back to the shared one.",
-            row(_labelled("Username", self.username), _labelled("Password", self.password), spacing=12),
+            "Leave a field blank to use its shared value.",
+            row(_labelled("Username", self.username), _labelled("Password", self.password),
+                _labelled("Enable password", self.enable_password), spacing=12), width=600,
         )
 
     def accept(self) -> None:
         for switch in self._switches:
+            switch.enable_password = self.enable_password.text()
             switch.username, switch.password = self.username.text().strip(), self.password.text()
         self.close_with(True)
+
+
+class _KeyForm(Form):
+    """Only an explicit click or keyboard activation can approve trust."""
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and self.focusWidget() is not self.accept_button:
+            self.close_with()
+        else:
+            super().keyPressEvent(event)
+
+
+def _key_address(name: str, width: int) -> Label:
+    # Qt need not wrap at dots. Always show the whole destination before
+    # approval, including the suffix that distinguishes two long names.
+    label = Label(weight=SEMIBOLD, selectable=True)
+    metrics = label.fontMetrics()
+    lines, line = [], ""
+    for character in name:
+        if metrics.horizontalAdvance(line + character) > width:
+            lines.append(line)
+            line = ""
+        line += character
+    label.setText("\n".join([*lines, line]))
+    label.setAccessibleName(name)
+    return label
+
+
+class NewHostKeys(_KeyForm):
+    def __init__(self, window, pending: dict[str, KeyReview]):
+        self.checks = {}
+        content = QWidget()
+        entries = column(spacing=9, margins=(0, 3, 14, 3))
+        for row_id, review in pending.items():
+            check = Toggle(f"Trust {review.address}")
+            check.toggled.connect(self._selection_changed)
+            self.checks[row_id] = check
+            address = _key_address(review.address, 360)
+            kind = Label(review.key.get_name(), 12, tone="muted")
+            fingerprint = Label(review.key.fingerprint, mono=True, selectable=True)
+            if entries.count():
+                entries.addWidget(rule())
+            entries.addLayout(row(check, column(row(address, None, kind), fingerprint, spacing=4), spacing=12))
+        entries.addStretch()
+        content.setLayout(entries)
+        area = scrolling(content)
+        area.setFixedHeight(min(window.height() - 244, 480, max(68, entries.sizeHint().height() + 8)))
+        super().__init__(
+            window, "Verify new SSH host keys",
+            "Live stopped before login. Verify each fingerprint with the device administrator. "
+            "Select only the switches you recognise. Live will save their keys and retry those switches.",
+            area, action="Trust and retry", width=660,
+        )
+        self._selection_changed()
+
+    def _selection_changed(self):
+        chosen = sum(check.isChecked() for check in self.checks.values())
+        self.accept_button.setEnabled(bool(chosen))
+        self.accept_button.setText(f"Trust {chosen} and retry" if chosen else "Trust and retry")
+
+    def accept(self):
+        chosen = {row_id for row_id, check in self.checks.items() if check.isChecked()}
+        if chosen:
+            self.close_with(chosen)
+
+
+class ChangedHostKey(_KeyForm):
+    def __init__(self, window, review: KeyReview):
+        super().__init__(
+            window, "SSH host key changed",
+            "Live stopped before logging in to this switch.",
+            _key_address(review.address, 534),
+            Label(f"Saved fingerprint  ·  {review.previous.get_name()}", tone="muted"),
+            Label(review.previous.fingerprint, mono=True, selectable=True),
+            rule(),
+            Label(f"New fingerprint  ·  {review.key.get_name()}", tone="warning"),
+            Label(review.key.fingerprint, mono=True, selectable=True),
+            Label("A replaced or reset switch, a key rotation or another site using the same address "
+                  "can cause this. You could also be connecting to the wrong device. Verify the new "
+                  "fingerprint with the device administrator before replacing the saved key.", wrap=True),
+            action="Replace key and retry", kind="danger", width=600,
+        )
+
+
+def review_host_keys(window, pending: dict[str, KeyReview]) -> set[str]:
+    """One unchecked list for first connections. Replacements are always individual."""
+    new = {row_id: key for row_id, key in pending.items() if key.previous is None}
+    approved = set()
+    if new:
+        form = NewHostKeys(window, new)
+        approved = form.run(form.cancel_button) or set()
+    for row_id, key in pending.items():
+        if key.previous is not None and window.isVisible():
+            form = ChangedHostKey(window, key)
+            if form.run(form.cancel_button):
+                approved.add(row_id)
+    return approved
 
 
 class Licences(Form):

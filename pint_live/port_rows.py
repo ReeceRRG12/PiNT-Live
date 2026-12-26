@@ -93,7 +93,11 @@ class PortRow:
                 ids.add(token[1])
         # Native VLANs can be pruned on IOS. An empty allowed list on a
         # trunk with an incomplete configuration is not evidence of carriage.
-        ios_trunk = self.switch.av.vendor == "Cisco IOS" and (entry.tag == "Yes" or (self.lag and text))
+        # A port channel loses its tag flag, but only access ports have a
+        # status-table PVID. A hidden allowed list must not imply access mode.
+        ios_trunk = self.switch.av.vendor == "Cisco IOS" and (
+            entry.tag == "Yes" or (self.lag is not None and not entry.pvid)
+        )
         if not ios_trunk:
             for label in (entry.untagged_vlan, entry.voice_vlan or ""):
                 if m := re.match(r"^([0-9]{1,4})(?: \(|$)", label):

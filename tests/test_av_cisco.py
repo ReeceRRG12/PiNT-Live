@@ -104,7 +104,8 @@ policy-map EDGE
         self.assertEqual(_link(policy.replace("match dscp ef cs7 af41", "match access-group 1")).handling, "unknown")
 
     def test_template_platform_default_and_unknown_bindings(self):
-        data = ParsedSwitchData("192.0.2.14", model="C9300-24T", firmware="17.12.3")
+        data = ParsedSwitchData("192.0.2.14", model="C9300-24T", firmware="17.12.3",
+                                raw_outputs={"show privilege": "Current privilege level is 15"})
         config = """template BACKBONE
  auto qos trust dscp
 !
@@ -127,6 +128,21 @@ end"""
         self.assertNotIn("Gi1/0/3", qos)
         self.assertNotIn("*", _evidence(config).qos)
         self.assertNotIn("*", parse(data, config.removesuffix("end"), {}).qos)
+
+    def test_restricted_c9300_cannot_supply_default_trust_or_port_channel_vlans(self):
+        config = "interface Port-channel2\n switchport mode trunk\n!\nend"
+        for reply in ("Current privilege level is 15", "Current privilege level is 7", "% Invalid input", ""):
+            with self.subTest(reply=reply):
+                raw = RawSwitchData("192.0.2.14", interfaces_output="Gi1/0/1 connected trunk full 1000\n",
+                                    version_output="Cisco IOS XE Software, Version 17.12.1\ncisco C9300-24T (X86)",
+                                    privilege_output=reply, running_config_output=config)
+                data = base_parse(raw)
+                ev = parse(data, config, {"show etherchannel summary": "2 Po2(SU) LACP Gi1/0/1(P)"})
+                bundle = data.lags[0]
+                full = reply == "Current privilege level is 15"
+                self.assertEqual((bundle.untagged_vlan, bundle.tagged_vlans),
+                                 ("1", "All (1-4094)") if full else ("", ""))
+                self.assertEqual("*" in ev.qos, full)
 
     def test_c9300_does_not_inherit_a_port_channel_only_reset(self):
         config = """policy-map AUDIO
