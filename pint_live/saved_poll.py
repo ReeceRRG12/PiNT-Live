@@ -40,6 +40,8 @@ def save_poll(poll: Poll, path: Path) -> Path:
         "format_version": _FORMAT_VERSION,
         "app_version": poll.app_version,
         "switches": switches,
+        "av_vlans": poll.av_vlans,
+        "expect_querier": poll.expect_querier,
         "unpolled": [asdict(switch) for switch in poll.unpolled],
     })
     # A baseline cannot be collected again after a cutover, so never leave a
@@ -72,6 +74,9 @@ def load_poll(path: Path) -> Poll:
         poll = _decode(Poll, document)
         if not poll.switches or any(switch.polled_at is None for switch in poll.switches):
             raise ValueError("A poll needs at least one switch, each with a time")
+        if (any(not (1 <= len(v) <= 4 and v.isascii() and v.isdecimal() and 1 <= int(v) <= 4094)
+                for v in poll.av_vlans) or not set(poll.expect_querier).issubset(poll.av_vlans)):
+            raise ValueError("Invalid AV VLAN scope")
         if not all(lag.lag_id.isdecimal() for switch in poll.switches for lag in switch.lags):
             raise ValueError("LAGs are numbered")
     except (TypeError, ValueError) as exc:

@@ -57,6 +57,8 @@ class Workspace:
         self.results: list[ParsedSwitchData] = []
         self.unpolled: list[UnpolledSwitch] = []    # failed or never reached
         self.app_version = __version__              # a saved poll keeps its own
+        self.av_vlans: list[str] = []
+        self.expect_querier: list[str] = []
         self.opened = False                         # the results came from a file
         self.unsaved = False
         self.at_risk = False                        # neither saved nor exported, so easily lost
@@ -105,18 +107,26 @@ class Workspace:
         """The rows that Retry polls again."""
         return {switch.row_id for switch in self.to_poll(retry=True)}
 
-    def start(self, *, retry: bool = False) -> list[dict]:
+    def start(self, *, retry: bool = False, selected: set[str] | None = None,
+              av_vlans: tuple[str, ...] = (), expect_querier: tuple[str, ...] = ()) -> list[dict]:
         """Return a job for each switch, which later edits to the list do not change.
 
         A retry keeps the switches that worked. A new poll clears the last one.
         """
+        if retry:
+            av_vlans = tuple(self.av_vlans)
+        if av_vlans and not selected:
+            return []  # AV commands require an explicit selection, even outside Qt.
         jobs = []
         for switch in self.to_poll(retry=retry):
+            if selected is not None and switch.row_id not in selected:
+                continue
             vendor = VENDORS[switch.vendor]
             jobs.append({
                 "row_id": switch.row_id,
                 "host": switch.host,
                 "vendor": switch.vendor,
+                "av": bool(av_vlans),
                 "device_type": vendor[f"device_type_{self.protocol.lower()}"],
                 "collector": vendor["collector"],
                 "parser": vendor["parser"],
@@ -127,6 +137,8 @@ class Workspace:
         self._polled_hosts = {job["row_id"]: job["host"] for job in jobs}
         if not retry:
             self._show([], [], __version__)
+            self.av_vlans = list(av_vlans)
+            self.expect_querier = list(expect_querier)
             self._order = list(self._polled_hosts)
             # Whatever Stop leaves unreached keeps this reason.
             self._unpolled_by_row = {
@@ -165,11 +177,13 @@ class Workspace:
 
     @property
     def poll(self) -> Poll:
-        return Poll(self.results, self.unpolled, self.app_version)
+        return Poll(self.results, self.unpolled, self.app_version, self.av_vlans, self.expect_querier)
 
     def open(self, poll: Poll) -> None:
         """Show a saved poll. The switch list belongs to the last one, so nothing can be retried."""
         self._show(poll.switches, poll.unpolled, poll.app_version)
+        self.av_vlans = poll.av_vlans
+        self.expect_querier = poll.expect_querier
         self.opened = True
 
     def _show(self, results, unpolled, app_version: str) -> None:

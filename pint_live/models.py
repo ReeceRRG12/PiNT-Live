@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Optional
 
 from pint_live import __version__
+from pint_live.av.models import Evidence
 
 
 @dataclass
@@ -89,6 +90,8 @@ class ParsedSwitchData:
     polled_at: Optional[datetime] = None
     warnings: list[str] = field(default_factory=list)   # why data may be incomplete
 
+    av: Evidence = field(default_factory=Evidence)
+
     @property
     def ports_and_lags(self) -> list[InterfaceEntry]:
         """The ports, then a row for each LAG.
@@ -121,6 +124,9 @@ class Poll:
     switches: list[ParsedSwitchData]
     unpolled: list[UnpolledSwitch] = field(default_factory=list)
     app_version: str = __version__      # parsing can differ between versions
+
+    av_vlans: list[str] = field(default_factory=list)
+    expect_querier: list[str] = field(default_factory=list)
 
     @property
     def taken_at(self) -> datetime:

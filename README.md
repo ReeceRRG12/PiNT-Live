@@ -29,10 +29,11 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 - **Stop control** — cooperatively stop between commands or switches while preserving completed results
 - **Live data collection** — collects version/system, interface, MAC-table, running configuration, and Ruckus LAG and LLDP/CDP neighbour information using vendor-appropriate commands
 - **LAGs and trunks**: maps Ruckus LAG names and IDs to physical members, member health, tagged/untagged VLANs and the MACs learned on each LAG. HP/Aruba trunks show their members, VLANs and MACs too.
+- **AV networks**. Check IGMP and QoS on selected switches, review the evidence for suspected uplink and multicast problems, and export both inventories to Excel. See the [AV guide](docs/av.md).
 - **Optional address enrichment**: combine ARP workbooks (.xlsx) with DHCP exports (.txt, .csv, .tsv or .xlsx) to map port MACs to IPs and hostnames.
 - **Structured Excel export**: Summary, per-switch and LAG sheets with port-state colour coding, VLANs, MACs, LLDP/CDP neighbours and optional imported IP/hostname columns. Includes an IP assignment column: Static, DHCP lease, DHCP reserved or Unknown.
 - **Workbook navigation** — Summary links open each switch's Main, RAW, and LAG sheets; every detail sheet links back to Summary
-- **Optional raw-output sheets** — include searchable, line-numbered CLI output when needed, with an explicit sensitive-data warning
+- **Optional raw-output sheets for ordinary polls** — include searchable, line-numbered CLI output when needed, with an explicit sensitive-data warning
 - **Large-site UI performance** — a lightweight results table handles site-sized polls without creating thousands of individual GUI widgets
 - **Dark and light**: choose **Midnight** or **Daylight** in **Settings**, or match your computer
 - **Clean, readable output** — built for sharing with teams and clients, not just engineers
@@ -41,21 +42,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v1.0.2 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.0.2). No Python installation needed.
+[**Download PiNT Live v1.1.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.1.0). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.0.2-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.0.2-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v1.0.2-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.1.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.1.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v1.1.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.0.2 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.1.0 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -92,6 +93,12 @@ The launch and appearance preferences are stored separately in `%APPDATA%\PiNT L
 | ⌘/Ctrl + O | Open a saved poll |
 | ⌘/Ctrl + 1, 2 or 3 | Go to Switches, Results or Compare |
 | ⌘/Ctrl + , | Settings |
+
+### AV polls
+
+Highlight the switches to include, choose **AV poll** and enter the AV VLANs. Choose which VLANs should have an active querier. Open **AV findings** in Results to inspect uplink DSCP handling, snooping consistency, querier visibility and fast leave on shared links. Excel includes **IGMP** and **QoS** sheets for AV polls. Raw CLI output is unavailable in this mode.
+
+To try this without connecting to any switches, run `python -m scripts.av_example build/av` in the activated project environment. Open `build/av/AV-example.json` in this build or inspect the accompanying workbook. See the [AV guide](docs/av.md) for the healthy replay, command list, interpretation and hardware checks still needed.
 
 ### Comparing polls
 
@@ -201,6 +208,7 @@ pint_live/
 ├── core/           # SSH connections, polling and the results being shown
 ├── collectors/     # Per-vendor command sets and data collection
 ├── parsers/        # Per-vendor CLI output parsing
+├── av/             # Optional show commands, IGMP and QoS evidence and findings
 ├── exporters/      # Excel workbook generation
 └── ui/             # Desktop GUI and reusable interface components
 ```
@@ -209,7 +217,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v1.0.2 (stable)** reads HP/Aruba port names, more HP and Ruckus model information, Ruckus PVIDs on tagged ports and LAGs, and Cisco voice VLANs. Each switch sheet adds **MAC VLAN** and **Voice VLAN** after **Description**. Read the learned VLANs in the same order as the MAC addresses, including blank positions for unknown VLANs. See [the release notes](RELEASE_NOTES.md) for comparison and build changes.
+**v1.1.0 (stable)** adds IGMP and QoS inventories and checks for possible DSCP resets, inconsistent snooping, missing active queriers and risky fast leave. The AV checks were tested with synthetic switch replies. Confirm the reported evidence on the equipment before acting. See the [release notes](RELEASE_NOTES.md).
 
 ---
 

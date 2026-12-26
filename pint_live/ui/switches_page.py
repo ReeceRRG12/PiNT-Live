@@ -49,10 +49,12 @@ class SwitchesPage(QWidget):
         self.subtitle = Label(tone="muted")
         self.retry_button = Button("Retry", "retry", on_click=retry)
         self.poll_button = Button("Poll switches", "play", "primary", on_click=poll, icon_size=15)
+        self.av_button = Button("AV poll…", on_click=lambda: poll(av=True),
+                                tip_text="Select switches to collect IGMP and QoS for your AV VLANs")
         self.stop_button = Button("Stop", "stop", "danger", on_click=stop, icon_size=15)
         header = row(
             column(Label("Switches", 22, SEMIBOLD), self.subtitle, spacing=2), self.retry_button,
-            self.stop_button, self.poll_button,
+            self.av_button, self.stop_button, self.poll_button,
         )
         header.setStretch(0, 1)
 
@@ -191,9 +193,10 @@ class SwitchesPage(QWidget):
 
     # ── Polling ────────────────────────────────────────────────────────────
 
-    def ready_to_poll(self, *, retry: bool) -> bool:
+    def ready_to_poll(self, *, retry: bool, selected: set[str] | None = None) -> bool:
         """Point out any switch without a login, rather than let it fail."""
-        missing = [switch for switch in self._space.to_poll(retry=retry) if not self._space.has_login(switch)]
+        missing = [switch for switch in self._space.to_poll(retry=retry)
+                   if (selected is None or switch.row_id in selected) and not self._space.has_login(switch)]
         if missing:
             self._say(
                 f"{switches(len(missing))} {'needs' if len(missing) == 1 else 'need'} a username and password", icon="warning")
@@ -250,11 +253,13 @@ class SwitchesPage(QWidget):
 
     def _show_selection(self) -> None:
         chosen = self.table.selection()
+        self.av_button.setVisible(not self._polling)
+        self.av_button.setEnabled(bool(chosen))
         self._footer.setVisible(bool(self._space.switches))
         self._bulk.setVisible(bool(chosen))
         self._set_vendor.setText("Vendor")
         self._chosen.setText(
-            f"{len(chosen):,} selected" if chosen else "Double-click a switch to change it, or select several at once")
+            f"{len(chosen):,} selected" if chosen else "Double-click to edit, or select switches for an AV poll")
 
     def _cells(self, switch: Switch) -> list[Cell]:
         own = bool(switch.username or switch.password)

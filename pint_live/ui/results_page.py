@@ -8,6 +8,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QWidget
 
 from pint_live.arp import normalise_mac
+from pint_live.av.report import FAULT, analyse
+from pint_live.ui.av import AvFindings
 from pint_live.models import LagEntry, ParsedSwitchData
 from pint_live.port_rows import DISABLED, DOWN, UP, PortRow, link_state, port_rows
 from pint_live.ui import theme
@@ -249,7 +251,9 @@ class ResultsPage(QWidget):
         self._stack.addWidget(self.table)
         self._stack.addWidget(self._nothing)
         self._shown = Label(size=12, tone="muted")
-        frame = Card(column(self._stack, rule(), row(self._shown, None, margins=(14, 7, 14, 8)), spacing=0, margins=(1, 1, 1, 0)))
+        self.av_button = Button("AV findings", on_click=self._show_av)
+        footer = row(self._shown, None, self.av_button, margins=(14, 7, 14, 8))
+        frame = Card(column(self._stack, rule(), footer, spacing=0, margins=(1, 1, 1, 0)))
         body = row(frame, self.details, spacing=12)
 
         self._full = QWidget()
@@ -288,7 +292,7 @@ class ResultsPage(QWidget):
         states = [link_state(entry.link) for entry in ports]
         up, down, disabled = (states.count(state) for state in (UP, DOWN, DISABLED))
         self.stats["switches"].number.setText(f"{len(switches):,}")
-        incomplete = sum(bool(switch.warnings) for switch in switches)
+        incomplete = sum(bool(switch.warnings or switch.av.gaps) for switch in switches)
         self.stats["switches"].note.setText(f"{incomplete} incomplete" if incomplete else "")
         self.stats["switches"].note.set_tone("warning")
         self.stats["ports"].number.setText(f"{len(ports):,}")
@@ -307,10 +311,20 @@ class ResultsPage(QWidget):
         self.addresses_button.setAccessibleName(
             "Address data" if space.addresses is None else count(len(space.addresses), "address", "addresses"))
         self._fit_tools()
+        self.av_button.setVisible(bool(switches and space.av_vlans))
+        self.findings = []
+        if switches and space.av_vlans:
+            self.findings = analyse(space.poll).findings
+            faults = sum(f.level == FAULT for f in self.findings)
+            self.av_button.setText(f"AV findings · {count(faults, 'suspected fault')}")
         self._full.setVisible(bool(switches))
         self._empty.setVisible(not switches and not polling)
         self._waiting.setVisible(not switches and polling)
         self._fill()
+
+    def _show_av(self):
+        form = AvFindings(self.window(), self._space.poll, self.findings)
+        form.run(form.table)
 
     def _fit_tools(self) -> None:
         """In a narrow window, make room for large counts by leaving the address button only its icon."""

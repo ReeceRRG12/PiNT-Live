@@ -77,6 +77,37 @@ class PortRow:
         # "All except" lists the ones it leaves out.
         return number in _VLAN_NUMBER.findall(untagged) or (number in _VLAN_NUMBER.findall(tagged)) != tagged.startswith("All")
 
+    @cached_property
+    def _carriage(self):
+        """Read the IDs, ignoring commas and digits in parenthesised VLAN names."""
+        entry = self.entry
+        text = entry.tagged_vlans
+        ids = set()
+        depth = 0
+        for token in re.finditer(r"[()]|(?:^|, |except )([0-9]{1,4})(?= \(|,|$)", text):
+            if token[0] == "(":
+                depth += 1
+            elif token[0] == ")":
+                depth -= 1
+            elif depth == 0:
+                ids.add(token[1])
+        # Native VLANs can be pruned on IOS. An empty allowed list on a
+        # trunk with an incomplete configuration is not evidence of carriage.
+        ios_trunk = self.switch.av.vendor == "Cisco IOS" and (entry.tag == "Yes" or (self.lag and text))
+        if not ios_trunk:
+            for label in (entry.untagged_vlan, entry.voice_vlan or ""):
+                if m := re.match(r"^([0-9]{1,4})(?: \(|$)", label):
+                    ids.add(m[1])
+        return ids, text.startswith("All")
+
+    def carries(self, number: str) -> bool:
+        ids, inverted = self._carriage
+        if inverted:
+            # A default all-VLAN trunk alone does not establish VLAN existence.
+            return number not in ids and (number in self.switch.av.igmp or
+                                          any(v.vlan_id == number for v in self.switch.vlans))
+        return number in ids
+
     def _has(self, term: str) -> bool:
         numbered = re.fullmatch(r"(vlan|lag)(\d+)", term)
         if numbered:            # look for the whole number, as LAG 6 is not LAG 60

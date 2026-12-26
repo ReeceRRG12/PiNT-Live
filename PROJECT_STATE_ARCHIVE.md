@@ -2,6 +2,55 @@
 
 Oldest entries moved word for word from `PROJECT_STATE.md`, newest first.
 
+## Active checkpoint, v1.0.0 with a new interface, 24 December 2026
+
+- Reece asked Claude for a 1.0 release with a big interface overhaul, to look like a real professional product. Reece chose to rebuild the interface in Qt (PySide6), and to fix findings 19 and 1 in the same release. Polling, exports and saved polls keep working as they did.
+- **Status:** released. Reece approved the commit, the trial builds, publishing and the website update together on 24 December 2026. Version, workflow default, build usage text, README, screenshots and release notes agree on 1.0.0.
+- **Where things are now:**
+  - `core/workspace.py` holds the switch list, the logins, the results and the jobs for a poll, with no interface code. A headless CLI can use it as it is (finding 16).
+  - `port_rows.py` joins each port to its MACs, addresses, LAG and neighbours, and does the searching.
+  - `ui/app.py` is the window. Each page has a file: `switches_page.py`, `results_page.py`, `compare_page.py` and `settings_page.py`. They share `widgets.py`, `table.py`, `dialogs.py`, `icons.py`, `theme.py` and `wording.py`.
+  - The old Tk files, customtkinter and Pillow are gone. The logo artwork is now `docs/logo.png`.
+- **Threads:** poll, export and update threads only send Qt signals. Only the main thread touches widgets or the workspace. Garbage is collected on the main thread only, and closing the window waits for an export to finish.
+- **Unsaved results:** `Workspace.at_risk` is true while results are neither saved nor exported. Polling and closing then ask first. Opening a poll asks until the results are saved as a poll, as in v0.9.4. Closing during a poll asks once a switch has been read, and closing during an export waits for it, so that a failure is seen. `closeEvent` has to turn the event down and ask from a timer, because Qt destroys a window that is closed again while its `closeEvent` is still running.
+- **Decision, PySide6 6.9.3 for release builds:** it is the newest version whose Mac files all run on macOS 12. From 6.10 some need macOS 13 or 15. The project's own `.venv` has 6.11.3, because Python 3.14 needs it. Release builds stay on Python 3.12.
+- **19, Ruckus neighbours:** the collector now asks for `show fdp neighbors detail`, the FastIron command that lists CDP and FDP neighbours. The parser follows the layouts in the FastIron 08.0.30 and 08.0.60 references.
+- **1 and 4, HP/Aruba:** trunk members keep their own port names and show the VLANs of their trunk. The trunk has a row with its MACs, and is listed as a LAG. Older saved polls get the same treatment when opened, so comparisons still match. A VLAN column in the MAC table is read.
+- **Packages:** `PiNT_Live.spec` leaves out the parts of Qt the app does not use. `scripts/licences.py` gathers every bundled licence for **Settings → Licences**, and stops the build if one is missing. The downloads are 36.4 MB for Windows, 40.7 MB for Apple Silicon and 43.2 MB for Intel. The v0.9.4 ones are 34 to 36 MB.
+- **Workflow:** a manual run can now build from a branch, to try the packages before tagging. It cannot publish.
+- **Independent review:** a second Claude agent tested the new interface with scripts of its own. It found no crash, hang or leaked credentials, but 12 bugs. All are fixed and gone when its scripts are run again. Each fix has a test that fails on the code it reviewed. The main ones:
+  - Results could be lost without a question.
+  - Copying a value gave a shortened list.
+  - Shift-click after a refresh chose the wrong switches.
+  - An old outcome stayed beside a changed address.
+  - Undo did not bring back **Retry**.
+- **Its second look**, at those fixes and what it had left out, found 12 more. All are fixed in the same way. The main ones:
+  - Closing during a poll, or carrying on after closing during an export, could still lose work without a question. Two of these came from the first fixes.
+  - The MAC total counted every table entry. On the real polls that was about 18 times the number of different addresses. It now counts each address once, and a port lists each MAC once with its VLANs.
+  - A search for “VLAN 20” found nothing. It now finds the ports in exactly that VLAN, including trunks that carry all of them. “LAG 6” works the same way.
+- **Its third and last look**, at the second round only, found five smaller faults, all fixed with tests. The main one: after closing during an export, the window could still close while someone chose a file or answered a question. Any of those now keeps it open.
+- Verified:
+  - 339 tests pass on macOS ARM64, with Python 3.14 and Qt 6.11.3 and with the release versions, Python 3.12 and Qt 6.9.3. They also pass on Windows 11 (x64 Python 3.14 under emulation). The interface tests drive the real widgets. 12 of 12 faults added on purpose were caught.
+  - All 102 real Ruckus switch results read exactly as in v0.9.4. They also go through every page of the new interface, saving, comparing and exporting without an error (counts only). Searching them for each VLAN and LAG finds the right ports, 146 of 146.
+  - The real window on macOS and on Windows 11 at 125%, in both themes. Every page fits at 1000 x 560, with 226 switches in the list. Stopping, closing and quitting part-way through a poll all end cleanly. With unsaved results, real clicks on the close button ask once on both systems, and cancelling keeps them.
+  - A packaged Mac app with a test script inside polled made-up switches over real SSH, then saved, exported with raw output, compared and reopened the results. The packaged apps on both systems pass their start check with no Qt messages. The tests, the real polls, the window on Windows, both packages and the self-driving app were run again on the final code. The other checks here were made before the last fixes.
+  - Trial builds from the branch, [run 51615613835](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51615613835): 339 tests passed on Windows x64, Apple Silicon and Intel, and each package passed its start check. The EXE and the Apple Silicon app were then opened on screen, and closed cleanly. The Intel app was only started by its build job.
+- **Not tested:** live switches, real Windows DHCP exports, any Mac older than macOS 15 and Windows 10. A login to a real older switch would still confirm the SSH fixes in v0.9.3.
+- Two builds at once on this Mac failed: they share PyInstaller's cache, and `hdiutil verify` found the image still in use. Each passed when run alone.
+- Ideas, not agreed:
+  - Netmiko waits its three quiet seconds twice for each Ruckus command, so a switch takes about 45 seconds, the same as in v0.9.4. Ending the wait at the prompt would be much quicker, once proven on a real switch.
+  - Remember the size and position of the window.
+- **Released:**
+  - `main` was fast-forwarded to `fa5a6c5` and pushed together with annotated tag `v1.0.0`, at 15:39 UTC. The code is the same as in the trial builds. The branch `feature/qt-interface` is also on GitHub and holds nothing that is not on `main`.
+  - [Native run 51616689730](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51616689730) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 339 tests and started the packaged app with Qt 6.9.3, Paramiko 3.5.1 and the correct update target.
+  - Published at 15:46 UTC on 24 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 1.0.0 for the right processor.
+  - The published Windows EXE was opened on screen at 125% scaling: 1696 x 883, fully on screen. Its pages opened and it closed cleanly. The published Apple Silicon app was also opened on screen and quit cleanly. The Intel app was started only by its build job.
+  - The updater in v0.8.0, v0.8.1 and v0.9.0 to v0.9.4 offers v1.0.0 for all three packages. v0.9.4 downloaded and verified the Apple Silicon DMG.
+  - [PiNetworkTools.com](https://pinetworktools.com/live) went live with v1.0.0 at 15:48 UTC, from website commit `1f0b9d3`. All 32 live files match that commit, and the new parts work in Chrome at 1280 and 390 px. The homepage's launch link still leads to PiNT Desktop 2.0.0. That is left for Reece to decide.
+- GitHub warns that the workflow's actions target Node.js 20 and now run on Node.js 24. They work. Newer versions can go in with the next workflow change, tried with a branch build first.
+- Evidence, the check scripts and the script that checks the published files are in the ignored `dist/release/v1.0.0/`.
+- **Next action:** none for this release.
+
 ## Active checkpoint, v0.9.4 release, 24 December 2026
 
 - Reece asked Claude to make a new release with the changes made so far. It holds the fixes in the next checkpoint and nothing else. Findings 19 and 1 are not in it.

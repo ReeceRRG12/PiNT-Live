@@ -118,12 +118,19 @@ def run_poll(
                 parsed = job["parser"].parse(raw)
                 if not parsed.interfaces:
                     raise ValueError("No interfaces were recognised in the switch output")
+                if job.get("av"):
+                    from pint_live.av.collect import collect_av
+                    collect_av(parsed, job["vendor"], connection, stop_requested)
                 parsed.polled_at = datetime.now()
                 parsed.warnings = collection_warnings(parsed.raw_outputs) + parsed.warnings
+                if job.get("av"):
+                    parsed.raw_outputs.clear()  # no raw workbook for an AV poll
                 up = sum(interface.link.lower() == "up" for interface in parsed.interfaces)
                 name = parsed.hostname if parsed.hostname.casefold() != host.casefold() else ""
                 found = [name, f"{up} of {len(parsed.interfaces)} ports up", *parsed.warnings]
-                stage = Stage.INCOMPLETE if parsed.warnings else Stage.COLLECTED
+                if parsed.av.gaps:
+                    found.append("AV evidence incomplete. See AV findings.")
+                stage = Stage.INCOMPLETE if parsed.warnings or parsed.av.gaps else Stage.COLLECTED
                 notify(on_stage, row_id, stage, " · ".join(filter(None, found)))
                 return parsed, None
             except PollCancelled:
@@ -136,6 +143,9 @@ def run_poll(
                     continue
                 return None, friendly_poll_error(exc)
             except Exception as exc:
+                # Driver exceptions can contain session or credential text.
+                if job.get("av"):
+                    return None, "AV poll failed. Check connectivity, login and read permissions."
                 return None, friendly_poll_error(exc)
             finally:
                 if connection is not None:
@@ -157,7 +167,7 @@ def run_poll(
             try:
                 outcome = poll_one(jobs[index], row_id)
             except Exception as exc:
-                outcome = None, friendly_poll_error(exc)
+                outcome = None, ("AV poll failed" if job.get("av") else friendly_poll_error(exc))
             if outcome is not None:
                 if outcome[1] is not None:
                     notify(on_stage, row_id, Stage.FAILED, outcome[1])

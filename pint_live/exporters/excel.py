@@ -10,7 +10,8 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
 from pint_live.arp    import ArpTable
-from pint_live.models import MacEntry, ParsedSwitchData
+from pint_live.av.report import FAULT, OBS, UNKNOWN, analyse
+from pint_live.models import MacEntry, ParsedSwitchData, Poll
 from pint_live.port_rows import DISABLED, DOWN, UP, link_state
 
 
@@ -52,7 +53,7 @@ def _style(ws, **parts):
     return cell._style
 
 
-def _append_literal_row(ws, values, *styles) -> None:
+def _append_literal_row(ws, values, *styles) -> int:
     """Add a row, given one style for all of it or one for each value."""
     cells = []
     for index, value in enumerate(values):
@@ -63,6 +64,7 @@ def _append_literal_row(ws, values, *styles) -> None:
             cell.value = value
         cells.append(cell)
     ws.append(cells)
+    return cells[0].row
 
 
 def _detail_sheet_name(wb: Workbook, name: str, suffix: str = "") -> str:
@@ -368,12 +370,102 @@ def _write_summary_sheet(
     ws.freeze_panes = "A2"
 
 
+_AV_COLUMNS = {
+    "IGMP": (
+        "Switch", "Platform", "VLAN", "AV VLAN", "Configured snooping", "Observed snooping",
+        "Configured querier", "Active querier", "Configured query interval", "Observed query interval",
+        "Configured multicast router ports", "Observed multicast router ports",
+        "Configured fast leave", "Observed fast leave", "Observed groups and ports",
+    ),
+    "QoS": (
+        "Switch", "Platform", "Interface", "Port role", "Peer in poll", "Untagged VLAN",
+        "Tagged / allowed VLANs", "Voice VLAN", "AV VLANs", "Configured DSCP trust", "Observed trust",
+        "Configured classification / remarking", "Observed policy", "Configured DSCP / queue map",
+        "Observed DSCP / queue map", "Configured scheduling", "Observed scheduling",
+        "DSCP assessment", "Basis",
+    ),
+}
+
+
+def _av_chunks(value, width):
+    """Keep multiline memberships within Excel's row height as well as cell size."""
+    span = width - 4
+    limit = 15
+    current, height = [], 0
+    for line in (value or "Unknown").splitlines():
+        for start in range(0, max(1, len(line)), span * limit):
+            piece = line[start:start + span * limit]
+            lines = max(1, (len(piece) + span - 1) // span)
+            if height + lines > limit:
+                yield "\n".join(current), height
+                current, height = [], 0
+            current.append(piece)
+            height += lines
+    yield "\n".join(current), height
+
+
+def _av_row(ws, values, style, widths):
+    """Continue on another row with the same switch and VLAN or interface."""
+    chunks = [list(_av_chunks(value, width)) for value, width in zip(values, widths)]
+    for index in range(max(map(len, chunks))):
+        cells = [parts[index] if index < len(parts) else parts[0] if col < 3 else ("", 0)
+                 for col, parts in enumerate(chunks)]
+        record, heights = zip(*cells)
+        number = _append_literal_row(ws, record, style)
+        ws.row_dimensions[number].height = 10 + 15 * max(heights)
+
+
+def _write_av_sheets(wb, poll):
+    report = analyse(poll)
+    for title, inventory in (("IGMP", report.igmp), ("QoS", report.qos)):
+        ws = wb.create_sheet(title)
+        headers = _AV_COLUMNS[title]
+        widths = [32, 28, 16, 42, 54, 40, 48] + [max(24, len(h) + 5) for h in headers[7:]]
+        _set_col_widths(ws, widths)
+        ws.sheet_view.showGridLines = False
+        ws.sheet_properties.tabColor = "117C77" if title == "IGMP" else "285994"
+        _add_summary_link(ws)
+        ws.merge_cells("C1:G1")
+        _set_literal_text(ws["C1"], f"{title} findings   |   AV VLANs {', '.join(poll.av_vlans)}"
+                          f"   |   Querier expected on {', '.join(poll.expect_querier) or 'none'}")
+        ws["C1"].font = Font(size=12, bold=True, color=COLOUR_HEADER)
+        ws.row_dimensions[1].height = 28
+
+        def heading(row_number, names):
+            for col, label in enumerate(names, 1):
+                _header_style(ws.cell(row_number, col), label)
+            ws.row_dimensions[row_number].height = 24
+
+        def style(colour):
+            return _style(ws, fill=PatternFill("solid", fgColor=colour),
+                          alignment=Alignment(vertical="center", wrap_text=True),
+                          border=BORDER, font=Font(size=10, color="172F49"))
+
+        heading(2, ("Assessment", "Check", "VLAN", "Switches and ports", "Evidence", "Why it matters for AV", "Next check"))
+        colours = {FAULT: style("FDE1D9"), UNKNOWN: style(COLOUR_WARNING), OBS: style("E3F4F1")}
+        for finding in report.findings:
+            if finding.sheet in (title, "Both"):
+                _av_row(ws, finding.values, colours[finding.level], widths)
+        if ws.max_row == 2:
+            ws.merge_cells("A3:G3")
+            _set_literal_text(ws["A3"], "No findings for this check. See the inventory for unknown values.")
+        start = ws.max_row + 2
+        heading(start, headers)
+        link = ws["B1"]
+        link.value, link.hyperlink, link.style = "Go to inventory", f"#'{title}'!A{start}", "Hyperlink"
+        styles = [style("F0F5FA"), style("FFFFFF")]
+        for index, record in enumerate(inventory):
+            _av_row(ws, record, styles[index % 2], widths)
+        ws.freeze_panes = "D2"
+        ws.auto_filter.ref = f"A{start}:{get_column_letter(len(headers))}{ws.max_row}"
+
+
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
 
 def export(
-    all_data: list[ParsedSwitchData],
+    all_data: list[ParsedSwitchData] | Poll,
     output_path: Path,
     arp_table: ArpTable | None = None,
     include_raw_outputs: bool = False,
@@ -383,11 +475,20 @@ def export(
     Each switch tab lists the configured voice VLAN per port and the learned
     VLAN and IP assignment per MAC. Assignments default to Unknown. With
     `arp_table`, the IP address and Hostname columns use ARP and DHCP data.
-    Raw CLI sheets are only written when explicitly requested."""
+    Pass a Poll to include its AV scope. Raw CLI sheets are only available
+    for ordinary polls and only when explicitly requested."""
+    poll = all_data if isinstance(all_data, Poll) else None
+    if poll is not None:
+        all_data = poll.switches
+    has_av = bool(poll and poll.av_vlans)
+    if include_raw_outputs and (has_av or any(data.av.vendor for data in all_data)):
+        raise ValueError("AV reports cannot include raw CLI output.")
     wb = Workbook()
     # Reserve the navigation destination before allocating device sheet names.
     wb.active.title = "Summary"
 
+    if has_av:
+        _write_av_sheets(wb, poll)
     sheet_links: list[dict[str, str | None]] = []
     for data in all_data:
         main_sheet = _write_interfaces_sheet(wb, data, arp_table=arp_table)
@@ -400,6 +501,20 @@ def export(
         sheet_links.append({"main": main_sheet, "raw": raw_sheet, "lag": lag_sheet})
 
     _write_summary_sheet(wb, all_data, sheet_links)
+    if has_av:
+        summary = wb["Summary"]
+        for row, switch in enumerate(all_data, 2):
+            if switch.av.gaps:
+                notes = summary.cell(row, 12)
+                message = "AV evidence incomplete. See findings."
+                _set_literal_text(notes, " ".join(filter(None, (notes.value, message))))
+                notes.alignment = Alignment(wrap_text=True, vertical="center")
+                summary.row_dimensions[row].height = 36
+                notes.fill = PatternFill("solid", fgColor=COLOUR_WARNING)
+        for col, title in enumerate(("IGMP", "QoS"), 13):
+            _header_style(summary.cell(1, col), title)
+            for row in range(2, len(all_data) + 2):
+                _add_sheet_link(summary.cell(row, col), title)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(output_path)

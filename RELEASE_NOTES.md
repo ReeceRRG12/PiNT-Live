@@ -2,6 +2,34 @@
 
 ---
 
+## v1.1.0 (Stable) · IGMP and QoS for AV networks
+
+26 December 2026. [Download v1.1.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.1.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 file. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### AV network checks
+
+- **AV poll** runs additional read-only show commands only on highlighted switches. Enter AV VLANs and specify which expect an active querier. AV retries retain the scope and use selected failed rows. Ordinary inventory polling is unchanged.
+- **Ruckus FastIron, Cisco IOS/IOS-XE and HP/Aruba ProCurve** collect IGMP and QoS evidence alongside existing inventory. AV polls add Cisco EtherChannel, CDP and LLDP details and HP LLDP. A failed optional command leaves missing information unknown.
+- **AV findings** in Results separate observations, unknowns and suspected faults. Search by switch, VLAN or policy. Review both ends of likely uplinks, including active aggregate members, explicit best-effort DSCP rewrites, inconsistent snooping, missing active queriers and potentially unsafe fast leave. Missing trust alone never triggers a fault.
+- **Excel and saved polls** retain AV scope and parsed evidence. The new IGMP and QoS sheets link from Summary and include findings, next checks and filterable inventories. AV polls discard raw output. Existing saved polls and ordinary exports still work.
+- The [offline example and hardware checklist](docs/av.md) cover healthy and faulty three-vendor networks. Compare continues to cover ordinary inventory. Use the same polling mode on both sides of a cutover.
+
+### Interpreting the evidence
+
+Live keeps configured settings separate from observed state. The uplink check considers neighbours, trunks, logical links, member policies, inherited settings and known defaults. It looks for explicit rewrites of DSCP 34, 46 or 56 to best effort. Check the markings used by your Dante and AES67 endpoints. Only compare the same VLAN number across switches in the same broadcast domain.
+
+### Checks
+
+All 432 local tests passed, including 44 new AV tests. Synthetic switch output went through the pollers, parsers, saved polls, interface and Excel export. The faulty example reported four suspected faults and the healthy example reported none. Unsupported reads remained unknown. Real switches have yet to be tested. Confirm packet markings, queue counters, query elections and downstream listener behaviour before acting.
+
+---
+
 ## v1.0.2 (Stable) · Switch details and VLANs in Excel
 
 26 December 2026. [Download v1.0.2](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.0.2) for Windows x64, Apple Silicon or Intel Mac.

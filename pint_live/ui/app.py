@@ -29,6 +29,7 @@ from pint_live.models import Poll
 from pint_live.saved_poll import SavedPollError, load_poll, save_poll
 from pint_live.ui import dialogs, icons, theme
 from pint_live.ui import update_controller as updates
+from pint_live.ui.av import AvScope
 from pint_live.ui.compare_page import ComparePage
 from pint_live.ui.results_page import ResultsPage
 from pint_live.ui.settings_page import WEBSITE, SettingsPage, open_link
@@ -298,8 +299,17 @@ class MainWindow(QWidget):
     def retry(self) -> None:
         self.poll(retry=True)
 
-    def poll(self, *, retry: bool = False) -> None:
+    def poll(self, *, retry: bool = False, av: bool = False) -> None:
+        selected = None
+        vlans, expected = (), ()
         due = self.space.to_poll(retry=retry)
+        if av or (retry and self.space.av_vlans):
+            selected = {switch.row_id for switch in self.switches.table.selection()}
+            due = [switch for switch in due if switch.row_id in selected]
+            if not due:
+                self.go(SWITCHES)
+                self.toast.say("Select the switches to retry." if retry else "Select switches for an AV poll.")
+                return
         if self.polling or not due:
             return
         self._carry_on()
@@ -308,9 +318,17 @@ class MainWindow(QWidget):
         ):
             return
         self.go(SWITCHES)
-        if not self.switches.ready_to_poll(retry=retry):
+        if not self.switches.ready_to_poll(retry=retry, selected=selected):
             return
-        jobs = self.space.start(retry=retry)
+        if av and not retry:
+            form = AvScope(self, len(due))
+            scope = form.run(form.vlans)
+            if not scope:
+                return
+            vlans, expected = scope
+        jobs = self.space.start(retry=retry, selected=selected, av_vlans=vlans, expect_querier=expected)
+        if not jobs:
+            return
         self.polling = True
         self._stop.clear()
         self._done, self._read, self._due = 0, 0, len(jobs)
@@ -512,6 +530,8 @@ class MainWindow(QWidget):
     def export(self, raw: bool) -> None:
         if self.polling or self.exporting or not self.space.results:
             return
+        if raw and self.space.av_vlans:
+            return
         if raw and not dialogs.ask(
             self, "Include raw CLI output?",
             "It contains each switch's complete running configuration, which may hold password hashes, SNMP "
@@ -526,8 +546,9 @@ class MainWindow(QWidget):
         self.exporting = self.space.results
         self._show_state()
         # Not a daemon: closing the app waits for a complete workbook.
+        snapshot = self.space.poll if self.space.av_vlans else self.exporting
         self._export_thread = threading.Thread(
-            target=self._export_worker, args=(self.exporting, path, addresses, raw), daemon=False)
+            target=self._export_worker, args=(snapshot, path, addresses, raw), daemon=False)
         self._export_thread.start()
 
     def _export_worker(self, results, path: Path, addresses: ArpTable | None, raw: bool) -> None:
