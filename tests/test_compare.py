@@ -1,8 +1,11 @@
 """Compare synthetic polls, especially where missing data could look like a change."""
 
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
+from pint_live.collectors import cisco_ios as cisco_raw, hp_aruba as hp_raw
 from pint_live.compare import (
     COMPARED, ONLY_AFTER, ONLY_BEFORE, UNKNOWN, compare_polls,
 )
@@ -11,7 +14,9 @@ from pint_live.models import (
     InterfaceEntry, LagEntry, MacEntry, NeighborEntry, ParsedSwitchData, Poll,
     UnpolledSwitch, VlanEntry,
 )
+from pint_live.parsers import cisco_ios, hp_aruba
 from pint_live.parsers.common import unread_macs
+from pint_live.saved_poll import load_poll, save_poll
 
 BEFORE = datetime(2026, 10, 13, 14, 12, tzinfo=timezone.utc)
 AFTER = BEFORE + timedelta(days=1)
@@ -205,6 +210,100 @@ class UnknownTests(unittest.TestCase):
             "Incomplete in the later poll: show running-config was refused. "
             "Missing details are not counted as changes",
         ])
+
+    def test_cut_short_cisco_config_does_not_reset_trunk_vlans(self):
+        header = "Current configuration : 2100 bytes\n!\ninterface GigabitEthernet1/0/1\n"
+        full = header + " switchport trunk native vlan 42\n switchport trunk allowed vlan 42,50\n!\nend\n"
+
+        def read(config, access):
+            switch = cisco_ios.parse(cisco_raw.RawSwitchData(
+                "192.0.2.1", running_config_output=config,
+                interfaces_output=f"Gi1/0/1 connected trunk full 1000\nGi1/0/2 connected {access} full 1000\n",
+            ))
+            switch.warnings += collection_warnings(switch.raw_outputs)
+            return switch
+
+        before, after = read(full, 10), read(header, 20)
+        result = _compare(before, after)
+        self.assertIn("show running-config was cut short", result.notes[0])
+        # The access port's status is independent of the missing configuration.
+        expected = [("Gi1/0/2", "Untagged VLAN", "10", "20")]
+        with self.subTest(source="fresh poll"):
+            self.assertEqual(_changes(result), expected)
+            trunk = after.interfaces[0]
+            self.assertEqual((trunk.untagged_vlan, trunk.tagged_vlans), ("", ""))
+
+        # A cut in the middle of 42 or 50 leaves a valid but wrong VLAN number.
+        for partial in (
+            header + " switchport trunk native vlan 4",
+            header + " switchport trunk native vlan 42\n switchport trunk allowed vlan 42,5",
+            "interface GigabitEthernet1/0/1\n",
+        ):
+            with self.subTest(partial=partial):
+                broken = read(partial, 20)
+                self.assertEqual(_changes(_compare(before, broken)), expected)
+
+        # Older polls stored defaults even when the trunk's settings never arrived.
+        after.interfaces[0].untagged_vlan = "1 (default)"
+        after.interfaces[0].tagged_vlans = "All (1-4094)"
+        with tempfile.TemporaryDirectory() as folder:
+            old = load_poll(save_poll(Poll([after], app_version="1.0.0"), Path(folder) / "old.json"))
+        self.assertEqual(_changes(compare_polls(old, _poll(before)).switches[0]), expected)
+
+        # Older polls also kept unfinished numbers. The original reply is unavailable.
+        old.switches[0].interfaces[0].tagged_vlans = "42, 5"
+        old.app_version = "0.9.4"
+        self.assertEqual(_changes(compare_polls(old, _poll(before)).switches[0]), expected)
+        self.assertEqual(old.switches[0].interfaces[0].tagged_vlans, "42, 5")
+
+        # New polls know when the explicit list belongs to a finished block.
+        explicit = read(full.replace("42,50", "1,20").replace("end\n", "interface Gi1/0/3\n"), 10)
+        self.assertEqual(_changes(_compare(before, explicit)), [
+            ("Gi1/0/1", "Tagged VLANs", "Removed: 42, 50", "Added: 1, 20"),
+        ])
+
+        # Defaults on a complete trunk are genuine, even if a later block is cut off.
+        complete = read(header + "!\ninterface GigabitEthernet1/0/3\n", 10)
+        self.assertEqual(_changes(_compare(before, complete)), [
+            ("Gi1/0/1", "Untagged VLAN", "42", "1"),
+            ("Gi1/0/1", "Tagged VLANs", "42, 50", "All (1-4094)"),
+        ])
+
+    def test_monitoring_or_suspension_is_not_a_removed_cisco_port(self):
+        def read(status):
+            return cisco_ios.parse(cisco_raw.RawSwitchData(
+                "192.0.2.1", running_config_output="end\n",
+                interfaces_output=f"Gi1/0/1 connected 10 full 1000\nGi1/0/2 {status} 20 full 1000\n",
+            ))
+
+        for status, expected in (("monitoring", ("State", "Connected", "Monitoring")),
+                                 ("suspended", ("Link", "Up", "Down"))):
+            with self.subTest(status=status):
+                self.assertEqual(_changes(_compare(read("connected"), read(status))), [("Gi1/0/2", *expected)])
+
+    def test_hp_trunk_membership_needs_evidence_when_configuration_was_refused(self):
+        def read(config, suffix=""):
+            switch = hp_aruba.parse(hp_raw.RawSwitchData(
+                "192.0.2.1", running_config_output=config,
+                interfaces_output=f"1/28{suffix} SFP+SR | No Yes Up 10GigFD\n3/28 SFP+SR | No Yes Up 10GigFD\n",
+            ))
+            switch.warnings += collection_warnings(switch.raw_outputs)
+            return switch
+
+        baseline = read("trunk 1/28,3/28 trk1 lacp")
+        incomplete = read(REFUSED)
+        result = _compare(baseline, incomplete)
+        self.assertIn("show running-config was refused", result.notes[0])
+        self.assertEqual(_changes(result), [])
+        self.assertEqual(_changes(_compare(baseline, read(REFUSED, "-Trk2"))), [
+            ("1/28", "LAG", "LAG 1", "LAG 2"),
+        ])
+        self.assertEqual(_changes(_compare(baseline, read("vlan 1\n exit"))), [
+            ("1/28", "LAG", "LAG 1", "—"), ("3/28", "LAG", "LAG 1", "—"),
+        ])
+        with tempfile.TemporaryDirectory() as folder:
+            old = load_poll(save_poll(Poll([baseline], app_version="1.0.0"), Path(folder) / "old.json"))
+        self.assertEqual(_changes(compare_polls(_poll(incomplete), old).switches[0]), [])
 
     def test_refused_mac_table_does_not_look_like_every_device_left(self):
         macs = [("1/1/1", "0000.0000.0001")]

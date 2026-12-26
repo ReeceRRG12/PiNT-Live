@@ -3,11 +3,20 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable** is the stable v1.0.0 release on GitHub: a new interface built with Qt, and fixes for neighbours on Ruckus and trunks on HP/Aruba.
-- **Success** means the tested source is on main, the version tag identifies the release commit, all three native jobs pass, and the published downloads, checksums and website are verified.
-- **Constraints** include manual installation, OS download protections, no execution of downloaded files and no changes to previous releases or stable branches. v1.0.0 needs macOS 12 or later, or Windows 10 version 1809 or later.
-- **Release complete.** Users on v0.8.0 or later can update from **About → Check for updates**. Users on v0.7.0 or earlier install v1.0.0 manually. macOS 11 users stay on v0.9.4. The website shows v1.0.0.
-- **Next, not agreed:** poll one real ICX with v1.0.0, to confirm the new neighbour command. After that, the ideas in the checkpoint below and the open findings for Codex.
+- **Current deliverable** is v1.0.1 with the seven fixes from the 26 December review and regression coverage for each.
+- **Local verification** requires the original failures to be reproduced and the full suite to pass. For release, verify the tag, all three native builds, published downloads, checksums and website.
+- **Constraints** include manual installation, OS download protections, no execution of downloaded updates and no changes to previous releases or stable branches. Keep macOS 12 and Windows 10 version 1809 as minimums.
+- **Release pending.** The published version and website remain at v1.0.0. macOS 11 users stay on v0.9.4.
+
+## Active checkpoint, 26 December 2026, Codex, v1.0.1 local fixes
+
+- Reece requested all seven fixes and regression tests. Started from matching main and origin/main at `6e3996e`. Branch `codex/live-1.0.1` holds local, uncommitted work. No commit, push, tag, publication or website change.
+- Cisco comparisons ignore unfinished trunk blocks, even if a partial number looks valid. Access VLANs and completed blocks are still compared. For a v0.9.4 or v1.0.0 poll with an incomplete configuration warning, the file cannot identify the affected trunk, so Compare skips that switch’s trunk VLANs. No saved files are changed. A refused HP configuration no longer implies missing trunk membership.
+- Cisco monitoring and suspended ports remain visible with their own state. The link categories are Up and Down respectively. Ruckus LLDP keeps neighbours separate and uses typed IDs as fallbacks. Excel shares the Results link classification. ARP and DHCP stream the actual XLSX rows and columns. Changed retry failures invalidate a saved poll and prompt on close, including mid-retry or during an earlier export. This covers older findings 6, 7, the remaining part of 8, 10 and 14.
+- **Verified** on Apple Silicon with Python 3.14.4 and Qt 6.11.3 offscreen. All 355 tests passed. The 16 additions were also run against an isolated export of tag `v1.0.0`. Fifteen reproduced defects and one confirmed unchanged or unreached retries keep their saved state. Dependency, version, Python syntax, build shell and diff checks passed.
+- **Uncommitted files** include the brief and notes (`PROJECT_STATE.md`, `README.md`, `RELEASE_NOTES.md`), app and build versions (`pint_live/__init__.py`, `pyproject.toml`, `build.sh`, `build.bat`, `scripts/build_release.py`, `.github/workflows/desktop-release.yml`), the ARP, DHCP, comparison, workspace, Excel, Cisco, Ruckus and window modules, and tests for Cisco, comparison, DHCP/ARP, Excel, polling, Ruckus and workspace. Two pre-existing untracked Finder files remain untouched.
+- **Outstanding** are native v1.0.1 packages and field checks with live switches and real Windows DHCP data. The suggested ICX check of `show fdp neighbors detail` remains unapproved.
+- **Release authorised on 26 December.** Reece approved committing, pushing, trial builds, publishing v1.0.1 as the latest stable release and updating PiNetworkTools.com. The fresh preflight found no v1.0.1 release or tag and all 355 local tests passed again. Next, build the branch, open the Windows x64 and Apple Silicon packages, then merge and tag only if the trials pass. Verify GitHub and the website after publication.
 
 ## Active checkpoint, v1.0.0 with a new interface, 24 December 2026
 

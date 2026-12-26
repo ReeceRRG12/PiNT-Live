@@ -347,7 +347,17 @@ def _neighbor_key(label: str) -> Optional[str]:
     key = re.sub(r"[^a-z0-9]+", " ", label.lower()).strip()
     if key in {"local port", "local interface", "local intf", "port"}:
         return "local_port"
-    if key in {"chassis id", "system name", "device id", "device identifier"}:
+    if key in {"neighbor", "neighbour"}:
+        return "neighbor"
+    if key == "system name":
+        return "system_name"
+    # A typed ID such as "Port ID (MAC address)" fills a gap when the
+    # neighbour has not advertised a more useful name or description.
+    if key == "chassis id" or (key.startswith("chassis id ") and "(" in label):
+        return "chassis_id"
+    if key.startswith("port id ") and "(" in label:
+        return "port_id"
+    if key in {"device id", "device identifier"}:
         return "device_id"
     if key in {
         "port id", "port identifier", "port description", "remote port",
@@ -380,43 +390,43 @@ def _clean_neighbor_value(value: str) -> str:
 
 
 def _parse_neighbors(output: str, protocol: str, data: ParsedSwitchData) -> None:
-    """Parse detail output as field blocks, tolerating FastIron label changes."""
+    """FastIron can list several Neighbor blocks under one Local port heading."""
+    local_port = ""
     current: dict[str, str] = {}
 
     def flush() -> None:
-        if not current.get("local_port"):
-            current.clear()
+        if not current:
             return
-        device_id = current.get("device_id", "")
-        # Prefer the human-friendly system/device name when both it and a
-        # chassis identifier appear in a detail block.
-        if current.get("system_name"):
-            device_id = current["system_name"]
         data.neighbors.append(NeighborEntry(
             protocol=protocol,
-            local_port=current.get("local_port", ""),
-            device_id=_clean_neighbor_value(device_id),
+            local_port=local_port,
+            device_id=current.get("system_name") or current.get("device_id") or current.get("chassis_id", ""),
             management_ip=_clean_neighbor_ip(current.get("management_ip", "")),
-            remote_port=_clean_neighbor_value(current.get("remote_port", "")),
-            platform=_clean_neighbor_value(current.get("platform", "")),
-            capabilities=_clean_neighbor_value(current.get("capabilities", "")),
+            remote_port=current.get("remote_port") or current.get("port_id", ""),
+            platform=current.get("platform", ""),
+            capabilities=current.get("capabilities", ""),
         ))
         current.clear()
 
     for line in output.splitlines():
         match = _NEIGHBOR_FIELD_RE.match(line)
         if not match:
-            if current and (not line.strip() or re.match(r"^[-=]{3,}$", line.strip())):
-                flush()
             continue
         label, value = match.groups()
-        normalised_label = re.sub(r"[^a-z0-9]+", " ", label.lower()).strip()
         key = _neighbor_key(label)
-        if key == "local_port" and current.get("local_port"):
+        value = _clean_neighbor_value(value)
+        if value.lower() in {"not advertised", "none", "n/a"}:
+            value = ""
+        if key == "local_port":
             flush()
-        if normalised_label == "system name":
-            current["system_name"] = value
-        elif key and value and value.lower() not in {"not advertised", "none", "n/a"}:
+            local_port = value
+        elif key == "neighbor":
+            flush()
+        elif local_port and key and value:
+            # A repeated identity can start another neighbour without a heading.
+            # Blank lines alone can also occur within a single record.
+            if key in {"chassis_id", "device_id", "system_name"} and key in current:
+                flush()
             # Preserve the first useful value except for management address,
             # where an IPv4 value should replace an earlier subtype line.
             if key not in current or key == "management_ip":

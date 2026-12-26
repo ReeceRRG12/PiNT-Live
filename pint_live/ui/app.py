@@ -118,6 +118,7 @@ class MainWindow(QWidget):
         self._folder = Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation))
         self._file = ""                         # the saved poll on screen, if there is one
         self._done = self._read = self._due = 0
+        self._changed_failure = False
         # About closing: a question is up, the answer was yes, or it waits for an export (see _carry_on).
         self._asking = self._sure = self._leaving = False
         self.updates = updates.UpdateController(allow_launch_check=allow_launch_check)
@@ -313,6 +314,7 @@ class MainWindow(QWidget):
         self.polling = True
         self._stop.clear()
         self._done, self._read, self._due = 0, 0, len(jobs)
+        self._changed_failure = False
         self.results.banner.hide()
         if not retry:
             self._file = ""
@@ -343,7 +345,10 @@ class MainWindow(QWidget):
         self.switches.show_stage(row_id, stage, detail)
         if stage in (stage.COLLECTED, stage.INCOMPLETE, stage.FAILED):
             self._done += 1
-            self._read += stage is not stage.FAILED
+            if stage is not stage.FAILED:
+                self._read += 1
+            elif self.space.failure_changes_poll(row_id, detail):
+                self._changed_failure = True
             self._show_progress()
 
     def _show_progress(self) -> None:
@@ -618,6 +623,8 @@ class MainWindow(QWidget):
         """What closing now would lose, and how. The first is empty if there is nothing."""
         if self.polling and self._read:
             return "The poll is still running.", "Closing loses what it has read."
+        if self.polling and self._changed_failure:
+            return "Retry is still running.", "Closing loses the updated failure details."
         return self._unkept(), "Closing loses them."
 
     def _ask_to_close(self) -> None:

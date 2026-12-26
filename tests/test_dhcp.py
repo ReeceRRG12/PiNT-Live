@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from openpyxl import Workbook
 
-from pint_live.arp import ArpEntry, ArpTable
+from pint_live.arp import ArpEntry, ArpTable, load_arp_xlsx
 from pint_live.dhcp import DhcpLoadError, load_dhcp_file, load_dhcp_many
 
 
@@ -156,6 +156,26 @@ class DhcpImportTests(unittest.TestCase):
             ["192.0.2.5", "aabb.ccdd.eeff"],
         ])
         self.assertEqual([entry.ip for entry in load_dhcp_file(path).entries], ["192.0.2.5"])
+
+    def test_arp_and_dhcp_read_past_an_incorrect_worksheet_dimension(self):
+        path = self.root / "addresses.xlsx"
+        book = Workbook()
+        book.active.append(["IP", "MAC", "Hostname", "IP assignment"])
+        book.active.append(["192.0.2.1", "001122334455"])
+        book.active.append(["192.0.2.2", "001122334466", "printer", "DHCP reserved"])
+        # Some exporters declare just A1, others truncate only the rows or columns.
+        for dimension in ("A1", "A1:D2", "A1:B3"):
+            with patch.object(book.active, "calculate_dimension", return_value=dimension):
+                book.save(path)
+            for load in (load_arp_xlsx, load_dhcp_file):
+                with self.subTest(dimension=dimension, loader=load.__name__):
+                    table = load(path)
+                    self.assertEqual(len(table), 2)
+                    self.assertEqual(table.lookup("001122334455").ip, "192.0.2.1")
+                    last = table.lookup("001122334466")
+                    self.assertEqual((last.ip, last.hostname, last.ip_assignment),
+                                     ("192.0.2.2", "printer", "DHCP reserved"))
+        book.close()
 
     def test_xlsx_reads_active_sheet_and_mixed_assignments(self):
         path = self.root / "dhcp.xlsx"

@@ -198,9 +198,12 @@ def load_dhcp_file(path: Path, *, default_assignment: str = "DHCP lease") -> Arp
     try:
         if path.suffix.lower() == ".xlsx":
             workbook = load_workbook(path, read_only=True, data_only=True)
-            if workbook.active is None:
+            ws = workbook.active
+            if ws is None:
                 raise DhcpLoadError("Workbook has no active worksheet.")
-            rows = workbook.active.iter_rows(values_only=True)
+            # As for ARP, the recorded range can omit leases or their assignment columns.
+            ws.reset_dimensions()
+            rows = ws.iter_rows(values_only=True)
         elif path.suffix.lower() in {".csv", ".tsv", ".txt"}:
             rows = _text_rows(path)
         else:

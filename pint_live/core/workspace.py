@@ -134,6 +134,12 @@ class Workspace:
             }
         return jobs
 
+    def failure_changes_poll(self, row_id: str, reason: str) -> bool:
+        """Would closing mid-retry lose a change to a poll that can be saved?"""
+        return bool(self.results) and self._unpolled_by_row.get(row_id) != UnpolledSwitch(
+            self._polled_hosts[row_id], reason,
+        )
+
     def finish(self, outcomes: dict) -> None:
         """Merge what a poll returned: ``{row_id: (parsed, error)}``, without unreached rows."""
         read = any(parsed is not None for parsed, _ in outcomes.values())
@@ -142,15 +148,18 @@ class Workspace:
                 self._by_row[row_id] = parsed
                 self._unpolled_by_row.pop(row_id, None)
                 self._failed.discard(row_id)
-                self.unsaved = self.at_risk = True
             elif error is not None:
                 self._unpolled_by_row[row_id] = UnpolledSwitch(self._polled_hosts[row_id], error)
                 self._failed.add(row_id)
-        if read:        # otherwise the list stays the one that an export may be writing
-            self.results = [self._by_row[row_id] for row_id in self._order if row_id in self._by_row]
-        self.unpolled = [
+        unpolled = [
             self._unpolled_by_row[row_id] for row_id in self._order if row_id in self._unpolled_by_row
         ]
+        # Saved polls include failed addresses and reasons. Give any changed poll
+        # a new results list so an earlier export cannot clear its warning.
+        if read or (self.results and unpolled != self.unpolled):
+            self.results = [self._by_row[row_id] for row_id in self._order if row_id in self._by_row]
+            self.unsaved = self.at_risk = True
+        self.unpolled = unpolled
 
     # ── Saved polls ────────────────────────────────────────────────────────
 

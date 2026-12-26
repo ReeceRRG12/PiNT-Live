@@ -1,5 +1,6 @@
 """Excel workbook exporter using openpyxl."""
 
+from collections import Counter
 from pathlib import Path
 import re
 
@@ -10,6 +11,7 @@ from openpyxl.utils import get_column_letter
 
 from pint_live.arp    import ArpTable
 from pint_live.models import ParsedSwitchData
+from pint_live.port_rows import DISABLED, DOWN, UP, link_state
 
 
 # ---------------------------------------------------------------------------
@@ -84,11 +86,10 @@ def _header_style(cell, text: str) -> None:
     cell.border = BORDER
 
 
-def _link_fill(link: str) -> PatternFill:
-    key = link.lower()
-    if key == "up":
+def _link_fill(state: str) -> PatternFill:
+    if state == UP:
         return PatternFill("solid", fgColor=COLOUR_UP)
-    if key == "disabled":
+    if state == DISABLED:
         return PatternFill("solid", fgColor=COLOUR_DISABLED)
     return PatternFill("solid", fgColor=COLOUR_DOWN)
 
@@ -204,7 +205,7 @@ def _write_interfaces_sheet(
         else:
             address_columns.append(["Unknown"] * len(macs_list))
         neighbors = port_neighbors.get(intf.port, [])
-        link = intf.link.lower()
+        link = link_state(intf.link)
         if link not in styles:
             styles[link] = _style(
                 ws, fill=_link_fill(link), border=BORDER,
@@ -339,19 +340,16 @@ def _write_summary_sheet(
 
     style = _style(ws, border=BORDER, alignment=Alignment(vertical="center"), font=Font(size=10))
     for row_idx, (data, links) in enumerate(zip(all_data, sheet_links), start=2):
-        total    = len(data.interfaces)
-        up       = sum(1 for i in data.interfaces if i.link.lower() == "up")
-        disabled = sum(1 for i in data.interfaces if i.link.lower() == "disabled")
-        down     = total - up - disabled
+        counts = Counter(link_state(i.link) for i in data.interfaces)
         _append_literal_row(ws, [
             data.hostname or data.host,
             data.host,
             data.model,
             data.firmware,
-            total,
-            up,
-            down,
-            disabled,
+            len(data.interfaces),
+            counts[UP],
+            counts[DOWN],
+            counts[DISABLED],
             "",
             "",
             "",

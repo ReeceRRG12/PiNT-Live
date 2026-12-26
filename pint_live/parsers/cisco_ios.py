@@ -43,26 +43,30 @@ def _parse_version(output: str, data: ParsedSwitchData) -> None:
 # Gi1/0/3   SERVER             connected    20           full    100 10/100/1000BaseTX
 # Te1/0/1                      connected    trunk        full  10000 SFP-10GBase-SR
 
+# Keep the switch's operating state distinct from the link category used for
+# counts and filters. A monitoring port can have a link without forwarding.
+_STATUS_MAP = {
+    "connected":    ("Up", "Connected"),
+    "notconnect":   ("Down", "Down"),
+    "disabled":     ("Disabled", "Disabled"),
+    "err-disabled": ("Disabled", "Disabled"),
+    "inactive":     ("Down", "Down"),
+    "monitoring":   ("Up", "Monitoring"),
+    "suspended":    ("Down", "Suspended"),
+}
+
 # IOS truncates names to the 18-character column, so a full one is followed by
 # a single space. The name is matched greedily so that the last status word on
 # the line is the real one, even when the name itself contains "disabled" etc.
 _INTF_RE = re.compile(
     r"^(?P<port>\S+)\s+"
     r"(?:(?P<name>\S.*)\s+)?"
-    r"(?P<status>connected|notconnect|disabled|err-disabled|inactive)\s+"
+    rf"(?P<status>{'|'.join(_STATUS_MAP)})\s+"
     r"(?P<vlan>\S+)\s+"
     r"(?P<duplex>\S+)\s+"
     r"(?P<speed>\S+)",
     re.IGNORECASE,
 )
-
-_STATUS_MAP = {
-    "connected":   "Up",
-    "notconnect":  "Down",
-    "disabled":    "Disabled",
-    "err-disabled": "Disabled",
-    "inactive":    "Down",
-}
 
 
 def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
@@ -70,13 +74,12 @@ def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
         m = _INTF_RE.match(line.strip())
         if not m:
             continue
-        status = m.group("status").lower()
-        link = _STATUS_MAP.get(status, status.capitalize())
+        link, state = _STATUS_MAP[m.group("status").lower()]
         vlan = m.group("vlan")  # may be a number or "trunk"
         data.interfaces.append(InterfaceEntry(
             port=m.group("port"),
             link=link,
-            state="Connected" if link == "Up" else link,
+            state=state,
             duplex=m.group("duplex").capitalize(),
             speed=m.group("speed"),
             tag="Yes" if vlan.lower() == "trunk" else "No",
@@ -343,8 +346,11 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
         # full description from the running config when there is one.
         if cfg.get("description"):
             intf.description = cfg["description"]
-        # IOS omits default trunk settings from the running config. Only assume
-        # them when this port's configuration was collected and understood.
+        # An unfinished trunk can end halfway through a VLAN number or before
+        # a later "allowed vlan add". Use only complete interface blocks.
+        if intf.tag == "Yes" and intf.port == current_intf:
+            continue
+        # IOS omits default trunk settings from a complete configuration.
         if intf.tag == "Yes" and intf.port in intf_config:
             cfg.setdefault("native", "1")
             if not cfg.get("allowed_unreadable"):

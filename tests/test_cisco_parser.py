@@ -70,6 +70,22 @@ class CiscoParserTests(unittest.TestCase):
                     [("Gi1/0/1", name, link, "20", "A-full", "a-1000")],
                 )
 
+    def test_monitoring_and_suspended_ports_keep_their_status_and_vlan(self):
+        raw = _raw()
+        raw.interfaces_output = (
+            "Gi1/0/1   Mirror port     monitoring  10     a-full a-1000 10/100/1000BaseTX\n"
+            "Gi1/0/2                   suspended   trunk  auto   auto   10/100/1000BaseTX\n"
+            "Gi1/0/3   monitoring      connected   30     a-full a-1000 10/100/1000BaseTX\n"
+        )
+        self.assertEqual(
+            [(i.port, i.description, i.link, i.state, i.tag, i.untagged_vlan) for i in parse(raw).interfaces],
+            [
+                ("Gi1/0/1", "Mirror port", "Up", "Monitoring", "No", "10"),
+                ("Gi1/0/2", "", "Down", "Suspended", "Yes", ""),
+                ("Gi1/0/3", "monitoring", "Up", "Connected", "No", "30"),
+            ],
+        )
+
     def _trunk_port(self, port, config):
         raw = _raw(config)
         raw.interfaces_output = f"{port:<9} {'':<18} connected    trunk      a-full a-1000\n"

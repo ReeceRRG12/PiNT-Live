@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from openpyxl import load_workbook
 
 from pint_live.exporters.excel import export
+from pint_live.models import NeighborEntry
 from pint_live.parsers.ruckus import parse
 
 
@@ -33,6 +34,108 @@ class RuckusMacTableTests(unittest.TestCase):
         data = parse(raw)
         self.assertEqual([entry.mac for entry in data.mac_table], ["0000.0000.0001"])
         self.assertEqual(data.warnings, ["show mac-address had 1 entry that could not be read"])
+
+
+class RuckusLldpTests(unittest.TestCase):
+    def _neighbours(self, output):
+        raw = _raw("")
+        raw.lldp_neighbors_output = output
+        return parse(raw).neighbors
+
+    def test_typed_ids_fill_in_for_missing_names_and_descriptions(self):
+        self.assertEqual(self._neighbours("""
+Local port: 1/1/1
+  Neighbor: 0200.0000.0002, TTL 90 seconds
+  + Chassis ID (MAC address): 0200.0000.0001
+  + Port ID (MAC address): 0200.0000.0002
+  + System name: Not advertised
+  + Port description: ""
+Local port: 1/1/20
+  + Chassis ID (locally assigned): "core-2"
+  + Port ID (interface name): "Gi1/0/2"
+"""), [
+            NeighborEntry("LLDP", "1/1/1", "0200.0000.0001", remote_port="0200.0000.0002"),
+            NeighborEntry("LLDP", "1/1/20", "core-2", remote_port="Gi1/0/2"),
+        ])
+
+    def test_neighbours_sharing_a_local_port_keep_their_own_details(self):
+        self.assertEqual(self._neighbours("""
+Local port: 1/1/1
+  Neighbor: 0200.0000.0002, TTL 90 seconds
+  + Chassis ID (MAC address): 0200.0000.0001
+  + Port ID (MAC address): 0200.0000.0002
+  + System name: "phone"
+  + Port description: "uplink"
+  + System capabilities: Telephone
+  - Management address (IPv4): 192.0.2.10
+  Neighbor: 0200.0000.0004, TTL 60 seconds
+  + Chassis ID (MAC address): 0200.0000.0003
+  + Port ID (MAC address): 0200.0000.0004
+  + System description: "workstation"
+"""), [
+            NeighborEntry("LLDP", "1/1/1", "phone", "192.0.2.10", "uplink", capabilities="Telephone"),
+            NeighborEntry("LLDP", "1/1/1", "0200.0000.0003", remote_port="0200.0000.0004",
+                          platform="workstation"),
+        ])
+
+    def test_repeated_chassis_ids_start_new_neighbours_even_without_a_neighbor_line(self):
+        for label in ("Chassis ID", "Chassis ID (MAC address)"):
+            with self.subTest(label=label):
+                self.assertEqual(self._neighbours(f"""
+Local port: 1/1/1
+  {label}: 0200.0000.0021
+  System name: ONE
+  Port ID (MAC address): 0200.0000.0011
+  {label}: 0200.0000.0022
+  System name: TWO
+  Port ID (MAC address): 0200.0000.0012
+"""), [
+                    NeighborEntry("LLDP", "1/1/1", "ONE", remote_port="0200.0000.0011"),
+                    NeighborEntry("LLDP", "1/1/1", "TWO", remote_port="0200.0000.0012"),
+                ])
+
+    def test_blank_line_before_management_address_does_not_create_a_neighbour(self):
+        self.assertEqual(self._neighbours("""
+Local port: 1/1/1
+  Neighbor: 0200.0000.0002, TTL 90 seconds
+  + System name: "phone"
+
+  - Management address (IPv4): 192.0.2.10
+"""), [NeighborEntry("LLDP", "1/1/1", "phone", "192.0.2.10")])
+
+    def test_separators_keep_the_port_until_the_next_local_heading(self):
+        self.assertEqual(self._neighbours("""
+Local port: 1/1/1
+  Neighbor: 0200.0000.0001, TTL 90 seconds
+  + System name: "first"
+
+  ----------------------
+  Neighbor: 0200.0000.0002, TTL 60 seconds
+  + System name: "second"
+Local port: 1/1/20
+Local port: 1/1/21
+  Chassis ID: third
+  Port ID: eth0
+"""), [
+            NeighborEntry("LLDP", "1/1/1", "first"),
+            NeighborEntry("LLDP", "1/1/1", "second"),
+            NeighborEntry("LLDP", "1/1/21", "third", remote_port="eth0"),
+        ])
+
+    def test_fields_without_a_valid_local_port_are_not_assigned_to_the_next_port(self):
+        self.assertEqual(self._neighbours("""
+Neighbor: 0200.0000.0001, TTL 90 seconds
+  + System name: "orphan"
+Local port: 1/1/1
+  + Chassis ID: "first"
+Local port:
+  + System name: "orphan"
+Local port: 1/1/20
+  + Chassis ID: "second"
+"""), [
+            NeighborEntry("LLDP", "1/1/1", "first"),
+            NeighborEntry("LLDP", "1/1/20", "second"),
+        ])
 
 
 class RuckusNeighbourTests(unittest.TestCase):

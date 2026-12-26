@@ -113,6 +113,24 @@ class ExcelExportTests(unittest.TestCase):
             finally:
                 workbook.close()
 
+    def test_fastiron_disabled_ports_share_the_results_totals_and_row_colours(self):
+        links = ["Up", "Down", "Disabled", "Disable", "ERR-DIS", "Err-dis"]
+        device = ParsedSwitchData(
+            host="192.0.2.1", hostname="ICX",
+            interfaces=[_interface(port=f"1/1/{n}", link=link) for n, link in enumerate(links, 1)],
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            workbook = load_workbook(export([device], Path(directory) / "links.xlsx"))
+            try:
+                self.assertEqual([c.value for c in workbook["Summary"][2][4:8]], [6, 1, 1, 4])
+                cells = workbook["ICX"]["B"][4:]
+                self.assertEqual([c.value for c in cells], links)
+                self.assertEqual(len({c.fill.fgColor.rgb for c in cells[:3]}), 3)
+                for cell in cells[3:]:
+                    self.assertEqual(cell.fill.fgColor.rgb, cells[2].fill.fgColor.rgb)
+            finally:
+                workbook.close()
+
     def test_macs_learned_on_a_lag_are_exported_against_the_lag(self):
         device = ParsedSwitchData(
             host="10.0.0.1", hostname="SW-01", interfaces=[_interface(), _interface(port="1/1/2")],

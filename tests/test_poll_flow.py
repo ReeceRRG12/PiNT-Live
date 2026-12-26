@@ -297,6 +297,65 @@ class PollTests(WindowCase):
         self.assertIn("No switch could be read", window.toast._text.text())
         self.assertEqual(len(window.space.results), 1)
 
+    def test_closing_mid_retry_protects_a_changed_failure_before_the_last_reply(self):
+        window, hold = self.window, threading.Event()
+        self.addCleanup(hold.set)
+        self.network = {"192.0.2.1": MadeUpSwitch("SW-01"), "192.0.2.2": ConnectionError(REFUSED),
+                        "192.0.2.3": ConnectionError(REFUSED)}
+        self.start_poll(*self.network)
+        self.finish_poll()
+        self.choose_file(self.folder / "poll.json")
+        window.save_poll()
+        self.ask.return_value = False
+        self.network["192.0.2.3"] = MadeUpSwitch("SW-03", hold)
+        for changed in (False, True):
+            if changed:
+                self.network["192.0.2.2"] = ConnectionError("Connection refused")
+            hold.clear()
+            window.retry()
+            try:
+                wait_until(lambda: window._done == 1 and self.statuses()[2] == "Reading…")
+                self.assertEqual(bool(window._losing()[0]), changed)
+                if changed:
+                    self.assertFalse(window.close())
+                    wait_until(lambda: self.ask.called and not window._asking)
+                    self.assertTrue(window.isVisible())
+            finally:
+                window.stop()
+                hold.set()
+                self.finish_poll()
+            self.assertEqual(window.space.unsaved, changed)
+
+    def test_an_earlier_export_cannot_clear_a_changed_retry_failure(self):
+        window, hold = self.window, threading.Event()
+        self.addCleanup(hold.set)
+        self.network = {"192.0.2.1": MadeUpSwitch("SW-01"), "192.0.2.2": ConnectionError(REFUSED)}
+        self.start_poll("192.0.2.1", "192.0.2.2")
+        self.finish_poll()
+        self.choose_file(self.folder / "poll.json")
+        window.save_poll()
+        self.assertFalse(window.space.unsaved)
+
+        def delayed_export(results, path, **options):
+            hold.wait(5)
+            return path
+
+        self.choose_file(self.folder / "site.xlsx")
+        with patch.object(app.excel, "export", side_effect=delayed_export):
+            window.export(False)
+            self.network["192.0.2.2"] = ConnectionError("Connection refused")
+            window.retry()
+            self.finish_poll()
+            self.assertTrue(window.exporting)
+            hold.set()
+            wait_until(lambda: not window.exporting)
+
+        self.assertIn("Not saved", window.results.subtitle.text())
+        self.ask.return_value = False
+        self.assertFalse(window.close())
+        wait_until(lambda: self.ask.called and not window._asking)
+        self.assertTrue(window.isVisible())
+
     def test_an_unexpected_error_is_reported_against_every_switch(self):
         with patch.object(app, "run_poll", side_effect=RuntimeError("can't start new thread")):
             self.start_poll("192.0.2.1", "192.0.2.2")

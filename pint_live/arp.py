@@ -189,6 +189,8 @@ def load_arp_xlsx(path: Path) -> ArpTable:
         ws = wb.active
         if ws is None:
             raise ArpLoadError("Workbook has no active worksheet.")
+        # Some exports understate the used range. Stream all stored rows and columns.
+        ws.reset_dimensions()
         rows = ws.iter_rows(values_only=True)
         header = next(rows, None)
         if header is None:

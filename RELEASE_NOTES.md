@@ -2,6 +2,36 @@
 
 ---
 
+## v1.0.1 (Stable) · More reliable poll comparisons and Excel data
+
+26 December 2026. [Download v1.0.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.0.1) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** This release needs macOS 12 or later, or Windows 10 version 1809 or later.
+
+On v1.0.0, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a matching SHA-256 file. The builds are unsigned by a publisher and are not Apple-notarised.
+
+### Fixes
+
+- **Cisco VLANs.** If a configuration ends partway through a trunk, Compare skips its uncertain VLANs. It still checks completed interfaces and access VLANs reported separately.
+- **HP/Aruba trunks.** If the switch refuses to show its configuration, Compare no longer reports ports leaving a trunk just because the membership list is missing. It still recognises a change of trunk shown beside the port.
+- **Cisco port status.** Monitoring and suspended ports stay in Results, Excel and saved polls. A change to either state no longer looks like a removed port. Monitoring counts as Up and Suspended counts as Down. Port details and Excel show the specific state.
+- **Ruckus LLDP.** Several neighbours can share one local port. If a name or port description is missing, the advertised chassis or port ID can identify the neighbour.
+- **Excel port totals.** Ruckus ports reporting `Disable` or `ERR-DIS` count as disabled and use the disabled row colour, matching Results.
+- **ARP and DHCP imports.** Reading an Excel file now includes rows and columns beyond an incorrectly recorded worksheet range. This also preserves hostnames and IP assignments in those columns.
+- **Retry.** A saved poll shows as unsaved if a retry changes a failed switch’s address or failure reason. Closing during a retry protects changed failure details, even if an earlier export finishes in the background. An identical failure or a retry stopped before anything changes leaves the saved status alone.
+
+### Comparing with older polls
+
+Existing poll files still open. If v0.9.4 or v1.0.0 recorded an incomplete Cisco configuration, Compare skips trunk VLAN changes for that switch because those files cannot identify the last complete interface. Older polls can also lack ports and neighbours that v1.0.1 now reads.
+
+### Checks
+
+All 355 tests passed locally on Apple Silicon, including 16 new tests covering the seven fixes with synthetic switch replies, saved polls, Excel files and the Qt interface. Live switches and a real Windows DHCP export still need field checks.
+
+---
+
 ## v1.0.0 (Stable) · A new look for PiNT Live
 
 Released 24 December 2026. [Download v1.0.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.0.0) for Windows x64, Apple Silicon or Intel Mac.

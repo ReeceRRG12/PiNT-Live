@@ -106,6 +106,34 @@ class PollTests(unittest.TestCase):
         self.assertEqual(space.failed, {switch.row_id for switch in space.switches})
         self.assertFalse(space.unsaved, "nothing was collected")
 
+    def test_a_changed_failure_is_part_of_the_poll_to_save(self):
+        for host, reason in [("10.0.0.22", "Timed out"), ("10.0.0.2", "Refused")]:
+            with self.subTest(host=host, reason=reason):
+                space = _workspace("10.0.0.1", "10.0.0.2")
+                space.start()
+                space.finish(_outcomes(space, _switch("10.0.0.1"), "Timed out"))
+                saved = space.poll
+                space.unsaved = space.at_risk = False
+                space.switches[1].host = host
+                space.start(retry=True)
+                space.finish(_outcomes(space, None, reason))
+                self.assertEqual(saved.unpolled, [UnpolledSwitch("10.0.0.2", "Timed out")])
+                self.assertEqual(space.poll.unpolled, [UnpolledSwitch(host, reason)])
+                self.assertTrue(space.unsaved and space.at_risk)
+
+    def test_identical_or_unreached_retries_leave_a_saved_poll_alone(self):
+        space = _workspace("10.0.0.1", "10.0.0.2")
+        space.start()
+        space.finish(_outcomes(space, _switch("10.0.0.1"), "Timed out"))
+        saved = space.poll
+        space.unsaved = space.at_risk = False
+        for host, reason in [("10.0.0.2", "Timed out"), ("10.0.0.22", None)]:
+            space.switches[1].host = host
+            space.start(retry=True)
+            space.finish(_outcomes(space, None, reason))
+            self.assertEqual(space.poll, saved)
+            self.assertFalse(space.unsaved or space.at_risk)
+
     def test_a_stopped_poll_says_which_switches_it_never_reached(self):
         space = _workspace("10.0.0.1", "10.0.0.2")
         space.start()

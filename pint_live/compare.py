@@ -73,8 +73,9 @@ class Comparison:
 def compare_polls(one: Poll, other: Poll) -> Comparison:
     """Compare two polls, given in either order. The earlier one is 'before'."""
     before, after = sorted((one, other), key=lambda poll: poll.taken_at)
+    versions = before.app_version, after.app_version
     return Comparison(before, after, [
-        _compare_switch(earlier, later) for earlier, later in _match(before, after)
+        _compare_switch(earlier, later, versions) for earlier, later in _match(before, after)
     ])
 
 
@@ -144,7 +145,9 @@ def _match(before: Poll, after: Poll) -> list[tuple[_Entry | None, _Entry | None
 
 # ── Comparing one switch ───────────────────────────────────────────────────
 
-def _compare_switch(before: _Entry | None, after: _Entry | None) -> SwitchComparison:
+def _compare_switch(
+    before: _Entry | None, after: _Entry | None, versions: tuple[str, str],
+) -> SwitchComparison:
     polled = [item for item in (after, before) if isinstance(item, ParsedSwitchData)]
     shown = polled[0] if polled else after or before
     result = SwitchComparison(
@@ -170,7 +173,7 @@ def _compare_switch(before: _Entry | None, after: _Entry | None) -> SwitchCompar
         result.status = UNKNOWN
         result.notes.append("No port names in common, so the ports could not be compared")
         return result
-    _compare_ports(before, after, result)
+    _compare_ports(before, after, result, versions)
     return result
 
 
@@ -229,7 +232,7 @@ def _switch_notes(before: ParsedSwitchData, after: ParsedSwitchData) -> list[str
 
 
 def _compare_ports(
-    before: ParsedSwitchData, after: ParsedSwitchData, result: SwitchComparison,
+    before: ParsedSwitchData, after: ParsedSwitchData, result: SwitchComparison, versions: tuple[str, str],
 ) -> None:
     old_ports = {interface.port: interface for interface in before.interfaces}
     new_ports = {interface.port: interface for interface in after.interfaces}
@@ -246,6 +249,10 @@ def _compare_ports(
 
     # MACs learned on a LAG are listed against the LAG, which has no port row.
     lag_names = {lag.interface: lag.name for lag in [*before.lags, *after.lags]}
+    # HP trunks are called TrkN. Only Ruckus also asks for 'show lag',
+    # so its lack of a warning tells us nothing about HP membership.
+    hp_trunks = any(name.casefold().startswith("trk") for name in lag_names)
+    lag_commands = (_CONFIG,) if hp_trunks else ("show lag", _CONFIG)
     for port in dict.fromkeys([*new_ports, *old_ports, *new_macs, *old_macs]):
         old, new = old_ports.get(port), new_ports.get(port)
         was_macs, now_macs = old_macs.get(port, {}), new_macs.get(port, {})
@@ -255,12 +262,12 @@ def _compare_ports(
             macs_new=[mac for mac in now_macs if mac not in was_macs],
         )
         if old and new:
-            _compare_interface(old, new, before, after, found)
+            _compare_interface(old, new, before, after, found, versions)
             (old_id, old_lag), (new_id, new_lag) = (
                 lags.get(port, ("", "")) for lags in (old_lags, new_lags)
             )
-            if (old_id != new_id and _known(old_id, before, "show lag", _CONFIG)
-                    and _known(new_id, after, "show lag", _CONFIG)):
+            if (old_id != new_id and _known(old_id, before, *lag_commands)
+                    and _known(new_id, after, *lag_commands)):
                 found.add("LAG", old_lag, new_lag)
             was, now = old_seen.get(port, []), new_seen.get(port, [])
             if set(was) != set(now):
@@ -276,9 +283,19 @@ def _compare_ports(
             result.mac_only.append(found)
 
 
+def _vlan_known(port: InterfaceEntry, switch: ParsedSwitchData, version: str, *, tagged: bool) -> bool:
+    value = port.tagged_vlans if tagged else port.untagged_vlan
+    if port.tag == "Yes" and not port.pvid:  # IOS trunk, no access VLAN in the status table
+        # A complete trunk always has a native VLAN and an allowed list (even "None").
+        # Older polls kept partial numbers and defaults, with no record of which
+        # interface was cut short. Skip those trunks if the poll flagged the config.
+        return bool(value) and not (version in ("0.9.4", "1.0.0") and _missing(switch, _CONFIG))
+    return _known(value, switch, _CONFIG)
+
+
 def _compare_interface(
     old: InterfaceEntry, new: InterfaceEntry,
-    before: ParsedSwitchData, after: ParsedSwitchData, found: PortChange,
+    before: ParsedSwitchData, after: ParsedSwitchData, found: PortChange, versions: tuple[str, str],
 ) -> None:
     if old.link.casefold() != new.link.casefold():
         found.add("Link", old.link, new.link)
@@ -292,15 +309,15 @@ def _compare_interface(
 
     # Compare VLANs by ID, so renaming one does not flag every port that uses it.
     if (old.untagged_vlan.split(" ")[0] != new.untagged_vlan.split(" ")[0]
-            and _known(old.untagged_vlan, before, _CONFIG)
-            and _known(new.untagged_vlan, after, _CONFIG)):
+            and _vlan_known(old, before, versions[0], tagged=False)
+            and _vlan_known(new, after, versions[1], tagged=False)):
         found.add("Untagged VLAN", old.untagged_vlan, new.untagged_vlan)
 
     old_scope, old_tags = _tagged(old.tagged_vlans)
     new_scope, new_tags = _tagged(new.tagged_vlans)
     if ((old_scope, old_tags.keys()) != (new_scope, new_tags.keys())
-            and _known(old.tagged_vlans, before, _CONFIG)
-            and _known(new.tagged_vlans, after, _CONFIG)):
+            and _vlan_known(old, before, versions[0], tagged=True)
+            and _vlan_known(new, after, versions[1], tagged=True)):
         if old_scope or new_scope:
             found.add("Tagged VLANs", old.tagged_vlans, new.tagged_vlans)
         else:
