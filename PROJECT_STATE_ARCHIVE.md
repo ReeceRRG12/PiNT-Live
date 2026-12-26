@@ -2,6 +2,25 @@
 
 Oldest entries moved word for word from `PROJECT_STATE.md`, newest first.
 
+## Active checkpoint, v0.9.4 release, 24 December 2026
+
+- Reece asked Claude to make a new release with the changes made so far. It holds the fixes in the next checkpoint and nothing else. Findings 19 and 1 are not in it.
+- Version, workflow default, build usage text, README and release notes agree on 0.9.4.
+- Checked from an export of the release files:
+  - 257 tests pass on macOS ARM64 with Tk 9.0, and on Python 3.12 with Tk 8.6.16, the versions inside the published Mac app. They also pass on Windows 11 (x64 Python 3.14 under emulation).
+  - On Tk 8.6, the setup dialogs fit, and closing or quitting part-way through an export leaves a complete workbook.
+  - The build script packaged the Apple Silicon app and passed its start check.
+- A poll saved by an earlier version, compared with a new one, shows the details it missed as changes. For example, every Cisco VLAN is listed as added. The release notes say so.
+- `main` was fast-forwarded to `a56958e` and pushed together with annotated tag `v0.9.4`, at 01:48 UTC. The branch `fix/remaining-review-findings` is local only and holds nothing that is not on `main`.
+- [Native run 51485749742](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51485749742) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 257 tests and started the packaged app with Paramiko 3.5.1 and the correct update target.
+- Published at 01:53 UTC on 24 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.4 for the right processor.
+- The published Windows EXE was opened on screen at 125% scaling: 1666 × 897, fully on screen, and it closed cleanly. The published Apple Silicon app passed its start check here but was not opened by hand. The Intel app was started only by its build job.
+- The updater in v0.8.0, v0.8.1 and v0.9.0 to v0.9.3 offers v0.9.4 for all three packages. v0.9.3 downloaded and verified the Apple Silicon DMG.
+- Not tested: live switches and a real Windows DHCP server.
+- Evidence and the script that checks the published files are in the ignored `dist/release/v0.9.4/`.
+- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.4 at 01:58 UTC, from website commit `75d99c3`, after Reece approved it separately. It also corrects the DHCP advice on the Live page. All 24 live files match that commit, and the new parts work in Chrome at 1280 and 390 px.
+- **Next action:** none for this release. Next work, once Reece agrees: findings 19 and 1, described in the next checkpoint.
+
 ## Active checkpoint, v0.9.3 release, 24 December 2026
 
 - Reece asked Claude on 23 December 2026 to merge the SSH fixes into `main` and release v0.9.3. The website update was not named, so Reece approved it separately on 24 December.

@@ -8,6 +8,13 @@
 - **Constraints** include manual installation, OS download protections, no execution of downloaded updates and no changes to previous releases or stable branches. Keep macOS 12 and Windows 10 version 1809 as minimums.
 - **Released.** GitHub and PiNetworkTools.com show v1.0.1 stable. macOS 11 users stay on v0.9.4.
 
+## 26 December 2026, Codex, Windows scaling warning closed
+
+- Reece asked whether the v1.0.1 Windows warning needed a fix. **No fix or patch release is needed.** Keep Qt’s default Per-Monitor V2 scaling. The warning only appeared in the non-interactive session in our tests.
+- The published x64 EXE reproduced `SetProcessDpiAwarenessContext() failed: Access is denied` in session 0 of a Windows 11 ARM VM. In the signed-in desktop session on the same VM, Windows reported Per-Monitor V2 for both the process and the window at 96 DPI (100%). Both Windows x64 CI runs were also warning-free.
+- On the signed-in desktop, all four pages rendered in both themes at 100% and with Qt simulating 125% and 150%. All three checks exited cleanly without Qt warnings. Windows display settings were unchanged.
+- On `main` at `4713c42`, only `PROJECT_STATE.md` and `PROJECT_STATE_ARCHIVE.md` changed. The two pre-existing Finder files remain untracked. All 355 local tests passed. No app changes. Revisit only if the warning or a scaling problem appears on a signed-in desktop. Moving the window between physical monitors with different scale settings remains untested.
+
 ## Active checkpoint, 26 December 2026, Codex, v1.0.1 stable release
 
 - Reece approved the commit, push, trials, stable release and site update. [Trial run 51926158129](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51926158129) built `codex/live-1.0.1` at `59e4db5` without publishing. All 355 tests and the packaged GUI check passed on each platform.
@@ -76,24 +83,7 @@
 - Evidence, the check scripts and the script that checks the published files are in the ignored `dist/release/v1.0.0/`.
 - **Next action:** none for this release.
 
-## Active checkpoint, v0.9.4 release, 24 December 2026
-
-- Reece asked Claude to make a new release with the changes made so far. It holds the fixes in the next checkpoint and nothing else. Findings 19 and 1 are not in it.
-- Version, workflow default, build usage text, README and release notes agree on 0.9.4.
-- Checked from an export of the release files:
-  - 257 tests pass on macOS ARM64 with Tk 9.0, and on Python 3.12 with Tk 8.6.16, the versions inside the published Mac app. They also pass on Windows 11 (x64 Python 3.14 under emulation).
-  - On Tk 8.6, the setup dialogs fit, and closing or quitting part-way through an export leaves a complete workbook.
-  - The build script packaged the Apple Silicon app and passed its start check.
-- A poll saved by an earlier version, compared with a new one, shows the details it missed as changes. For example, every Cisco VLAN is listed as added. The release notes say so.
-- `main` was fast-forwarded to `a56958e` and pushed together with annotated tag `v0.9.4`, at 01:48 UTC. The branch `fix/remaining-review-findings` is local only and holds nothing that is not on `main`.
-- [Native run 51485749742](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51485749742) passed first time on Windows x64, Apple Silicon and Intel Mac. Each build passed 257 tests and started the packaged app with Paramiko 3.5.1 and the correct update target.
-- Published at 01:53 UTC on 24 December 2026 as the Latest stable release. All six downloads match their sizes, SHA-256 files and GitHub digests. The EXE is x64. Both disk images pass integrity checks and hold version 0.9.4 for the right processor.
-- The published Windows EXE was opened on screen at 125% scaling: 1666 × 897, fully on screen, and it closed cleanly. The published Apple Silicon app passed its start check here but was not opened by hand. The Intel app was started only by its build job.
-- The updater in v0.8.0, v0.8.1 and v0.9.0 to v0.9.3 offers v0.9.4 for all three packages. v0.9.3 downloaded and verified the Apple Silicon DMG.
-- Not tested: live switches and a real Windows DHCP server.
-- Evidence and the script that checks the published files are in the ignored `dist/release/v0.9.4/`.
-- [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.4 at 01:58 UTC, from website commit `75d99c3`, after Reece approved it separately. It also corrects the DHCP advice on the Live page. All 24 live files match that commit, and the new parts work in Chrome at 1280 and 390 px.
-- **Next action:** none for this release. Next work, once Reece agrees: findings 19 and 1, described in the next checkpoint.
+The [v0.9.4 release checkpoint](PROJECT_STATE_ARCHIVE.md#active-checkpoint-v094-release-24-december-2026) is in the archive.
 
 ## Checkpoint, remaining review findings, 24 December 2026
 
@@ -195,4 +185,4 @@ The most useful next step is one sanitised capture each from an HP switch with a
 
 - Compare two live polls around the next real cutover. HP and Cisco comparisons have not been tried with real output.
 - Suggested but not agreed: export a comparison to Excel, open older Excel exports as polls, show where a MAC moved to, and search within a comparison.
-- Windows scaling other than 125% has only been checked in tests.
+- The v1.0.1 Windows DPI warning is closed. See the 26 December scaling checkpoint for desktop and simulated checks. Physical mixed-DPI monitors remain untested.
