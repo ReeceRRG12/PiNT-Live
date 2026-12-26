@@ -6,9 +6,18 @@
 - **Current deliverable** is v1.0.1 with the seven fixes from the 26 December review and regression coverage for each.
 - **Local verification** requires the original failures to be reproduced and the full suite to pass. For release, verify the tag, all three native builds, published downloads, checksums and website.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded updates and no changes to previous releases or stable branches. Keep macOS 12 and Windows 10 version 1809 as minimums.
-- **Release pending.** The published version and website remain at v1.0.0. macOS 11 users stay on v0.9.4.
+- **Released.** GitHub and PiNetworkTools.com show v1.0.1 stable. macOS 11 users stay on v0.9.4.
 
-## Active checkpoint, 26 December 2026, Codex, v1.0.1 local fixes
+## Active checkpoint, 26 December 2026, Codex, v1.0.1 stable release
+
+- Reece approved the commit, push, trials, stable release and site update. [Trial run 51926158129](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51926158129) built `codex/live-1.0.1` at `59e4db5` without publishing. All 355 tests and the packaged GUI check passed on each platform.
+- Checked three trial hashes, x64 EXE, both DMGs and Mac architectures. The Apple Silicon trial opened a normal window and rendered all four pages in both themes. The x64 EXE rendered them in a non-interactive Windows 11 ARM VM. Qt reported a DPI warning there. Intel launch was verified in CI only.
+- Pushed main and tag `v1.0.1` at `59e4db5`. [Release run 51927419887](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/51927419887) repeated all tests and GUI checks on all three platforms. [Latest stable](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.0.1) since 09:30 UTC.
+- Six public files matched GitHub sizes and hashes. Verified all checksums, architectures, DMGs, Mac signatures and Apple Silicon launch. All updaters from v0.8.0 to v1.0.0 selected the right files. The v1.0.0 updater verified its Mac download. v1.0.1 reported up to date.
+- [Website 2d9f6ba](https://github.com/ReeceRRG12/PiNetworkTools.com/commit/2d9f6ba) deployed at 09:33 UTC. All 26 live files matched. Chrome verified upgrades, downloads, 79 searches, seven filters and 85 links at two widths. All 76 earlier notes are intact.
+- Main has only this checkpoint after the tag. Two pre-existing Finder files remain untracked. No release steps remain. Next, check live switches and a real Windows DHCP export when approved. macOS 12 to 14 and a physical Windows desktop remain untested.
+
+## Before publication, 26 December 2026, Codex, v1.0.1 local fixes
 
 - Reece requested all seven fixes and regression tests. Started from matching main and origin/main at `6e3996e`. Branch `codex/live-1.0.1` holds local, uncommitted work. No commit, push, tag, publication or website change.
 - Cisco comparisons ignore unfinished trunk blocks, even if a partial number looks valid. Access VLANs and completed blocks are still compared. For a v0.9.4 or v1.0.0 poll with an incomplete configuration warning, the file cannot identify the affected trunk, so Compare skips that switch’s trunk VLANs. No saved files are changed. A refused HP configuration no longer implies missing trunk membership.
@@ -16,7 +25,7 @@
 - **Verified** on Apple Silicon with Python 3.14.4 and Qt 6.11.3 offscreen. All 355 tests passed. The 16 additions were also run against an isolated export of tag `v1.0.0`. Fifteen reproduced defects and one confirmed unchanged or unreached retries keep their saved state. Dependency, version, Python syntax, build shell and diff checks passed.
 - **Uncommitted files** include the brief and notes (`PROJECT_STATE.md`, `README.md`, `RELEASE_NOTES.md`), app and build versions (`pint_live/__init__.py`, `pyproject.toml`, `build.sh`, `build.bat`, `scripts/build_release.py`, `.github/workflows/desktop-release.yml`), the ARP, DHCP, comparison, workspace, Excel, Cisco, Ruckus and window modules, and tests for Cisco, comparison, DHCP/ARP, Excel, polling, Ruckus and workspace. Two pre-existing untracked Finder files remain untouched.
 - **Outstanding** are native v1.0.1 packages and field checks with live switches and real Windows DHCP data. The suggested ICX check of `show fdp neighbors detail` remains unapproved.
-- **Release authorised on 26 December.** Reece approved committing, pushing, trial builds, publishing v1.0.1 as the latest stable release and updating PiNetworkTools.com. The fresh preflight found no v1.0.1 release or tag and all 355 local tests passed again. Next, build the branch, open the Windows x64 and Apple Silicon packages, then merge and tag only if the trials pass. Verify GitHub and the website after publication.
+- **Release authorised on 26 December.** Reece approved the commit, push, trial builds, stable release and site update. Preflight found no v1.0.1 release or tag and all 355 tests passed again. See the release checkpoint above.
 
 ## Active checkpoint, v1.0.0 with a new interface, 24 December 2026
 
