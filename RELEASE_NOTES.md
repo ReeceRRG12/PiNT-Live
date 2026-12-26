@@ -2,6 +2,36 @@
 
 ---
 
+## v1.0.2 (Stable) · Switch details and VLANs in Excel
+
+26 December 2026. [Download v1.0.2](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.0.2) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** This release needs macOS 12 or later, or Windows 10 version 1809 or later.
+
+On v1.0.0 or v1.0.1, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a matching SHA-256 file. The builds are unsigned by a publisher and are not Apple-notarised.
+
+### Fixes
+
+- **HP/Aruba system details** keep the firmware revision separate from the base MAC address in two-column output. PiNT Live looks for the model in the system details, then for the product number in the configuration header. It leaves the model blank if neither is available.
+- **Ruckus models** now include hardware lines beginning with `HW: Stackable ICX`.
+- **Ruckus tagged ports and LAGs** now show their reported PVID when the configuration omits the untagged VLAN. Explicit membership takes priority. A tagged-only exclusion or a PVID already listed as tagged prevents the fallback. Compare reports LAG VLAN changes separately from physical port totals.
+- **HP/Aruba descriptions** now use configured port and trunk names, including names applied to a range of ports. Results, Compare and Excel use the same names. HP and Ruckus parsers ignore implausibly large interface ranges.
+- **Cisco voice VLANs and Excel** keep the voice setting separate from the data VLAN. Search and inspect voice VLANs in Results, or compare two complete access port settings. The new **MAC VLAN** and **Voice VLAN** columns appear at the end of each switch sheet. Learned VLANs follow the MAC addresses in order, including repeated addresses and empty positions for unknown VLANs.
+- **Mac builds** retry disk image creation or verification after a `Resource busy` error. There are at most two retries, after one and two seconds. Other failures stop the build immediately.
+- **Project maintenance** removes unused collector fields, imports and vendor flags, corrects the HP MAC format description and excludes Finder metadata from Git.
+
+### Comparing saved polls
+
+Existing polls still open. Compare ignores the old HP firmware field’s trailing base MAC address. Missing HP names, previously unrecorded Ruckus untagged VLANs and unknown Cisco voice settings do not count as changes. Poll again to capture those details.
+
+### Checks
+
+All 388 local tests passed on Apple Silicon with synthetic switch replies, saved polls, the Qt interface and Excel workbooks. A temporary Mac disk image was created and verified. Busy errors were simulated. Live switches have yet to be tested for this version.
+
+---
+
 ## v1.0.1 (Stable) · More reliable poll comparisons and Excel data
 
 26 December 2026. [Download v1.0.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.0.1) for Windows x64, Apple Silicon or Intel Mac.

@@ -13,6 +13,15 @@ _ANY_MAC_RE = re.compile(
 )
 
 
+def interface_numbers(first: str, last: str) -> range:
+    """Expand a port or LAG range without allocating an arbitrary number of rows."""
+    # Even a full module fits comfortably. Ignore implausible spans in bad replies.
+    if len(first) > 5 or len(last) > 5:
+        return range(0)
+    start, end = int(first), int(last)
+    return range(start, end + 1) if end - start < 4096 else range(0)
+
+
 def unread_macs(command: str, skipped_lines: list[str]) -> list[str]:
     """Report lines that hold a MAC address but gave no entry.
 

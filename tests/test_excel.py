@@ -64,15 +64,15 @@ class ExcelExportTests(unittest.TestCase):
                         self.assertEqual(sheet["A1"].hyperlink.target, "#'Summary'!A1")
                     main = _linked_sheet(workbook, summary.cell(row, 9))
                     self.assertEqual(main["A5"].value, "1/1/1")
-                    self.assertEqual(main.auto_filter.ref, "A4:O5")
+                    self.assertEqual(main.auto_filter.ref, "A4:Q5")
             finally:
                 workbook.close()
 
     def test_device_and_arp_strings_remain_literal_and_counts_remain_numeric(self):
         device = ParsedSwitchData(
             host="10.0.0.1", hostname="=switch", model="=model", firmware="=firmware",
-            interfaces=[_interface(description="=1+1", state="#N/A")],
-            mac_table=[MacEntry(mac="0011.2233.4455", port="1/1/1", vlan="1", entry_type="Dynamic")],
+            interfaces=[_interface(description="=1+1", state="#N/A", voice_vlan="=voice")],
+            mac_table=[MacEntry(mac="0011.2233.4455", port="1/1/1", vlan="=mac-vlan", entry_type="Dynamic")],
             neighbors=[NeighborEntry(
                 protocol="=protocol", local_port="1/1/1", device_id="=device",
                 management_ip="=address", remote_port="=port", platform="=platform",
@@ -95,7 +95,8 @@ class ExcelExportTests(unittest.TestCase):
                     (main, "J5", "=arp-host"), (main, "L5", "=protocol"),
                     (main, "M5", "=device"), (main, "N5", "=address"),
                     (main, "O5", "=port"), (main, "P5", "=platform"),
-                    (main, "Q5", "=1+1"), (main, "A6", "=interface"),
+                    (main, "Q5", "=1+1"), (main, "R5", "=mac-vlan"),
+                    (main, "S5", "=voice"), (main, "A6", "=interface"),
                     (main, "Q6", "=lag"), (lag, "B3", "=lag"),
                     (lag, "C3", "=mode"), (lag, "E3", "=interface"),
                     (raw, "A5", "=command"), (raw, "C5", "=raw-output"),
@@ -108,7 +109,7 @@ class ExcelExportTests(unittest.TestCase):
                     self.assertEqual(summary[address].value, expected)
                     self.assertEqual(summary[address].data_type, "n")
                 self.assertEqual(raw["B5"].data_type, "n")
-                self.assertEqual(main.auto_filter.ref, "A4:Q6")
+                self.assertEqual(main.auto_filter.ref, "A4:S6")
                 self.assertEqual(main["A2"].data_type, "s")
             finally:
                 workbook.close()
@@ -150,9 +151,52 @@ class ExcelExportTests(unittest.TestCase):
                     "lg6", "Up", "Forward", "Full", "2G", "1", "20 (SERVERS)",
                     "0000.0000.0001", "10.0.0.5", "ap-01", "DHCP lease",
                 ])
-                self.assertEqual(rows[2][-1], "UPLINK")
+                self.assertEqual(rows[2][-3:], ["UPLINK", "20", None])
                 # Port totals count real ports only.
                 self.assertEqual([cell.value for cell in workbook["Summary"][2][4:8]], [2, 2, 0, 0])
+            finally:
+                workbook.close()
+
+    def test_learned_vlans_keep_duplicate_macs_and_missing_vlan_positions(self):
+        macs = ["0000.0000.0001", "0000.0000.0002", "0000.0000.0001", "0000.0000.0003"]
+        vlans = ["20", "", "30", ""]
+        device = ParsedSwitchData(
+            "192.0.2.1", interfaces=[_interface(untagged_vlan="20")],
+            mac_table=[MacEntry(mac, "1/1/1", vlan, "Dynamic") for mac, vlan in zip(macs, vlans)],
+        )
+        device.interfaces[0].voice_vlan = "30 (VOICE)"
+        arp = ArpTable(entries=[ArpEntry("192.0.2.20", macs[0], "phone", "DHCP lease")])
+        for table in (None, arp):
+            with self.subTest(arp=table is not None), tempfile.TemporaryDirectory() as folder:
+                workbook = load_workbook(export([device], Path(folder) / "out.xlsx", arp_table=table))
+                try:
+                    sheet = workbook["192.0.2.1"]
+                    row = {head.value: cell.value for head, cell in zip(sheet[4], sheet[5])}
+                    self.assertEqual(row["MAC (from table)"].split(", "), macs)
+                    self.assertEqual(row["MAC VLAN"].split(", "), vlans)
+                    self.assertEqual(row["Voice VLAN"], "30 (VOICE)")
+                    self.assertEqual(row["Untagged VLAN"], "20")
+                    self.assertIsNone(row["Tagged VLANs"])
+                    if table is not None:
+                        self.assertEqual(row["IP address"].split(", "), ["192.0.2.20", "", "192.0.2.20", ""])
+                        self.assertEqual(row["Hostname"].split(", "), ["phone", "", "phone", ""])
+                finally:
+                    workbook.close()
+
+    def test_voice_vlan_is_exported_on_ports_without_learned_addresses(self):
+        device = ParsedSwitchData("192.0.2.1", interfaces=[
+            _interface(port="Gi1/0/1", voice_vlan="30 (VOICE)"),
+            _interface(port="Gi1/0/2", voice_vlan="dot1p"),
+            _interface(port="Gi1/0/3"),
+        ])
+        with tempfile.TemporaryDirectory() as folder:
+            workbook = load_workbook(export([device], Path(folder) / "voice.xlsx"))
+            try:
+                sheet = workbook["192.0.2.1"]
+                headers = [c.value for c in sheet[4]]
+                rows = [dict(zip(headers, row)) for row in sheet.iter_rows(min_row=5, values_only=True)]
+                self.assertEqual([row["Voice VLAN"] for row in rows], ["30 (VOICE)", "dot1p", None])
+                self.assertTrue(all(row["MAC VLAN"] is None for row in rows))
             finally:
                 workbook.close()
 
@@ -199,9 +243,10 @@ class ExcelExportTests(unittest.TestCase):
 
     def test_busy_port_continues_on_more_rows_with_every_mac_aligned(self):
         macs = [f"0000.{i >> 16:04X}.{i & 0xFFFF:04X}" for i in range(5000)]
+        vlans = [str(i % 4094 + 1) if i % 5 else "" for i in range(len(macs))]
         data = ParsedSwitchData(
-            "192.0.2.1", interfaces=[_interface(port="1/1/1"), _interface(port="1/1/2")],
-            mac_table=[MacEntry(mac, "1/1/1", "1", "Dynamic") for mac in macs],
+            "192.0.2.1", interfaces=[_interface(voice_vlan="30"), _interface(port="1/1/2")],
+            mac_table=[MacEntry(mac, "1/1/1", vlan, "Dynamic") for mac, vlan in zip(macs, vlans)],
         )
         # Long hostnames reach the limit well before the MAC column does.
         hosts = {mac: f"host-{i}-{'x' * 40}" for i, mac in enumerate(macs) if i % 3}
@@ -221,6 +266,10 @@ class ExcelExportTests(unittest.TestCase):
                     return [value for row in busy for value in row[name].split(", ")]
 
                 self.assertEqual(column("MAC (from table)"), macs)
+                self.assertEqual(column("MAC VLAN"), vlans)
+                for row in busy:
+                    self.assertEqual(row["Voice VLAN"], "30")
+                    self.assertEqual(len(row["MAC VLAN"].split(", ")), len(row["MAC (from table)"].split(", ")))
                 self.assertEqual(len(column("IP assignment")), len(macs))
                 if table is not None:
                     self.assertEqual(column("Hostname"), [hosts.get(mac, "") for mac in macs])
@@ -310,7 +359,7 @@ class ExcelExportTests(unittest.TestCase):
                 ])
                 self.assertEqual(main["K5"].data_type, "s")
                 self.assertIsNone(main["K6"].value)
-                self.assertEqual(main.auto_filter.ref, "A4:Q6")
+                self.assertEqual(main.auto_filter.ref, "A4:S6")
             finally:
                 workbook.close()
 
@@ -331,7 +380,7 @@ class ExcelExportTests(unittest.TestCase):
                 self.assertEqual(main["I4"].value, "IP assignment")
                 self.assertEqual(main["I5"].value, "Unknown, Unknown")
                 self.assertIsNone(main["I6"].value)
-                self.assertEqual(main.auto_filter.ref, "A4:O6")
+                self.assertEqual(main.auto_filter.ref, "A4:Q6")
                 self.assertNotIn("IP address", [cell.value for cell in main[4]])
             finally:
                 workbook.close()

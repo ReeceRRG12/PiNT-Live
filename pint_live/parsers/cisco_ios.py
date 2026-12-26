@@ -204,6 +204,7 @@ _VLAN_ID_RE   = re.compile(r"^vlan\s+(\d[\d,\s-]*)$", re.IGNORECASE)
 _VLAN_NAME_RE = re.compile(r"^\s+name\s+(.+)$", re.IGNORECASE)
 _INTF_HDR_RE  = re.compile(r"^interface\s+(\S+)", re.IGNORECASE)
 _ACCESS_RE    = re.compile(r"switchport\s+access\s+vlan\s+(\d+)", re.IGNORECASE)
+_VOICE_RE     = re.compile(r"(no\s+)?switchport\s+voice\s+vlan(?:\s+(.+))?", re.IGNORECASE)
 _NATIVE_RE    = re.compile(r"switchport\s+trunk\s+native\s+vlan\s+(\d+)", re.IGNORECASE)
 _ALLOWED_RE   = re.compile(
     r"^(no\s+)?switchport\s+trunk\s+allowed\s+vlan(?:\s+(.+))?$", re.IGNORECASE,
@@ -266,6 +267,23 @@ def _normalize_port(name: str) -> str:
     return name
 
 
+def _voice_vlan(command: str, vlans: dict[str, VlanEntry]) -> Optional[str]:
+    """Return an IOS VLAN ID or signalling mode. None means the value is uncertain."""
+    value = command.casefold()
+    if value in {"dot1p", "none", "untagged"}:
+        return value
+    if re.fullmatch(r"[0-9]{1,4}", value) and 1 <= int(value) <= 4094:
+        return str(int(value))
+    words = command.split(maxsplit=1)
+    if len(words) == 2 and words[0].casefold() == "name":
+        # show vlan brief's generated name is hidden from display, but is still a valid reference.
+        matches = [vid for vid, vlan in vlans.items()
+                   if (vlan.name or f"VLAN{int(vid):04d}") == words[1] and 1 <= int(vid) <= 4094]
+        if len(matches) == 1:
+            return matches[0]
+    return None
+
+
 def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
     # First pass: add any VLANs and names that ``show vlan brief`` did not supply
     vlan_map = {vlan.vlan_id: vlan for vlan in data.vlans}
@@ -296,7 +314,7 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
     data.vlans = list(vlan_map.values())
 
     # Second pass: collect per-interface VLAN assignments and descriptions
-    # Build lookup: normalised port name -> {access_vlan, native_vlan, allowed_vlans, description}
+    # Build a lookup of VLAN settings and descriptions by normalised port name.
     intf_config: dict[str, dict] = {}
     current_intf: Optional[str] = None
     for line in output.splitlines():
@@ -314,6 +332,11 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
         am = _ACCESS_RE.search(stripped)
         if am:
             intf_config[current_intf]["access"] = am.group(1)
+        voice = _VOICE_RE.fullmatch(stripped)
+        if voice:
+            intf_config[current_intf]["voice"] = (
+                "" if voice.group(1) else _voice_vlan(voice.group(2) or "", vlan_map)
+            )
         nm = _NATIVE_RE.search(stripped)
         if nm:
             intf_config[current_intf]["native"] = nm.group(1)
@@ -364,6 +387,11 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
                 intf.untagged_vlan = vlan_label(cfg["native"])
         elif intf.pvid.isdecimal() and 1 <= int(intf.pvid) <= 4094:
             intf.untagged_vlan = vlan_label(intf.pvid)
+            # The voice setting belongs to an access port. A cut can leave
+            # a plausible but incomplete number on the last line.
+            if intf.port in intf_config and intf.port != current_intf:
+                voice = cfg.get("voice", "")
+                intf.voice_vlan = vlan_label(voice) if voice else voice
         if intf.tag == "Yes" and "allowed" in cfg:
             allowed = cfg["allowed"]
             if allowed == _ALL_VLANS:

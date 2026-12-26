@@ -9,3 +9,4 @@ build/
 !PiNT_Live.spec
 .venv/
 venv/
+.DS_Store

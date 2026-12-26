@@ -2,8 +2,7 @@
 
 import re
 import time
-from dataclasses import dataclass, field
-from typing import Optional
+from dataclasses import dataclass
 
 from netmiko.exceptions import ReadTimeout
 
@@ -23,7 +22,6 @@ class RawSwitchData:
     lldp_neighbors_output: str = ""
     cdp_neighbors_output: str = ""
     running_config_output: str = ""
-    error: Optional[str] = None
 
 
 def _read_to_prompt(connection, output: str, stop_requested) -> tuple[str, bool]:

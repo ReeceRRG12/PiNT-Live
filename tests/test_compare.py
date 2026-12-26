@@ -57,6 +57,59 @@ def _changes(result):
 
 
 class PortChangeTests(unittest.TestCase):
+    def test_voice_vlan_compares_settings_by_id_and_skips_unknowns(self):
+        def read(voice):
+            return _switch(ports=[_port("Gi1", voice_vlan=voice)])
+
+        for old, new, change in [
+            ("30 (Voice)", "31 (Phones)", ("30 (Voice)", "31 (Phones)")),
+            ("dot1p", "", ("dot1p", "—")), ("", "30", ("—", "30")),
+            ("30 (Voice)", "30 (Phones)", None), (None, "30", None), ("30", None, None),
+        ]:
+            with self.subTest(old=old, new=new):
+                self.assertEqual(_changes(_compare(read(old), read(new))),
+                                 [("Gi1", "Voice VLAN", *change)] if change else [])
+
+    def test_lag_pvid_changes_even_without_macs_and_does_not_add_a_physical_port(self):
+        def read(vid, macs=()):
+            lag = LagEntry("6", "Server", interface="lg6", pvid=vid, untagged_vlan=vid, tagged_vlans="20")
+            return _switch(lags=[lag], macs=macs)
+
+        for macs in ([], [("lg6", "0000.0000.0001")]):
+            result = _compare(read("10", macs), read("11"))
+            self.assertEqual(_changes(result), [("lg6", "Untagged VLAN", "10", "11")])
+            self.assertEqual(result.port_count, 1)
+            self.assertEqual(result.changed[0].macs_gone, [mac for _, mac in macs])
+            self.assertEqual(result.mac_only, [])
+
+    def test_hp_trunk_rename_needs_two_configs_that_can_supply_the_name(self):
+        def read(name, refused=()):
+            return _switch(lags=[LagEntry("1", name, interface="Trk1")], refused=refused)
+
+        self.assertEqual(_changes(_compare(read("Core"), read("Office"))), [
+            ("Trk1", "Description", "Core", "Office"),
+        ])
+        self.assertEqual(_changes(_compare(read("Core"), read("", ["show running-config"]))), [])
+
+    def test_newly_collected_fields_do_not_suggest_a_change_to_an_older_switch(self):
+        pairs = [
+            (_switch(ports=[_port("A1", tag="", pvid="")], firmware="WB.16.10   Base MAC Addr : 001122-334455"),
+             _switch(ports=[_port("A1", tag="", pvid="", description="Reception")], firmware="WB.16.10")),
+            (_switch(ports=[_port(tag="Yes", pvid="10", tagged_vlans="20")],
+                     lags=[LagEntry("6", interface="lg6", tagged_vlans="20")]),
+             _switch(ports=[_port(tag="Yes", pvid="10", untagged_vlan="10", tagged_vlans="20")],
+                     lags=[LagEntry("6", interface="lg6", pvid="10", untagged_vlan="10", tagged_vlans="20")])),
+        ]
+        for before, after in pairs:
+            with self.subTest(port=before.interfaces[0].port):
+                old, new = _poll(before), _poll(after, at=AFTER)
+                old.app_version = "1.0.1"
+                for left, right in [(old, new), (new, old)]:
+                    result, = compare_polls(left, right).switches
+                    self.assertEqual((_changes(result), result.notes), ([], []))
+                # The same blank in a current, complete poll really is a change.
+                self.assertTrue(_changes(_compare(before, after)))
+
     def test_mac_only_differences_are_listed_apart(self):
         result = _compare(
             _switch(ports=[_port("1/1/1"), _port("1/1/2"), _port("1/1/3"), _port("1/1/4")],

@@ -32,6 +32,21 @@ class ResultsPageTests(WindowCase):
         self.page.filter._buttons[state].click()
         return [row.entry.port for group in self.table.groups for row in group.rows]
 
+    def test_voice_vlan_is_searchable_and_shown_separately_from_data(self):
+        switch = parsed(ports=("Gi1/0/1", "Gi1/0/2"))
+        phone = switch.interfaces[1]
+        phone.untagged_vlan = "20 (USERS)"
+        phone.voice_vlan = "301 (PHONES)"
+        self.show(switch)
+        self.assertEqual(self.search("VLAN 30"), [])
+        for query in ("VLAN 301", "phones", "voice", "VLAN 20"):
+            self.assertEqual(self.search(query), ["Gi1/0/2"])
+        self.assertIn("301 Voice", rows(self.table)[1])
+        self.table.select(self.table.groups[0].rows[0])
+        details = text_of(self.page.details)
+        for value in ("Untagged", "20 (USERS)", "Voice", "301 (PHONES)"):
+            self.assertIn(value, details)
+
     def test_totals_count_ports_and_mention_lags(self):
         down = parsed("192.0.2.2", "SW-02", ports=("1", "2", "3"), link="Down")
         down.interfaces[0].link = "Disabled"

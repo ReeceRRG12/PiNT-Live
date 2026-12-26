@@ -25,6 +25,45 @@ def _trunk_config(*expressions):
 
 
 class CiscoParserTests(unittest.TestCase):
+    def test_voice_vlan_is_separate_from_access_and_trunk_vlans(self):
+        for command, expected in [
+            ("switchport voice vlan 30", "30 (PHONES)"),
+            ("switchport voice vlan 31", "31"),
+            ("switchport voice vlan name PHONES", "30 (PHONES)"),
+            ("switchport voice vlan DOT1P", "dot1p"),
+            ("switchport voice vlan untagged", "untagged"),
+            ("switchport voice vlan none", "none"),
+            ("switchport voice vlan 30\n no switchport voice vlan", ""),
+            ("switchport voice vlan 0", None),
+            ("switchport voice vlan 4095", None),
+            ("switchport voice vlan 31x", None),
+            ("description switchport voice vlan 30", ""),
+        ]:
+            with self.subTest(command=command):
+                raw = _raw("vlan 30\n name PHONES\n!\n"
+                           "interface GigabitEthernet1/0/1\n switchport voice vlan 30\n!\n"
+                           "interface GigabitEthernet1/0/2\n switchport access vlan 20\n"
+                           f" {command}\n!\nend\n")
+                trunk, access = parse(raw).interfaces
+                self.assertIsNone(trunk.voice_vlan)
+                self.assertEqual((access.untagged_vlan, access.tagged_vlans, access.voice_vlan),
+                                 ("20", "", expected))
+
+    def test_named_voice_vlan_must_resolve_to_one_known_vlan(self):
+        for name, expected in [("VLAN0030", "30"), ("VOICE", "31 (VOICE)"), ("GUEST", None), ("VLAN0040", None)]:
+            with self.subTest(name=name):
+                raw = _raw(f"interface GigabitEthernet1/0/2\n switchport voice vlan name\t{name}\n!\nend")
+                raw.vlans_output = "30 VLAN0030 active\n31 VOICE active\n32 GUEST active\n33 GUEST active\n"
+                self.assertEqual(parse(raw).interfaces[1].voice_vlan, expected)
+
+    def test_voice_settings_need_a_finished_access_port_block(self):
+        header = "interface GigabitEthernet1/0/2\n switchport voice vlan "
+        for suffix, status in [("3", "20"), ("30\n!\nend", "routed")]:
+            with self.subTest(suffix=suffix):
+                raw = _raw(header + suffix)
+                raw.interfaces_output = f"Gi1/0/2 connected {status} full 1000\n"
+                self.assertIsNone(parse(raw).interfaces[0].voice_vlan)
+
     def test_hardware_model_is_not_taken_from_software_banner(self):
         for banner, hardware, firmware, model in [
             (

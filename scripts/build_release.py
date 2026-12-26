@@ -1,7 +1,7 @@
 """Build and verify native release assets (Python 3.12 recommended).
 
     python -m pip install -c scripts/build-constraints.txt . pyinstaller
-    python scripts/build_release.py --tag v1.0.1
+    python scripts/build_release.py --tag v1.0.2
 
 Windows produces a portable x64 EXE. macOS produces a DMG containing the
 native .app and an Applications shortcut. Outputs live in dist/release/.
@@ -20,6 +20,7 @@ import struct
 import subprocess
 import sys
 import sysconfig
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +35,22 @@ def package_version(tag: str) -> str:
 
 
 def run(*args: str) -> None:
-    subprocess.run(args, cwd=ROOT, check=True)
+    if args[:2] not in (("hdiutil", "create"), ("hdiutil", "verify")):
+        subprocess.run(args, cwd=ROOT, check=True)
+        return
+
+    # A disk image can still be busy on the Mac runner. Retry only that
+    # operation, keeping every attempt's diagnostics on the original streams.
+    for attempt in range(1, 4):
+        result = subprocess.run(args, cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace")
+        print(result.stdout, end="", flush=True)
+        print(result.stderr, end="", file=sys.stderr, flush=True)
+        if result.returncode == 0:
+            return
+        if attempt == 3 or "resource busy" not in (result.stdout + "\n" + result.stderr).casefold():
+            result.check_returncode()
+        print(f"Retrying hdiutil {args[1]} in {attempt}s", file=sys.stderr, flush=True)
+        time.sleep(attempt)
 
 
 def checksum(asset: Path) -> Path:

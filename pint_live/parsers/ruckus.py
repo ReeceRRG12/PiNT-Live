@@ -4,7 +4,7 @@ import re
 from typing import Optional
 
 from pint_live.models import InterfaceEntry, LagEntry, MacEntry, NeighborEntry, VlanEntry, ParsedSwitchData
-from pint_live.parsers.common import unread_macs
+from pint_live.parsers.common import interface_numbers, unread_macs
 
 
 # ---------------------------------------------------------------------------
@@ -15,10 +15,8 @@ def _parse_version(output: str, data: ParsedSwitchData) -> None:
     for line in output.splitlines():
         if "System Name:" in line:
             data.hostname = line.split(":", 1)[1].strip()
-        elif "HW: Ruckus" in line or "HW: ICX" in line:
-            m = re.search(r"HW:\s+(.+)", line)
-            if m:
-                data.model = m.group(1).strip()
+        elif m := re.search(r"\bHW:\s+((?:Stackable\s+)?(?:Ruckus\b|ICX).*)", line, re.IGNORECASE):
+            data.model = m.group(1).strip()
         elif "SW: Version" in line:
             m = re.search(r"Version\s+(\S+)", line)
             if m:
@@ -139,7 +137,7 @@ def _expand_port_range(start: str, end: Optional[str]) -> list[str]:
     if s_parts[:2] != e_parts[:2]:
         return [start, end]
     prefix = "/".join(s_parts[:2])
-    return [f"{prefix}/{p}" for p in range(int(s_parts[2]), int(e_parts[2]) + 1)]
+    return [f"{prefix}/{p}" for p in interface_numbers(s_parts[2], e_parts[2])]
 
 
 def _parse_port_list(line: str) -> list[str]:
@@ -154,9 +152,8 @@ def _expand_lag_list(line: str) -> list[str]:
     """Extract LAG IDs from text such as 'lag 1 to 2 lag 6 lag 9 to 11'."""
     lag_ids = []
     for match in _LAG_REF_RE.finditer(line):
-        start = int(match.group(1))
-        end = int(match.group(2) or start)
-        lag_ids.extend(str(lag_id) for lag_id in range(start, end + 1))
+        start, end = match.groups()
+        lag_ids.extend(str(lag_id) for lag_id in interface_numbers(start, end or start))
     return lag_ids
 
 
@@ -243,9 +240,12 @@ def _parse_lag_interfaces(output: str, data: ParsedSwitchData) -> None:
         lag.state = m.group("state").capitalize()
         lag.duplex = m.group("duplex")
         lag.speed = m.group("speed")
+        lag.pvid = m.group("pvid")
 
 
-def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
+def _parse_running_config(output: str, data: ParsedSwitchData) -> set[str]:
+    """Return interfaces explicitly removed from untagged membership."""
+    excluded: set[str] = set()
     current_vlan: Optional[VlanEntry] = None
 
     for line in output.splitlines():
@@ -267,72 +267,66 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
             data.vlans.append(current_vlan)
             continue
 
-        if stripped == "!" or (stripped and not line.startswith(" ")):
-            # End of a block or start of a non-vlan stanza
-            if stripped != "!" and current_vlan is not None:
-                current_vlan = None
-            elif stripped == "!":
-                current_vlan = None
+        if current_vlan is None or not stripped:
             continue
-
-        if current_vlan is None:
-            continue
-
-        if stripped.lower().startswith("tagged"):
+        # FastIron records ports that carry only tagged traffic in the default VLAN.
+        command = stripped.split(None, 1)[0].lower()
+        if re.match(r"no\s+untagged\b", stripped, re.IGNORECASE):
+            excluded.update(_parse_port_list(stripped))
+            excluded.update(f"lg{i}" for i in _expand_lag_list(stripped))
+        elif command == "tagged":
             current_vlan.tagged_ports.extend(_parse_port_list(stripped))
             current_vlan.tagged_lags.extend(_expand_lag_list(stripped))
-        elif stripped.lower().startswith("untagged"):
+        elif command == "untagged":
             current_vlan.untagged_ports.extend(_parse_port_list(stripped))
             current_vlan.untagged_lags.extend(_expand_lag_list(stripped))
+        elif stripped == "!" or not line[0].isspace():
+            current_vlan = None
+    return excluded
 
 
-def _enrich_interfaces_with_vlans(data: ParsedSwitchData) -> None:
-    """Cross-reference parsed VLANs against interfaces to set access/trunk fields."""
-
-    # LAG VLANs are configured against the LAG, but apply to its member ports.
+def _enrich_vlans(data: ParsedSwitchData, excluded: set[str]) -> None:
+    """Apply VLAN configuration and reported PVIDs to ports and LAGs alike."""
     lag_members = {lag.lag_id: lag.members for lag in data.lags}
+    for lag_id, members in lag_members.items():
+        if f"lg{lag_id}" in excluded:
+            excluded.update(members)
 
-    def with_members(ports: list[str], lag_ids: list[str]) -> list[str]:
-        members = [port for lag_id in lag_ids for port in lag_members.get(lag_id, [])]
-        return list(dict.fromkeys(ports + members))
+    def with_members(ports: list[str], lag_ids: list[str]) -> set[str]:
+        result = set(ports)
+        for lag_id in lag_ids:
+            result.add(f"lg{lag_id}")
+            result.update(lag_members.get(lag_id, []))
+        return result
 
-    # Build lookup: port -> list of (vlan_id, name, is_tagged)
-    port_vlans: dict[str, list[tuple[str, str, bool]]] = {}
     labels: dict[str, str] = {}
-    for vlan in data.vlans:
-        label = f"{vlan.vlan_id}" + (f" ({vlan.name})" if vlan.name else "")
-        labels[vlan.vlan_id] = label
-        for port in with_members(vlan.untagged_ports, vlan.untagged_lags):
-            port_vlans.setdefault(port, []).append((vlan.vlan_id, label, False))
-        for port in with_members(vlan.tagged_ports, vlan.tagged_lags):
-            port_vlans.setdefault(port, []).append((vlan.vlan_id, label, True))
-
-    for intf in data.interfaces:
-        entries = port_vlans.get(intf.port, [])
-        access = [label for _, label, tagged in entries if not tagged]
-        trunk  = [label for _, label, tagged in entries if tagged]
-        intf.untagged_vlan = access[0] if access else ""
-        intf.tagged_vlans  = ", ".join(trunk)
-        # The configuration need not list a port's VLAN (the default VLAN, for
-        # example). Use the PVID the switch reported, but only for untagged
-        # ports: on a tagged port it does not prove an untagged VLAN is in use.
-        if not entries and intf.tag.lower() == "no" and intf.pvid.isdecimal():
-            intf.untagged_vlan = labels.get(intf.pvid, intf.pvid)
-
-
-def _enrich_lags_with_vlans(data: ParsedSwitchData) -> None:
-    lag_map = {lag.lag_id: lag for lag in data.lags}
+    untagged: dict[str, str] = {}
     tagged: dict[str, list[str]] = {}
     for vlan in data.vlans:
-        label = f"{vlan.vlan_id}" + (f" ({vlan.name})" if vlan.name else "")
-        for lag_id in vlan.untagged_lags:
-            if lag_id in lag_map:
-                lag_map[lag_id].untagged_vlan = label
-        for lag_id in vlan.tagged_lags:
-            if lag_id in lag_map:
-                tagged.setdefault(lag_id, []).append(label)
-    for lag_id, labels in tagged.items():
-        lag_map[lag_id].tagged_vlans = ", ".join(labels)
+        labels[vlan.vlan_id] = vlan.vlan_id + (f" ({vlan.name})" if vlan.name else "")
+        for port in with_members(vlan.untagged_ports, vlan.untagged_lags):
+            untagged.setdefault(port, vlan.vlan_id)
+        for port in with_members(vlan.tagged_ports, vlan.tagged_lags):
+            tagged.setdefault(port, []).append(vlan.vlan_id)
+
+    def assign(port: str, entry: InterfaceEntry | LagEntry) -> None:
+        tags = tagged.get(port, [])
+        entry.tagged_vlans = ", ".join(labels[tag] for tag in tags)
+        vid = untagged.get(port, "")
+        # FastIron can omit the untagged VLAN even on a port carrying tags.
+        # Use only this interface's reported PVID when the configuration allows it.
+        if not vid and port not in excluded and re.fullmatch(r"[0-9]{1,4}", entry.pvid):
+            number = int(entry.pvid)
+            # FastIron also allows 4095 as a configured default VLAN.
+            valid = 1 <= number <= 4094 or (number == 4095 and "4095" in labels)
+            if valid and str(number) not in tags:
+                vid = str(number)
+        entry.untagged_vlan = labels.get(vid, vid)
+
+    for intf in data.interfaces:
+        assign(intf.port, intf)
+    for lag in data.lags:
+        assign(f"lg{lag.lag_id}", lag)
 
 
 # ---------------------------------------------------------------------------
@@ -480,11 +474,10 @@ def parse(raw) -> ParsedSwitchData:
     _parse_lag_output(getattr(raw, "lag_output", ""), data)
     _parse_lag_config(raw.running_config_output, data)
     _parse_lag_interfaces(raw.interfaces_output, data)
-    _parse_running_config(raw.running_config_output, data)
+    excluded = _parse_running_config(raw.running_config_output, data)
     _parse_neighbors(getattr(raw, "lldp_neighbors_output", ""), "LLDP", data)
     _parse_fdp_neighbors(getattr(raw, "cdp_neighbors_output", ""), data)
-    _enrich_interfaces_with_vlans(data)
-    _enrich_lags_with_vlans(data)
+    _enrich_vlans(data, excluded)
     data.raw_outputs = {
         "show version": raw.version_output,
         "show interfaces brief": raw.interfaces_output,

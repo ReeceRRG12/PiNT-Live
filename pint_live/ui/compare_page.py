@@ -124,11 +124,11 @@ class ComparePage(QWidget):
             _group(switch, [
                 ChangeRow(switch, port, change, first=index == 0)
                 for port in switch.changed for index, change in enumerate(port_changes(port))
-            ], count(len(switch.changed), "port"))
+            ], _port_count(switch.changed))
             for switch in found if switch.changed
         ])
         self.tables[MACS].show_groups([
-            _group(switch, list(switch.mac_only), count(len(switch.mac_only), "port"))
+            _group(switch, list(switch.mac_only), _port_count(switch.mac_only))
             for switch in found if switch.mac_only
         ])
         self.tables[SWITCHES].show_items(sorted(found, key=lambda item: _STATUS_ORDER.index(item.status)))
@@ -167,9 +167,12 @@ class ComparePage(QWidget):
             return
         if kind == SWITCHES:
             notes = "\n".join(item.notes) or ("Nothing else to note" if item.status == COMPARED else "")
+            changes = ("Ports", f"{len(item.changed):,} changed" if item.changed else "")
+            if any(port.is_lag for port in item.changed):
+                changes = ("Changed", _port_count(item.changed))
             self.details.show_parts(item.name, item.host if item.host != item.name else "", [
-                facts([("Result", item.status), ("Ports", f"{len(item.changed):,} changed" if item.changed else ""),
-                       ("MAC only", count(len(item.mac_only), "port") if item.mac_only else "")]),
+                facts([("Result", item.status), changes,
+                       ("MAC only", _port_count(item.mac_only) if item.mac_only else "")]),
                 section("Notes", Label(notes, wrap=True, selectable=True)),
             ])
             return
@@ -197,6 +200,12 @@ class _Side(Card):
     def show_poll(self, poll: Poll) -> None:
         self._time.setText(when(poll.taken_at))
         self._size.setText(switches(len(poll.switches)))
+
+
+def _port_count(rows: list[PortChange]) -> str:
+    lags = sum(row.is_lag for row in rows)
+    ports = len(rows) - lags
+    return " and ".join(count(n, label) for n, label in [(ports, "port"), (lags, "LAG")] if n)
 
 
 def _group(switch: SwitchComparison, rows: list, total: str) -> Group:
@@ -248,9 +257,11 @@ def switch_label(switch: SwitchComparison) -> str:
 def switch_details(switch: SwitchComparison) -> str:
     details = list(switch.notes)
     if switch.status == COMPARED:
+        changed = count(len(switch.changed), "port change")
+        if any(port.is_lag for port in switch.changed):
+            changed = f"{_port_count(switch.changed)} changed"
         details.insert(0, (
-            f"{count(len(switch.changed), 'port change')}, {len(switch.mac_only):,} MAC only"
-            if switch.changed or switch.mac_only else "No changes"
+            f"{changed}, {len(switch.mac_only):,} MAC only" if switch.changed or switch.mac_only else "No changes"
         ))
     return ". ".join(details)
 
@@ -279,8 +290,11 @@ def summary(kind: str, found: list[SwitchComparison]) -> str:
         kind for port in ports
         for kind in {"VLAN" if "VLAN" in change.kind else change.kind for change in port.changes}
     )
-    return "  ·  ".join(
-        [f"{len(ports):,} of {count(total, 'port')} changed"] + [f"{kind} {number:,}" for kind, number in kinds.most_common()])
+    lags = sum(port.is_lag for port in ports)
+    totals = [f"{len(ports) - lags:,} of {count(total, 'port')} changed"]
+    if lags:
+        totals.append(f"{count(lags, 'LAG')} changed")
+    return "  ·  ".join(totals + [f"{kind} {number:,}" for kind, number in kinds.most_common()])
 
 
 def comparison_warnings(comparison: Comparison) -> list[str]:

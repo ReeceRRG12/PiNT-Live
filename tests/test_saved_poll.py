@@ -77,6 +77,30 @@ class SavedPollTests(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), "earlier baseline")
         self.assertEqual([item.name for item in self.folder.iterdir()], ["poll.json"])
 
+    def test_voice_setting_and_lag_pvid_round_trip_and_older_polls_can_omit_them(self):
+        poll = _poll()
+        switch = poll.switches[0]
+        switch.lags[0].pvid = "10"
+        for setting in ("30 (Voice)", "", None):
+            with self.subTest(setting=setting):
+                switch.interfaces[0].voice_vlan = setting
+                loaded = load_poll(save_poll(poll, self.path)).switches[0]
+                self.assertEqual(loaded.interfaces[0].voice_vlan, setting)
+                self.assertEqual(loaded.ports_and_lags[-1].pvid, "10")
+
+        document = self._document(app_version="1.0.1")
+        port = document["switches"][0]["interfaces"][0]
+        del port["voice_vlan"], document["switches"][0]["lags"][0]["pvid"]
+        self.path.write_text(json.dumps(document), encoding="utf-8")
+        loaded = load_poll(self.path).switches[0]
+        self.assertIsNone(loaded.interfaces[0].voice_vlan)
+        self.assertEqual(loaded.lags[0].pvid, "")
+
+        port["voice_vlan"] = 30
+        self.path.write_text(json.dumps(document), encoding="utf-8")
+        with self.assertRaises(SavedPollError):
+            load_poll(self.path)
+
     def test_older_and_newer_fields_are_tolerated(self):
         document = self._document()
         del document["unpolled"], document["switches"][0]["lags"]

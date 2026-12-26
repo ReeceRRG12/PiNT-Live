@@ -10,7 +10,7 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
 from pint_live.arp    import ArpTable
-from pint_live.models import ParsedSwitchData
+from pint_live.models import MacEntry, ParsedSwitchData
 from pint_live.port_rows import DISABLED, DOWN, UP, link_state
 
 
@@ -123,8 +123,8 @@ def _add_sheet_link(cell, sheet_name: str | None) -> None:
 # Per-switch sheet
 # ---------------------------------------------------------------------------
 
-_INTF_HEADERS_BASE = ["Interface", "Link", "State", "Duplex", "Speed", "Untagged VLAN", "Tagged VLANs", "MAC (from table)", "Neighbour Protocol", "Neighbour Device", "Neighbour IP", "Remote Port", "Neighbour Platform", "Description"]
-_INTF_WIDTHS_BASE  = [14,          10,     12,      10,       10,      20,              32,              22,                 18,                   28,                 18,             20,            34,                   30]
+_INTF_HEADERS_BASE = ["Interface", "Link", "State", "Duplex", "Speed", "Untagged VLAN", "Tagged VLANs", "MAC (from table)", "Neighbour Protocol", "Neighbour Device", "Neighbour IP", "Remote Port", "Neighbour Platform", "Description", "MAC VLAN", "Voice VLAN"]
+_INTF_WIDTHS_BASE  = [14,          10,     12,      10,       10,      20,              32,              22,                 18,                   28,                 18,             20,            34,                   30,            22,         22]
 _INTF_HEADERS_ARP  = ["IP address", "Hostname"]
 _INTF_WIDTHS_ARP   = [22,              26]
 
@@ -132,8 +132,8 @@ _INTF_WIDTHS_ARP   = [22,              26]
 def _split_to_fit(*columns: list[str]) -> list[tuple[list[str], ...]]:
     """Split parallel lists at the same positions so each fits in one cell.
 
-    MACs, IPs, hostnames and assignments align by position, so they must always
-    break together. Returns one group of slices per worksheet row.
+    MACs, IPs, hostnames, assignments and learned VLANs align by position,
+    so they must break together. Return one group of slices per worksheet row.
     """
     groups = []
     start = 0
@@ -183,10 +183,10 @@ def _write_interfaces_sheet(
         _header_style(ws.cell(row=4, column=col), header)
     ws.row_dimensions[4].height = 18
 
-    # Build a quick lookup: port -> MACs from mac table
-    port_macs: dict[str, list[str]] = {}
+    # One MAC can be learned in several VLANs on the same port.
+    port_macs: dict[str, list[MacEntry]] = {}
     for entry in data.mac_table:
-        port_macs.setdefault(entry.port, []).append(entry.mac)
+        port_macs.setdefault(entry.port, []).append(entry)
     port_neighbors = {}
     for neighbor in data.neighbors:
         port_neighbors.setdefault(neighbor.local_port, []).append(neighbor)
@@ -194,7 +194,9 @@ def _write_interfaces_sheet(
     # --- Data rows ---
     styles = {}
     for intf in data.ports_and_lags:
-        macs_list = port_macs.get(intf.port, [])
+        entries = port_macs.get(intf.port, [])
+        macs_list = [entry.mac for entry in entries]
+        mac_vlans = [entry.vlan for entry in entries]
         address_columns = [macs_list]
         if arp_table is not None:
             address_columns += [
@@ -214,7 +216,8 @@ def _write_interfaces_sheet(
 
         # A busy uplink can hold more MACs than one cell allows. Continue on
         # further rows for the same port rather than losing the remainder.
-        for addresses in _split_to_fit(*address_columns):
+        # Keep the new columns at the end so existing spreadsheet references still work.
+        for *addresses, vlans in _split_to_fit(*address_columns, mac_vlans):
             _append_literal_row(ws, [
                 intf.port,
                 intf.link,
@@ -230,6 +233,8 @@ def _write_interfaces_sheet(
                 ", ".join(n.remote_port for n in neighbors),
                 ", ".join(n.platform for n in neighbors),
                 intf.description,
+                ", ".join(vlans),
+                intf.voice_vlan,
             ], styles[link])
 
     _set_col_widths(ws, widths)
@@ -375,9 +380,9 @@ def export(
 ) -> Path:
     """Write all parsed switch data to an Excel workbook and return the path.
 
-    Each switch tab includes the IP assignment for each MAC, or Unknown when
-    unsupported by imported data. If `arp_table` is provided, IP address and
-    Hostname columns map MACs to the combined ARP and DHCP sources.
+    Each switch tab lists the configured voice VLAN per port and the learned
+    VLAN and IP assignment per MAC. Assignments default to Unknown. With
+    `arp_table`, the IP address and Hostname columns use ARP and DHCP data.
     Raw CLI sheets are only written when explicitly requested."""
     wb = Workbook()
     # Reserve the navigation destination before allocating device sheet names.

@@ -4,7 +4,7 @@ import re
 from typing import Optional
 
 from pint_live.models import InterfaceEntry, LagEntry, MacEntry, VlanEntry, ParsedSwitchData
-from pint_live.parsers.common import unread_macs
+from pint_live.parsers.common import interface_numbers, unread_macs
 
 
 # ---------------------------------------------------------------------------
@@ -15,18 +15,34 @@ from pint_live.parsers.common import unread_macs
 # Software revision  : WB.16.10.0012
 # Chassis            : HP J9727A 2920-48G-PoE+ Switch
 
+# Many switches put two fields on one line. Match complete labels so
+# "Chassis Serial Number" cannot be mistaken for the chassis model.
+_NEXT_FIELD = re.compile(r"(?<=\S)(?: {2,}|\t+)(?=[A-Za-z-]+(?: [A-Za-z-]+)*[ \t]*:)")
+_EDITOR_HEADER = re.compile(r"^;\s*(J[A-Z]?\d{3,4}[A-Z])\s+Configuration Editor\s*(?:;|$)", re.IGNORECASE)
+
+
+def firmware_revision(value: str) -> str:
+    """Remove the adjacent MAC field, also present in some older saved polls."""
+    parts = re.split(r"(?<!\S)Base\s+MAC\s+Addr(?:ess)?\s*:", value, maxsplit=1, flags=re.IGNORECASE)
+    return parts[0].strip()
+
+
 def _parse_system(output: str, data: ParsedSwitchData) -> None:
+    fields = {}
     for line in output.splitlines():
-        if "System Name" in line and ":" in line:
-            data.hostname = line.split(":", 1)[1].strip()
-        elif "Software revision" in line and ":" in line:
-            data.firmware = line.split(":", 1)[1].strip()
-        elif "Chassis" in line and ":" in line:
-            # e.g. "HP J9727A 2920-48G-PoE+ Switch"
-            chassis = line.split(":", 1)[1].strip()
-            # Try to pull model number out (e.g. "J9727A 2920-48G-PoE+")
-            m = re.search(r"(J\d+\S*\s+\S+)", chassis, re.IGNORECASE)
-            data.model = m.group(1) if m else chassis
+        for column in _NEXT_FIELD.split(line.strip()):
+            label, _, value = column.partition(":")
+            if value.strip():
+                fields[label.strip().casefold()] = value.strip()
+    data.hostname = fields.get("system name", "")
+    data.firmware = firmware_revision(fields.get("software revision", ""))
+    for key in ("chassis", "model", "model name", "model number", "product name", "product number"):
+        if key in fields:
+            model = fields[key]
+            # Keep the existing short form, e.g. "J9727A 2920-48G-PoE+".
+            match = re.search(r"\bJ[A-Z]?\d+\S*\s+\S+", model, re.IGNORECASE)
+            data.model = match.group() if match else model
+            break
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +132,7 @@ _MAC_RE = re.compile(
 
 
 def _normalise_mac(mac: str) -> str:
-    """Convert HP 'aabbcc-112233' to standard 'AA:BB:CC:11:22:33' dotted format."""
+    """Convert HP 'aabbcc-112233' to the dotted form 'AABB.CC11.2233'."""
     raw = mac.replace("-", "")
     return ".".join(raw[i:i+4] for i in range(0, 12, 4)).upper()
 
@@ -154,10 +170,10 @@ def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
 #    exit
 
 _VLAN_HDR_RE  = re.compile(r"^vlan\s+(\d+)", re.IGNORECASE)
-_VLAN_NAME_RE = re.compile(r'^\s+name\s+"?([^"]+)"?', re.IGNORECASE)
+_INTERFACE_HDR_RE = re.compile(r"^interface\s+(.+)", re.IGNORECASE)
+_NAME_RE = re.compile(r"^\s+name\s+(.+)", re.IGNORECASE)
 _UNTAGGED_RE  = re.compile(r"^\s+untagged\s+(.+)", re.IGNORECASE)
 _TAGGED_RE    = re.compile(r"^\s+tagged\s+(.+)", re.IGNORECASE)
-_PORT_NAME_RE = re.compile(r"^\s+name\s+(\S+)\s+\"(.+)\"", re.IGNORECASE)
 
 
 _PORT_ID_RE = re.compile(r"^(.*?)(\d+)$")
@@ -178,7 +194,7 @@ def _expand_hp_port_range(range_str: str) -> list[str]:
             if lo_m and hi_m and lo_m.group(1) == hi_m.group(1):
                 ports.extend(
                     f"{lo_m.group(1)}{p}"
-                    for p in range(int(lo_m.group(2)), int(hi_m.group(2)) + 1)
+                    for p in interface_numbers(lo_m.group(2), hi_m.group(2))
                 )
             else:
                 ports.extend([lo, hi])
@@ -189,26 +205,47 @@ def _expand_hp_port_range(range_str: str) -> list[str]:
 
 def _parse_running_config(output: str, data: ParsedSwitchData) -> None:
     current_vlan: Optional[VlanEntry] = None
+    current_ports = ""
+    interfaces = {intf.port.casefold(): intf for intf in data.interfaces}
+    trunks = {lag.interface.casefold(): lag for lag in data.lags}
 
     for line in output.splitlines():
         stripped = line.strip()
 
+        # The product number is often only in the configuration header.
+        if not data.model and (header := _EDITOR_HEADER.match(stripped)):
+            data.model = header.group(1)
+
+        if match := _INTERFACE_HDR_RE.match(stripped):
+            current_ports = match.group(1).casefold()
+            current_vlan = None
+            continue
+
         vh = _VLAN_HDR_RE.match(stripped)
         if vh:
+            current_ports = ""
             current_vlan = VlanEntry(vlan_id=vh.group(1), name="")
             data.vlans.append(current_vlan)
             continue
 
-        if stripped.lower() == "exit":
+        if stripped.casefold() in {"exit", "!"} or (stripped and not line[0].isspace()):
+            current_ports = ""
             current_vlan = None
             continue
 
-        if current_vlan is None:
+        if name := _NAME_RE.match(line):
+            label = name.group(1).strip().strip('"')
+            if current_vlan is not None:
+                current_vlan.name = label
+            elif current_ports:
+                for port in _expand_hp_port_range(current_ports):
+                    if intf := interfaces.get(port):
+                        intf.description = label
+                    elif trunk := trunks.get(port):
+                        trunk.name = label
             continue
 
-        nm = _VLAN_NAME_RE.match(line)
-        if nm:
-            current_vlan.name = nm.group(1).strip()
+        if current_vlan is None:
             continue
 
         um = _UNTAGGED_RE.match(line)
@@ -296,10 +333,11 @@ def parse(raw) -> ParsedSwitchData:
     _parse_system(raw.system_output, data)
     _parse_interfaces(raw.interfaces_output, data)
     _parse_mac_table(raw.mac_table_output, data)
-    _parse_running_config(raw.running_config_output, data)
     _parse_trunk_config(raw.running_config_output, data)
-    _enrich_interfaces(data)
+    # Match interface names against physical ports, e.g. 1/28 rather than 1/28-Trk1.
     add_trunks(data)
+    _parse_running_config(raw.running_config_output, data)
+    _enrich_interfaces(data)
     data.raw_outputs = {
         "show system": raw.system_output,
         "show interfaces brief": raw.interfaces_output,

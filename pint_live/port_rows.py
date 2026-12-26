@@ -63,6 +63,8 @@ class PortRow:
             entry.port, entry.link, entry.speed, entry.duplex, entry.untagged_vlan,
             entry.tagged_vlans, entry.description,
         ]
+        if entry.voice_vlan:
+            parts.append(f"Voice VLAN {entry.voice_vlan}")
         parts += map(self._about, self.devices)
         for lag in filter(None, (self.lag, self.member_of)):
             parts += [f"LAG {lag.lag_id}", lag.name]
@@ -80,7 +82,7 @@ class PortRow:
         if numbered:            # look for the whole number, as LAG 6 is not LAG 60
             kind, number = numbered.groups()
             return re.search(rf"\b{term}\b", self._text) is not None or kind == "vlan" and self._in_vlan(number)
-        if term == "vlan" and (self.entry.untagged_vlan or self.entry.tagged_vlans):
+        if term == "vlan" and (self.entry.untagged_vlan or self.entry.tagged_vlans or self.entry.voice_vlan):
             return True
         return term in self._text or any(has_mac(mac, term) for mac in self.devices)
 

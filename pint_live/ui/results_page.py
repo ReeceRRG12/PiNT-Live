@@ -83,12 +83,16 @@ def port_cells(port: PortRow, query: str) -> list[Cell]:
     neighbours = list(dict.fromkeys(item.device_id or item.management_ip for item in port.neighbours))
     remote = port.neighbours[0].remote_port if len(neighbours) == 1 else ""
     speed = "" if entry.speed in ("", "None") else entry.speed
+    tags = _tagged(entry.tagged_vlans)
+    voice_id = (entry.voice_vlan or "").partition(" ")[0]
+    if voice_id.isdecimal() and not entry.tagged_vlans:
+        tags = Cell(voice_id, "Voice")
     return [
         Cell(entry.port, _belongs(port), strong=True),
         link_cell(entry.link),
         Cell(speed, "Half" if entry.duplex.casefold().startswith("half") else ""),
         _vlan(entry.untagged_vlan),
-        _tagged(entry.tagged_vlans),
+        tags,
         Cell(macs[0] if macs else "", badge=_more(macs), mono=True, every=_several(macs)),
         Cell(device.ip if device else "", _ASSIGNED.get(device.ip_assignment, "") if device else "",
              every=_several([item.ip if item else "" for item in devices])),
@@ -150,6 +154,8 @@ def port_details(port: PortRow, query: str, most: int = 200) -> list:
         members = [f"{name} ({lag.member_states[name]})" if name in lag.member_states else name for name in lag.members]
         parts.append(section(lag_name(lag), facts([("Type", lag.mode), ("Members", ", ".join(members))])))
     vlans = [("Untagged", entry.untagged_vlan), ("Tagged", entry.tagged_vlans.replace(", ", "\n"))]
+    if entry.voice_vlan:
+        vlans.append(("Voice", entry.voice_vlan))
     if any(value for _, value in vlans):
         parts.append(section("VLANs", facts(vlans)))
     for neighbour in port.neighbours:

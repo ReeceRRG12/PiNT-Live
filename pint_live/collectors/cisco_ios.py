@@ -1,7 +1,6 @@
 """Data collector for Cisco IOS / IOS-XE switches."""
 
 from dataclasses import dataclass
-from typing import Optional
 
 from pint_live.core.polling import PollCancelled
 
@@ -14,7 +13,6 @@ class RawSwitchData:
     mac_table_output: str = ""
     vlans_output: str = ""
     running_config_output: str = ""
-    error: Optional[str] = None
 
 
 def collect(connection, host: str, stop_requested=lambda: False) -> RawSwitchData:

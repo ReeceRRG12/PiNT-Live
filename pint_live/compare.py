@@ -11,7 +11,8 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from pint_live.models import InterfaceEntry, ParsedSwitchData, Poll, UnpolledSwitch
+from pint_live.models import InterfaceEntry, LagEntry, ParsedSwitchData, Poll, UnpolledSwitch
+from pint_live.parsers.hp_aruba import firmware_revision
 
 
 COMPARED    = "Compared"
@@ -46,6 +47,7 @@ class PortChange:
     changes: list[Change] = field(default_factory=list)
     macs_gone: list[str] = field(default_factory=list)
     macs_new: list[str] = field(default_factory=list)
+    is_lag: bool = False
 
     def add(self, kind: str, before: str, after: str) -> None:
         self.changes.append(Change(kind, before or NOTHING, after or NOTHING))
@@ -194,7 +196,7 @@ def _switch_notes(before: ParsedSwitchData, after: ParsedSwitchData) -> list[str
         ("Address", before.host, after.host),
         ("Name", before.hostname, after.hostname),
         ("Model", before.model, after.model),
-        ("Firmware", before.firmware, after.firmware),
+        ("Firmware", firmware_revision(before.firmware), firmware_revision(after.firmware)),
     ):
         if old and new and old.casefold() != new.casefold():
             notes.append(f"{label} changed from {old} to {new}")
@@ -247,19 +249,23 @@ def _compare_ports(
     new_macs = _macs(after) if macs_known else {}
     result.port_count = len(old_ports.keys() | new_ports.keys())
 
-    # MACs learned on a LAG are listed against the LAG, which has no port row.
-    lag_names = {lag.interface: lag.name for lag in [*before.lags, *after.lags]}
+    # A LAG can have its own PVID even when it has not learned any MACs.
+    # Compare shared interfaces, leaving presence and link counts to physical ports.
+    old_groups = {lag.interface: lag for lag in before.lags if lag.interface}
+    new_groups = {lag.interface: lag for lag in after.lags if lag.interface}
+    lag_names = {name: lag.name for name, lag in (old_groups | new_groups).items()}
     # HP trunks are called TrkN. Only Ruckus also asks for 'show lag',
     # so its lack of a warning tells us nothing about HP membership.
     hp_trunks = any(name.casefold().startswith("trk") for name in lag_names)
     lag_commands = (_CONFIG,) if hp_trunks else ("show lag", _CONFIG)
-    for port in dict.fromkeys([*new_ports, *old_ports, *new_macs, *old_macs]):
+    for port in dict.fromkeys([*new_ports, *old_ports, *new_macs, *old_macs, *lag_names]):
         old, new = old_ports.get(port), new_ports.get(port)
         was_macs, now_macs = old_macs.get(port, {}), new_macs.get(port, {})
         found = PortChange(
             port, (new or old).description if new or old else lag_names.get(port, ""),
             macs_gone=[mac for mac in was_macs if mac not in now_macs],
             macs_new=[mac for mac in now_macs if mac not in was_macs],
+            is_lag=port in lag_names and not (old or new),
         )
         if old and new:
             _compare_interface(old, new, before, after, found, versions)
@@ -276,6 +282,12 @@ def _compare_ports(
             found.add("Port", "Not present", f"Present, {new.link}")
         elif old:
             found.add("Port", f"Present, {old.link}", "Not present")
+        elif port in old_groups and port in new_groups:
+            was, now = old_groups[port], new_groups[port]
+            if port.casefold().startswith("lg"):
+                _compare_vlans(was, now, before, after, found, versions)
+            elif port.casefold().startswith("trk"):
+                _compare_description(was.name, now.name, before, after, found, versions, hp=True)
 
         if found.changes:
             result.changed.append(found)
@@ -283,9 +295,19 @@ def _compare_ports(
             result.mac_only.append(found)
 
 
-def _vlan_known(port: InterfaceEntry, switch: ParsedSwitchData, version: str, *, tagged: bool) -> bool:
+def _before_102(version: str) -> bool:
+    return version.startswith("0.") or version in ("1.0.0", "1.0.1")
+
+
+def _vlan_known(
+    port: InterfaceEntry | LagEntry, switch: ParsedSwitchData, version: str, *, tagged: bool,
+) -> bool:
     value = port.tagged_vlans if tagged else port.untagged_vlan
-    if port.tag == "Yes" and not port.pvid:  # IOS trunk, no access VLAN in the status table
+    # Older FastIron polls omitted untagged membership on tagged ports and LAGs.
+    if not tagged and not value and _before_102(version):
+        if isinstance(port, LagEntry) or (port.pvid and (port.tag.casefold() == "yes" or port.tagged_vlans)):
+            return False
+    if isinstance(port, InterfaceEntry) and port.tag == "Yes" and not port.pvid:  # IOS trunk
         # A complete trunk always has a native VLAN and an allowed list (even "None").
         # Older polls kept partial numbers and defaults, with no record of which
         # interface was cut short. Skip those trunks if the poll flagged the config.
@@ -307,6 +329,30 @@ def _compare_interface(
         if old.state != new.state:
             found.add("State", old.state, new.state)
 
+    _compare_vlans(old, new, before, after, found, versions)
+    # Only complete IOS access blocks have a known voice setting, including no setting.
+    if (old.voice_vlan is not None and new.voice_vlan is not None
+            and old.voice_vlan.partition(" ")[0] != new.voice_vlan.partition(" ")[0]):
+        found.add("Voice VLAN", old.voice_vlan, new.voice_vlan)
+    _compare_description(old.description, new.description, before, after, found, versions,
+                         hp=not (old.tag or old.pvid or new.tag or new.pvid))
+
+
+def _compare_description(
+    old: str, new: str, before: ParsedSwitchData, after: ParsedSwitchData,
+    found: PortChange, versions: tuple[str, str], *, hp: bool,
+) -> None:
+    # HP polls before 1.0.2 never read port names. Cisco status truncates them.
+    if hp and any(_before_102(version) for version in versions):
+        return
+    if old != new and not _missing(before, _CONFIG) and not _missing(after, _CONFIG):
+        found.add("Description", old, new)
+
+
+def _compare_vlans(
+    old: InterfaceEntry | LagEntry, new: InterfaceEntry | LagEntry,
+    before: ParsedSwitchData, after: ParsedSwitchData, found: PortChange, versions: tuple[str, str],
+) -> None:
     # Compare VLANs by ID, so renaming one does not flag every port that uses it.
     if (old.untagged_vlan.split(" ")[0] != new.untagged_vlan.split(" ")[0]
             and _vlan_known(old, before, versions[0], tagged=False)
@@ -329,11 +375,6 @@ def _compare_interface(
                 f"Removed: {', '.join(removed)}" if removed else "",
                 f"Added: {', '.join(added)}" if added else "",
             )
-
-    # Cisco descriptions are cut short without the running configuration.
-    if (old.description != new.description
-            and not _missing(before, _CONFIG) and not _missing(after, _CONFIG)):
-        found.add("Description", old.description, new.description)
 
 
 # ── Per-port lookups ───────────────────────────────────────────────────────

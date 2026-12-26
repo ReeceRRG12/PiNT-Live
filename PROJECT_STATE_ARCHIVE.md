@@ -21,6 +21,32 @@ Oldest entries moved word for word from `PROJECT_STATE.md`, newest first.
 - [PiNetworkTools.com](https://pinetworktools.com/live) went live with v0.9.4 at 01:58 UTC, from website commit `75d99c3`, after Reece approved it separately. It also corrects the DHCP advice on the Live page. All 24 live files match that commit, and the new parts work in Chrome at 1280 and 390 px.
 - **Next action:** none for this release. Next work, once Reece agrees: findings 19 and 1, described in the next checkpoint.
 
+## Checkpoint, remaining review findings, 24 December 2026
+
+- With v0.9.3 live, Reece asked Claude to work on the other fixes for the next version. That covers findings 24 to 30 from the review below, and older finding 3, which is in the same code as 26. Reece approved the release separately, as described above.
+- **24, Cisco MACs:** `parsers/cisco_ios.py` finds the MAC wherever it sits on the line, so all 11 public captures now give the right ports. For every vendor, `parsers/common.py` counts lines that hold a MAC but give no entry. The switch is then marked ⚠, with "had 2 entries that could not be read".
+  - **Decision:** multicast and broadcast entries, the switch's own addresses and blocked ones are left out, because none is a device on a port. That includes the shared address of a multicast load-balancing cluster.
+- **25, Ruckus output:** the collector reads on until the output ends with the prompt, through pauses of up to 30 seconds. After a longer silence the switch is retried once instead of being kept half read. If the learned prompt never appears, timing alone decides, as before. A Cisco or Ruckus configuration without its closing `end` is marked ⚠.
+  - The prompt has to come last. On 50 of the 102 real polls, `show version` starts with prompts left over from logging in.
+- **26 and 3, HP ports:** `10GigFD` reads as 10G full duplex, the `*` for a RADIUS override is removed, and empty transceiver slots are listed.
+- **27, Cisco VLANs:** `show vlan brief` is a new command. It supplies names the configuration leaves out, and lists such as `vlan 20,30-40` are read. A comparison reports VLAN changes only if both commands worked in both polls.
+- **28, Excel export:** an invented 26-switch site with 2,000 raw lines each takes 1.8 seconds of processor time instead of 28.6. The workbooks are identical apart from their timestamp. The export now runs in its own thread, because the same site still takes 8 to 9 seconds on the Windows test machine.
+  - **Found while testing:** closing the app during an export left a hidden process running for over 45 seconds and a broken workbook. Python had collected garbage in the export thread, and deleting a Tk font there waits a second once the window has gone. `ui/app.py` now holds garbage collection until the export ends. Keep that if the export changes.
+- **29, DHCP advice:** the README, the sidebar and the import error now point to Address Leases, or to PowerShell for a reservation list. The README adds that Reservations lists have been reported without MACs. That is still not checked on a server.
+- **30:** a MAC can be searched for in any format. Only one setup dialog opens at a time. The Edit dialog says that blank fields use the shared login. ARP imports accept Cisco, Windows and Linux headings, and both imports read MACs that Excel stored as numbers. The unused `timeout=30` is gone. A saved poll with a damaged LAG ID is refused with the usual message.
+- Verified:
+  - 257 tests, 30 of them new, pass on macOS ARM64 and Windows 11 (x64 Python 3.14 under emulation). They fail for each of 42 faults added on purpose. The Ruckus Stop test was tightened after the Windows run and rerun on macOS only.
+  - A made-up Ruckus switch on this Mac, polled through Netmiko, paused for five and six seconds. The old collector lost all 200 MACs and part of the configuration. The new one lost nothing, and takes the same time when there are no pauses.
+  - All 102 real Ruckus polls give the same ports, MACs, VLANs, LAGs and neighbours as before, with no new warnings (counts only). The 6 HP interface captures now give every port.
+  - The app on both systems: the dialogs fit, at 125% on Windows too, and the window never paused for more than 0.7 seconds during an export. Closing or quitting part-way ends with a complete workbook, in packaged builds made from this code on both systems as well.
+- Not tested: live switches and a real Windows DHCP server.
+- **Recommended next, not agreed:**
+  - **19**, because all 102 real polls refuse the CDP command. Every one of those switches is marked ⚠, which hides the new warnings from 24 and 25.
+  - **1**, because real HP output confirms it. Members of an HP trunk have no VLANs or MACs.
+- Idea, not agreed: Ruckus commands still wait for three quiet seconds each, about 21 of the 27 seconds a small switch takes. The prompt could end that wait early, once this is proven on a real switch.
+- The work was done on the local branch `fix/remaining-review-findings`, cut from `de2d68a`, and goes out in v0.9.4.
+- **Next action:** Reece to agree whether 19 and 1 come next.
+
 ## Active checkpoint, v0.9.3 release, 24 December 2026
 
 - Reece asked Claude on 23 December 2026 to merge the SSH fixes into `main` and release v0.9.3. The website update was not named, so Reece approved it separately on 24 December.

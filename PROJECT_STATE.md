@@ -3,10 +3,22 @@
 ## Brief
 
 - **Purpose:** turn live, mixed-vendor switch data into accurate, shareable network documentation.
-- **Current deliverable** is v1.0.1 with the seven fixes from the 26 December review and regression coverage for each.
+- **Current deliverable** is v1.0.2 for findings #2, #5, #9, #12, #13, #15 and #18 with regression coverage for each.
 - **Local verification** requires the original failures to be reproduced and the full suite to pass. For release, verify the tag, all three native builds, published downloads, checksums and website.
 - **Constraints** include manual installation, OS download protections, no execution of downloaded updates and no changes to previous releases or stable branches. Keep macOS 12 and Windows 10 version 1809 as minimums.
 - **Released.** GitHub and PiNetworkTools.com show v1.0.1 stable. macOS 11 users stay on v0.9.4.
+
+## 26 December 2026, Codex, v1.0.2 verified locally, release authorised
+
+- Reece requested fixes and regression tests for #2, #5, #9, #12, #13, #15 and #18. Started `codex/live-1.0.2` at `02c965b` after checking main, origin/main and v1.0.1. No other tracked changes. The two existing Finder files remain on disk and are now ignored.
+- **HP/Aruba #2 and #12** separate the firmware and adjacent fields, read the model or configuration header product number when available, and use interface names for physical ports and trunks. Compare ignores the base MAC in older firmware values and missing pre-1.0.2 HP names.
+- **Ruckus #5 and #9** retain the Stackable ICX model and each port or LAG's reported PVID. Configured untagged membership wins. Exclusions and a collision with a tagged VLAN prevent fallback. No PVID is inferred from MACs or members. Compare skips previously unrecorded values and counts LAG changes separately. The HP and Ruckus range readers now bound expansion.
+- **Cisco and Excel #13** keep a known empty voice setting distinct from an unknown setting. Only completed access blocks supply it. Results, search, saved polls, Compare and Excel use it. The new MAC VLAN and Voice VLAN columns follow Description, preserving the previous column positions. Repeated MACs, missing VLANs and split rows remain aligned.
+- **Build and maintenance #15 and #18** retry only busy disk image creation and verification, twice at most. Other errors fail immediately. Removed the unused collector error fields, imports and vendor flags. Corrected the HP MAC docstring and added the Finder ignore rule.
+- **Verified** on Apple Silicon, Python 3.14.4, Qt 6.11.3 offscreen. All 388 tests passed, up from 355. Ran 35 new or renamed cases against an isolated export of v1.0.1. Thirty-two failed or lacked new fields, covering all seven findings. Three control cases passed. A synthetic three-vendor poll opened in both directions across versions without false changes in v1.0.2. Reopened its Excel workbook and verified the new values. Dependency, version, syntax, shell and diff checks passed.
+- A temporary one-file DMG passed native creation and verification. Busy failures were simulated. macOS 27.3 warned about deprecated `hdiutil create` syntax. Keep the working command for this patch and review compatibility before a future build tool change. No app packages built or live switches contacted.
+- **Uncommitted files** include `PROJECT_STATE.md`, its archive, README and release notes, app and build versions, workflow, ignore rules, three collectors and parsers, common parser checks, models, registry, comparison, port search, Results and Compare pages, Excel and related tests. New files are `tests/test_build_release.py` and `tests/test_vendors.py`. Moved only the completed v0.9.4 fixes entry verbatim to the archive. No commit, push, tag, publication or site change.
+- **Reece approved** the commit, push, all three trials, stable release and PiNetworkTools.com update on 26 December. The release candidate now includes the v1.0.2 download links. Next, run all three trial builds and check the Windows and Apple Silicon packages before tagging. Live switch checks, enable secrets (#11), structural work (#17) and real DHCP exports (#21) are outside this patch.
 
 ## 26 December 2026, Codex, Windows scaling warning closed
 
@@ -85,31 +97,7 @@
 
 The [v0.9.4 release checkpoint](PROJECT_STATE_ARCHIVE.md#active-checkpoint-v094-release-24-december-2026) is in the archive.
 
-## Checkpoint, remaining review findings, 24 December 2026
-
-- With v0.9.3 live, Reece asked Claude to work on the other fixes for the next version. That covers findings 24 to 30 from the review below, and older finding 3, which is in the same code as 26. Reece approved the release separately, as described above.
-- **24, Cisco MACs:** `parsers/cisco_ios.py` finds the MAC wherever it sits on the line, so all 11 public captures now give the right ports. For every vendor, `parsers/common.py` counts lines that hold a MAC but give no entry. The switch is then marked ⚠, with "had 2 entries that could not be read".
-  - **Decision:** multicast and broadcast entries, the switch's own addresses and blocked ones are left out, because none is a device on a port. That includes the shared address of a multicast load-balancing cluster.
-- **25, Ruckus output:** the collector reads on until the output ends with the prompt, through pauses of up to 30 seconds. After a longer silence the switch is retried once instead of being kept half read. If the learned prompt never appears, timing alone decides, as before. A Cisco or Ruckus configuration without its closing `end` is marked ⚠.
-  - The prompt has to come last. On 50 of the 102 real polls, `show version` starts with prompts left over from logging in.
-- **26 and 3, HP ports:** `10GigFD` reads as 10G full duplex, the `*` for a RADIUS override is removed, and empty transceiver slots are listed.
-- **27, Cisco VLANs:** `show vlan brief` is a new command. It supplies names the configuration leaves out, and lists such as `vlan 20,30-40` are read. A comparison reports VLAN changes only if both commands worked in both polls.
-- **28, Excel export:** an invented 26-switch site with 2,000 raw lines each takes 1.8 seconds of processor time instead of 28.6. The workbooks are identical apart from their timestamp. The export now runs in its own thread, because the same site still takes 8 to 9 seconds on the Windows test machine.
-  - **Found while testing:** closing the app during an export left a hidden process running for over 45 seconds and a broken workbook. Python had collected garbage in the export thread, and deleting a Tk font there waits a second once the window has gone. `ui/app.py` now holds garbage collection until the export ends. Keep that if the export changes.
-- **29, DHCP advice:** the README, the sidebar and the import error now point to Address Leases, or to PowerShell for a reservation list. The README adds that Reservations lists have been reported without MACs. That is still not checked on a server.
-- **30:** a MAC can be searched for in any format. Only one setup dialog opens at a time. The Edit dialog says that blank fields use the shared login. ARP imports accept Cisco, Windows and Linux headings, and both imports read MACs that Excel stored as numbers. The unused `timeout=30` is gone. A saved poll with a damaged LAG ID is refused with the usual message.
-- Verified:
-  - 257 tests, 30 of them new, pass on macOS ARM64 and Windows 11 (x64 Python 3.14 under emulation). They fail for each of 42 faults added on purpose. The Ruckus Stop test was tightened after the Windows run and rerun on macOS only.
-  - A made-up Ruckus switch on this Mac, polled through Netmiko, paused for five and six seconds. The old collector lost all 200 MACs and part of the configuration. The new one lost nothing, and takes the same time when there are no pauses.
-  - All 102 real Ruckus polls give the same ports, MACs, VLANs, LAGs and neighbours as before, with no new warnings (counts only). The 6 HP interface captures now give every port.
-  - The app on both systems: the dialogs fit, at 125% on Windows too, and the window never paused for more than 0.7 seconds during an export. Closing or quitting part-way ends with a complete workbook, in packaged builds made from this code on both systems as well.
-- Not tested: live switches and a real Windows DHCP server.
-- **Recommended next, not agreed:**
-  - **19**, because all 102 real polls refuse the CDP command. Every one of those switches is marked ⚠, which hides the new warnings from 24 and 25.
-  - **1**, because real HP output confirms it. Members of an HP trunk have no VLANs or MACs.
-- Idea, not agreed: Ruckus commands still wait for three quiet seconds each, about 21 of the 27 seconds a small switch takes. The prompt could end that wait early, once this is proven on a real switch.
-- The work was done on the local branch `fix/remaining-review-findings`, cut from `de2d68a`, and goes out in v0.9.4.
-- **Next action:** Reece to agree whether 19 and 1 come next.
+The [v0.9.4 fixes and verification](PROJECT_STATE_ARCHIVE.md#checkpoint-remaining-review-findings-24-december-2026) are in the archive.
 
 ## Checkpoint, full code review, 23 December 2026
 
@@ -144,7 +132,9 @@ The [v0.9.4 release checkpoint](PROJECT_STATE_ARCHIVE.md#active-checkpoint-v094-
 
 ## Open findings for Codex, 22 December 2026
 
-Left by Claude after the v0.8.1 code review. Reece asked for these to be reviewed by Codex. None is approved for a change yet, so confirm each one, then agree the scope with Reece.
+Claude recorded the original findings below after the v0.8.1 review. See the dated checkpoints above for the evidence and decisions.
+
+**As of 26 December**, v1.0.1 has resolved #6, #7, the rest of #8, #10 and #14. The local v1.0.2 changes cover #2, #5, #9, #12, #13, #15 and #18. Release is pending. #11, #17 and #21 remain open.
 
 **Needs real, sanitised switch output first.** The parser behaviour is reproduced with synthetic input. What the switch really prints is not confirmed.
 

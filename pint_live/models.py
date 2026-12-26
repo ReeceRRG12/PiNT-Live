@@ -19,6 +19,9 @@ class InterfaceEntry:
     description: str = ""
     untagged_vlan: str = ""   # e.g. "10 (USERS)"
     tagged_vlans: str = ""    # e.g. "1 (DEFAULT), 20 (MGMT)"
+    # A complete IOS access block with no voice setting has an empty string.
+    # Older polls and unreadable or missing blocks leave it unknown.
+    voice_vlan: Optional[str] = None
 
 
 @dataclass
@@ -57,6 +60,7 @@ class LagEntry:
     state: str = ""
     duplex: str = ""
     speed: str = ""
+    pvid: str = ""          # FastIron can report this on the LAG itself
 
 
 @dataclass
@@ -97,7 +101,7 @@ class ParsedSwitchData:
             InterfaceEntry(
                 port=lag.interface,
                 link=lag.link or ("Down" if up.isdisjoint(lag.members) else "Up"),
-                state=lag.state, duplex=lag.duplex, speed=lag.speed, tag="", pvid="",
+                state=lag.state, duplex=lag.duplex, speed=lag.speed, tag="", pvid=lag.pvid,
                 description=lag.name, untagged_vlan=lag.untagged_vlan, tagged_vlans=lag.tagged_vlans,
             )
             for lag in sorted(self.lags, key=lambda lag: int(lag.lag_id)) if lag.interface

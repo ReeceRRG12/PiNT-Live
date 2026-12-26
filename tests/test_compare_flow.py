@@ -5,7 +5,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from pint_live.compare import COMPARED, UNKNOWN, compare_polls
-from pint_live.models import InterfaceEntry, Poll, UnpolledSwitch
+from pint_live.models import InterfaceEntry, LagEntry, Poll, UnpolledSwitch
 from pint_live.saved_poll import load_poll, save_poll
 from pint_live.ui import app
 from pint_live.ui.compare_page import MACS, PORTS, SWITCHES, comparison_warnings
@@ -126,6 +126,18 @@ class ComparePageTests(WindowCase):
     def show(self, kind):
         self.page.lists._buttons[kind].click()
         return rows(self.page.tables[kind])
+
+    def test_lag_changes_are_counted_apart_from_physical_ports(self):
+        before = switch(1, lags=[LagEntry("6", interface="lg6", untagged_vlan="10")])
+        after = switch(1, polled_at=LATER, link="Down", lags=[LagEntry("6", interface="lg6", untagged_vlan="11")])
+        self.page = self.window.comparison
+        self.page.show_comparison(compare_polls(Poll([before]), Poll([after])))
+        self.window.go(app.COMPARE)
+        changed = self.show(PORTS)
+        self.assertIn("1 of 1 port changed  ·  1 LAG changed", self.page._caption.text())
+        self.assertIn("1 port and 1 LAG", changed[0][0])
+        self.assertEqual(changed[-1][:4], ["lg6", "Untagged VLAN", "10", "11"])
+        self.assertIn("1 port and 1 LAG changed", self.show(SWITCHES)[0][-1])
 
     def test_each_list_shows_only_its_own_ports(self):
         self.compare()
