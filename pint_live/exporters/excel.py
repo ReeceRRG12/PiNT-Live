@@ -12,6 +12,7 @@ from openpyxl.utils import get_column_letter
 from pint_live.arp    import ArpTable
 from pint_live.av.report import FAULT, OBS, UNKNOWN, analyse
 from pint_live.models import MacEntry, ParsedSwitchData, Poll
+from pint_live.output import pending_output
 from pint_live.port_rows import DISABLED, DOWN, UP, link_state
 
 
@@ -171,7 +172,7 @@ def _write_interfaces_sheet(
     col_span = f"A2:{get_column_letter(num_cols)}2"
     ws.merge_cells(col_span)
     title_cell = ws["A2"]
-    polled = data.polled_at.strftime("%Y-%m-%d %H:%M") if data.polled_at else "Unknown"
+    polled = data.polled_at.astimezone().strftime("%Y-%m-%d %H:%M") if data.polled_at else "Unknown"
     _set_literal_text(title_cell, f"{data.model or 'Unknown model'}  |  {data.hostname or data.host}  |  {data.host}  |  Polled: {polled}")
     title_cell.font = Font(bold=True, size=11, color=COLOUR_HEADER)
     title_cell.alignment = Alignment(horizontal="left", vertical="center")
@@ -517,5 +518,6 @@ def export(
                 _add_sheet_link(summary.cell(row, col), title)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(output_path)
+    with pending_output(output_path) as stream:
+        wb.save(stream)
     return output_path

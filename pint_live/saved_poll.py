@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Optional, get_args, get_origin, get_type_hints
 
 from pint_live.models import Poll
+from pint_live.output import pending_output
 from pint_live.parsers.hp_aruba import add_trunks
 
 _FORMAT = "pint-live-poll"
@@ -46,12 +47,8 @@ def save_poll(poll: Poll, path: Path) -> Path:
     })
     # A baseline cannot be collected again after a cutover, so never leave a
     # half-written file where a good one was.
-    pending = path.with_name(path.name + ".part")
-    try:
-        pending.write_text(text, encoding="utf-8")
-        pending.replace(path)
-    finally:
-        pending.unlink(missing_ok=True)
+    with pending_output(path) as stream:
+        stream.write(text.encode("utf-8"))
     return path
 
 
@@ -66,7 +63,9 @@ def load_poll(path: Path) -> Poll:
     if not isinstance(document, dict) or document.get("format") != _FORMAT:
         raise SavedPollError("This is not a saved PiNT Live poll.")
     version = document.get("format_version")
-    if isinstance(version, int) and version > _FORMAT_VERSION:
+    if type(version) is not int or version < 1:
+        raise SavedPollError("This saved poll has a damaged format version.")
+    if version > _FORMAT_VERSION:
         raise SavedPollError(
             "This poll was saved by a newer version of PiNT Live. Update PiNT Live to open it."
         )

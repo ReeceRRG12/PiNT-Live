@@ -130,7 +130,7 @@ def run_poll(
                 if job.get("av"):
                     from pint_live.av.collect import collect_av
                     collect_av(parsed, job["vendor"], connection, stop_requested)
-                parsed.polled_at = datetime.now()
+                parsed.polled_at = datetime.now().astimezone()
                 parsed.warnings = collection_warnings(parsed.raw_outputs) + parsed.warnings
                 if job.get("av"):
                     parsed.raw_outputs.clear()  # no raw workbook for an AV poll

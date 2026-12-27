@@ -88,14 +88,14 @@ class IncompleteCollectionTests(unittest.TestCase):
             return parsed
 
         stages = []
-        before = datetime.now()
+        before = datetime.now().astimezone()
         results, errors, _, _ = run_poll(
             [_job("192.0.2.1", collect)], threading.Event(), 1, lambda *args, **kwargs: Mock(),
             lambda *stage: stages.append(stage), lambda progress: None,
         )
         self.assertEqual(errors, [])
         self.assertEqual(results[0].warnings, ["show running-config was refused"])
-        self.assertTrue(before <= results[0].polled_at <= datetime.now())
+        self.assertTrue(before <= results[0].polled_at <= datetime.now().astimezone())
         self.assertEqual(stages, [
             (0, Stage.CONNECTING, ""), (0, Stage.COLLECTING, ""),
             (0, Stage.INCOMPLETE, "1 of 1 ports up · show running-config was refused"),
