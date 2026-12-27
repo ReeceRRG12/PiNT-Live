@@ -46,6 +46,7 @@ def _join(*parts: str) -> str:
 
 
 def _neighbours(data: ParsedSwitchData, output: str, cdp: bool) -> bool:
+    output = "\n".join(output.splitlines())
     start = r"Device ID" if cdp else r"Local (?:Intf|Interface)"
     found = False
     for block in re.split(rf"(?im)^(?=[ \t]*{start}[ \t]*:)", output):
@@ -53,30 +54,36 @@ def _neighbours(data: ParsedSwitchData, output: str, cdp: bool) -> bool:
             match = re.search(rf"(?im)^[ \t]*(?:{key})[ \t]*:[ \t]*({pattern})[ \t]*$", block)
             return match[1] if match else ""
 
+        platform = ""
         if cdp:
-            ports = re.search(rf"(?im)^[ \t]*Interface:[ \t]*({_PORT}),\s*Port ID \(outgoing port\):[ \t]*([\w.:/-]{{1,128}})", block)
+            model = re.search(r'(?im)^[ \t]*Platform:[ \t]*([\w.+():/" -]{1,128})(?:,[ \t]*Capabilities:|[ \t]*$)', block)
+            if model:
+                platform = model[1].strip().strip('"')
+            ports = re.search(rf"(?im)^[ \t]*Interface:[ \t]*({_PORT}(?::\d{{1,4}})?),\s*Port ID \(outgoing port\):[ \t]*([\w.:/ -]{{1,128}}?)[ \t]*$", block)
             if not ports:
                 continue
             local, remote = ports.groups()
-            name = field("Device ID", _NAME)
-            cap = re.search(r"(?im)Capabilities:[ \t]*([a-z ]+)$", block)
+            name = field("Device ID", r"[\w.():-]{1,128}")
+            cap = re.search(r"(?im)Capabilities:[ \t]*([a-z0-9_ -]+)$", block)
             capabilities = cap[1].strip() if cap else ""
         else:
             local, remote = field(start, _PORT), field("Port id", r"[\w.:/-]{1,128}")
-            name = field("System Name", _NAME)
+            name = field("System Name", r"[\w.():-][\w.(): -]{0,127}").strip()
+            if name.lower() == "not advertised":
+                name = ""
             capabilities = field("Enabled Capabilities", r"[A-Z, ]+")
         address = _ip(field(r"IP(?:v4)?(?: address)?", r"[\d.]+"))
         if local and (name or address or remote):
             data.neighbors.append(NeighborEntry(
                 "CDP" if cdp else "LLDP", _normalize_port(local), name, address,
-                _normalize_port(remote), capabilities=capabilities,
+                _normalize_port(remote), platform=platform, capabilities=capabilities,
             ))
             found = True
     return found or bool(re.search(r"(?i)total .*entries.*:\s*0\b", output))
 
 
 def _bundles(data: ParsedSwitchData, output: str, config: str, trunks: set[str]) -> bool:
-    """Only P is bundled. Standalone or suspended ports cannot inherit Po policy."""
+    """Only P or bndl establishes active membership. Standalone or suspended ports cannot inherit Po policy."""
     channels = {}
     channel = None
     for line in output.splitlines():
@@ -89,7 +96,7 @@ def _bundles(data: ParsedSwitchData, output: str, config: str, trunks: set[str])
         elif not re.match(rf"^\s+{_PORT}\(", line):
             channel = None
         if channel:
-            for member in re.findall(rf"({_PORT})\(P\)", line):
+            for member in re.findall(rf"({_PORT})\((?:P|bndl)\)", line):
                 name = _normalize_port(member)
                 channel.members.append(name)
                 channel.member_states[name] = "Up"
@@ -138,28 +145,38 @@ def _igmp_config(ev: Evidence, line: str) -> None:
 def _igmp(ev: Evidence, command: str, output: str) -> bool:
     vlan, found = "*", False
     for line in map(str.strip, output.splitlines()):
-        if m := re.fullmatch(r"Vlan\s*(\d{1,4}):?", line, re.I):
-            vlan = m[1]
+        if m := re.fullmatch(r"Vlan\s*(\d{1,4})(?::(?:\s*IGMP switch querier status)?)?", line, re.I):
+            if 1 <= int(m[1]) <= 4094:
+                vlan = m[1]
+                continue
+        if command in (_IGMP, _QUERIER) and re.match(r"vlan\s*\d", line, re.I):
+            # Do not attribute an unfamiliar section to the preceding VLAN.
+            vlan = ""
+            warning = f"{command} had an unreadable VLAN heading"
+            if warning not in ev.gaps:
+                ev.gaps.append(warning)
             continue
         if line.lower().startswith("global igmp"):
             vlan = "*"
             continue
         if command in (_IGMP, _QUERIER):
+            if not vlan:
+                continue
             item = ev.igmp.setdefault(vlan, Igmp())
-            if m := re.fullmatch(r"IGMP snooping\s*:\s*(Enabled|Disabled)", line, re.I):
+            if m := re.fullmatch(r"IGMP snooping(?: Oper State)?\s*:\s*(Enabled|Disabled)", line, re.I):
                 item.observed = m[1].capitalize()
             elif m := re.fullmatch(r"IGMPv2 immediate leave\s*:\s*(Enabled|Disabled)", line, re.I):
                 item.observed_fast_leave = m[1].capitalize()
             elif m := re.fullmatch(r"query[- ]interval(?: \(sec\))?\s*:\s*(\d{1,5})", line, re.I):
                 # Local querier settings can be visible even when another device won.
                 item.interval = item.interval or m[1] + " s"
-            elif m := re.fullmatch(r"admin state\s*:\s*(Enabled|Disabled)", line, re.I):
+            elif m := re.fullmatch(r"admin state\s*:\s*(Enabled|Disabled)(?: \(state inherited\))?", line, re.I):
                 if not item.querier:
                     item.querier = m[1].capitalize()
             elif m := re.fullmatch(r"source IP address\s*:\s*([\d.]+)", line, re.I):
                 if (address := _ip(m[1])) and address not in item.querier.split(", "):
                     item.querier = _join(item.querier, address)
-            elif m := re.fullmatch(r"(?:elected querier is |active querier\s*:\s*)([\d.]+|none)(?: on port \S+)?", line, re.I):
+            elif m := re.fullmatch(r"(?:elected querier is |active querier\s*:\s*)([\d.]+|none)(?: on port \S+| \(this switch querier\))?", line, re.I):
                 item.active = "None" if m[1].lower() == "none" else _ip(m[1])
             elif command == _QUERIER and (m := re.fullmatch(
                     r"(\d{1,4})\s+([\d.]+|none)(?:\s+v[123]\s+\S+)?", line, re.I)):
@@ -168,13 +185,13 @@ def _igmp(ev: Evidence, command: str, output: str) -> bool:
             else:
                 continue
         elif command == _ROUTER and (m := re.fullmatch(r"(\d{1,4})\s+(.+)", line)):
-            ports = re.findall(rf"(?:^|[,\s])({_PORT})(?:\((?:dynamic|static)\))?(?=$|[,\s])", m[2], re.I)
+            ports = re.findall(rf"(?:^|[,\s])({_PORT}|Router)(?:\((?:dynamic|static)\))?(?=$|[,\s])", m[2], re.I)
             if not ports:
                 continue
             item = ev.igmp.setdefault(m[1], Igmp())
             item.observed_routers = _join(item.observed_routers, *map(_normalize_port, ports))
         elif command == _GROUPS and (m := re.fullmatch(
-                r"(\d{1,4})\s+([\d.]+)\s+(?:igmp|static|user)(?:\s+v[123])?\s+(.+)", line, re.I)):
+                r"(\d{1,4})\s+([\d.]+)\s+(?:igmp|static|user|I|S)(?:\s+v[123])?\s+(.+)", line, re.I)):
             if not _ip(m[2], group=True):
                 continue
             ports = [_normalize_port(p) for p in re.split(r"[,\s]+", m[3]) if re.fullmatch(_PORT, p)]
@@ -370,9 +387,11 @@ def _qos(ev: Evidence, command: str, output: str) -> bool:
                     if code <= 63:
                         mapping[code] = tuple(map(int, pair.split("-")))
             continue
-        if re.fullmatch(_PORT, line.rstrip(":")):
+        if re.fullmatch(rf"{_PORT}(?::\d{{1,4}})?", line.rstrip(":")):
             port = _normalize_port(line.rstrip(":"))
             continue
+        if command == _POLICY and re.match(r"^[a-z-]+\d", line, re.I):
+            port = ""
         if not port:
             continue
         qos = ev.qos.setdefault(port, Qos())
@@ -385,7 +404,7 @@ def _qos(ev: Evidence, command: str, output: str) -> bool:
             qos.observed_scheduling = _join(qos.observed_scheduling, f"Egress priority {m[1]}")
         elif m := re.fullmatch(r"(Shared|Shaped) queue weights(?: \(absolute\))?\s*:\s*([\d ]+)", line, re.I):
             qos.observed_scheduling = _join(qos.observed_scheduling, f"{m[1]} {m[2]}")
-        elif m := re.fullmatch(rf"Service-policy (input|output):\s*({_NAME})", line, re.I):
+        elif m := re.fullmatch(rf"Service-policy (input|output):\s*({_NAME}(?: \(\d{{1,10}}\))?)", line, re.I):
             attached = f"{m[1]} {m[2]}"
             qos.observed_policy = _join(qos.observed_policy, attached)
             if attached not in qos.policy.replace(" · ", ", ").split(", "):

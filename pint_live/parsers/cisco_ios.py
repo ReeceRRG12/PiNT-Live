@@ -28,9 +28,11 @@ def _parse_version(output: str, data: ParsedSwitchData) -> None:
             if m:
                 data.model = m.group(1)
         if not data.firmware:
-            m = re.search(r"Version\s+([\w().]+)", line)
+            m = re.search(r"Version\s+([\w().]+(?::\d{6})?)", line)
             if m:
                 data.firmware = m.group(1)
+    if not data.model and (m := re.search(r"(?im)^[ \t]*Model Number[ \t]*:[ \t]*([\w.+-]+)[ \t]*\r?$", output)):
+        data.model = m[1]
 
 
 # ---------------------------------------------------------------------------
@@ -61,8 +63,8 @@ _STATUS_MAP = {
 _INTF_RE = re.compile(
     r"^(?P<port>\S+)\s+"
     r"(?:(?P<name>\S.*)\s+)?"
-    rf"(?P<status>{'|'.join(_STATUS_MAP)})\s+"
-    r"(?P<vlan>\S+)\s+"
+    rf"(?P<status>{'|'.join(_STATUS_MAP)})(?::(?:\s+TDR?)?)?\s+"
+    r"(?P<vlan>pvlan\s+prom|\S+)\s+"
     r"(?P<duplex>\S+)\s+"
     r"(?P<speed>\S+)",
     re.IGNORECASE,
@@ -72,6 +74,10 @@ _INTF_RE = re.compile(
 def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
     incomplete = False
     for line in output.splitlines():
+        if fc := re.fullmatch(r"(fc\d+/\d+)\s+is\s+(up|down)(?:\s+(?:Port mode is \w+|\([^()]+\)))?", line.strip(), re.I):
+            state = fc[2].capitalize()
+            data.interfaces.append(InterfaceEntry(fc[1], state, state, "", "", "", ""))
+            continue
         m = _INTF_RE.match(line.strip())
         if not m:
             if not incomplete and re.match(r"^\s*[A-Za-z-]+\d+(?:/\d+)*(?:\s|$)", line, re.I):
@@ -125,10 +131,26 @@ _MAC_PORT_RE = re.compile(r"(?!ipv)[a-z][\w-]*\d[\d/.]*", re.IGNORECASE)     # i
 _NOT_PORTS = {"cpu", "router", "route", "switch", "drop"}
 
 
+def _mac_lines(output: str):
+    """A long list of ports can continue on indented lines with no MAC column."""
+    current = ""
+    for line in output.splitlines():
+        if current and re.match(r"^[ \t]{4,}\S", line):
+            words = line.replace(",", " ").split()
+            if words and all(_MAC_PORT_RE.fullmatch(word) for word in words):
+                current += " " + line.strip()
+                continue
+        if current:
+            yield current
+        current = line if _MAC_RE.search(line) else ""
+    if current:
+        yield current
+
+
 def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
     seen: set[tuple[str, str, str]] = set()
     unread = []
-    for line in output.splitlines():
+    for line in _mac_lines(output):
         found = _MAC_RE.search(line)
         if not found:
             continue
