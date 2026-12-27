@@ -2,6 +2,39 @@
 
 ---
 
+## v1.2.1 (Draft) · Safer saves and clearer switch results
+
+Awaiting approval. The current download is [v1.2.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.2.0).
+
+### Saving and comparing polls
+
+- Excel exports and saved polls now finish writing to a separate file before replacing your previous result. A failed write leaves the previous file in place. Saving a poll also leaves unrelated temporary files alone.
+- Polls record the time zone offset when each switch answers. Changing time zone before saving keeps the original instant. Live explains when a saved file has an invalid format version.
+- Compare skips apparent removals when a port row is unreadable or a neighbour or bundle command failed. It still shows confirmed Cisco port-channel VLAN changes, even when the channel summary was refused.
+- Searching for a VLAN and comparing tagged lists use VLAN numbers separately from names. Names containing numbers, commas or brackets no longer create extra VLANs.
+
+### Switch details
+
+- Live flags empty inventory replies and page breaks. It leaves paged tables out of the results. An unfinished Cisco interface section no longer supplies guessed trunk settings. Earlier complete interface sections remain usable if the reply has no page break.
+- Cisco IOS and IOS-XE recognise more port states, private VLAN layouts, wrapped MAC lists, active bundle members and software and model details. Neighbour details retain more of the reported device name, remote port, platform and capabilities.
+- HP/Aruba matches port and trunk names across commands regardless of capitalisation. Trunk health includes down members. Conflicting membership stays blank. A MAC with no reported entry type is no longer labelled dynamic. LLDP retains more visible port and device names.
+- Ruckus and Brocade FastIron recognise shorter port numbers and wrapped member lists. Comma-separated ports remain supported. Live prefers the switch's reported members over a partial configuration. It warns about repeated physical ports or shifted columns and avoids using a MAC's age as its type. A command echo or a port name containing the switch name no longer ends a reply early.
+
+### Address imports and AV checks
+
+- Invalid IP and MAC cells are skipped. Merging files keeps track of address changes and uncertain assignments. Selecting reservations no longer brings back an expired lease explicitly marked as unreserved.
+- DHCP imports handle quoted names, short rows with optional fields, more line endings and unfamiliar status text. Live flags files with more values than headings to help catch shifted lease details.
+- AV checks keep querier addresses, snooping state and fast leave settings with the right VLAN. Live recognises more multicast groups, router ports and policy names. It withholds conclusions when it cannot confirm a member’s allowed VLANs, switch participation or the HP priority settings.
+
+### Using the app
+
+- Failed starts no longer leave polling, export or update controls busy. A new AV poll clears stale row status. The vendor selector announces its current choice.
+- Opening an editor cancels a pending close after export. The AV report, SSH key review and licences adapt when the window changes size. The raw export warning describes sensitive data that may be present even with restricted access.
+
+The Excel layout and saved poll format are unchanged. You can open v1.2.0 polls. Reopening a file cannot recover details the original poll missed. The minimum systems remain macOS 12 and Windows 10 version 1809. Checks used simulated switches. Testing on physical switches and with real Windows DHCP exports is still needed.
+
+---
+
 ## v1.2.0 (Stable) · SSH host keys, enable passwords and Cisco VLANs
 
 26 December 2026. [Download v1.2.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.2.0) for Windows x64, Apple Silicon or Intel Mac.

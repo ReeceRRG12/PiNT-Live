@@ -1,4 +1,4 @@
-# IGMP and QoS in PiNT Live v1.2.0
+# IGMP and QoS in PiNT Live v1.2.1
 
 PiNT Live can replay a complete three-switch example without any network access. The switch output is synthetic. No hardware has been checked with these new commands.
 
@@ -57,6 +57,8 @@ Live reuses LLDP, CDP/FDP and LAG membership. Check stack port naming, elected-q
 
 The standard poll checks `show privilege`. Below level 15, or if Live cannot read the level, a missing trunk setting stays unknown, including on a port channel. Live keeps explicit VLANs and skips the C9300 default for DSCP preservation. Restricted command views can hide lines even at level 15.
 
+Live recognises both `P` and `bndl` as active membership. If the summary is unavailable, a configured member does not establish its own default allowed VLAN list. An explicit list on an independent trunk is still usable.
+
 Check member flags, VLAN pruning and the actual policy direction. The wired default is inferred only for a recognised C9300 running 17.12.x with level 15, a complete configuration and no overriding evidence. On that platform, verify the physical EtherChannel members. Other models can have different binding rules. See [Cisco's EtherChannel restrictions](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/qos/b_1712_qos_9300_cg.pdf#page=46) and [wired trust defaults](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/qos/b_1712_qos_9300_cg.pdf#page=75).
 
 Simple DSCP classes, identity mappings, attached service policies and a single static source template are recognised. Nested policies, dynamic bindings, ACLs, table maps and hardware-specific IOS-XE queues require manual verification. Legacy MLS commands can be unavailable. The configured query interval in local querier detail is not a measured interval from the elected device.
@@ -65,7 +67,7 @@ Simple DSCP classes, identity mappings, attached service policies and a single s
 
 `show ip igmp`, `show ip igmp config`, `show qos type-of-service`, `show qos queue-config`, `show bandwidth output`, `show lldp info remote-device`.
 
-This covers ProVision / ArubaOS-Switch, excluding CX. Confirm truncated LLDP identities, IGMPv3 ports, source-port and VLAN classifier precedence, and per-model queue layouts. Diff-services and 802.1p queue tables document settings. They cannot prove on-wire classification. The automatic single-client optimisation is distinguished from forced fast leave. See [Aruba's multicast guide](https://www.arubanetworks.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M%26F%20Multicasting%20and%20Routing%20Guide%20for%20AOS-S%2016.11.pdf#page=13).
+This covers ProVision / ArubaOS-Switch, excluding CX. A partial priority table alone cannot confirm that all three AV markings are preserved. Confirm truncated LLDP identities, IGMPv3 ports, source-port and VLAN classifier precedence, and per-model queue layouts. Diff-services and 802.1p queue tables document settings. They cannot prove on-wire classification. The automatic single-client optimisation is distinguished from forced fast leave. See [Aruba's multicast guide](https://www.arubanetworks.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M%26F%20Multicasting%20and%20Routing%20Guide%20for%20AOS-S%2016.11.pdf#page=13).
 
 ## Field validation
 

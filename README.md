@@ -228,7 +228,9 @@ pint_live/
 
 ## 🚧 Status
 
-**v1.2.0 is stable.** SSH identity, enable handling, restricted Cisco replies and AV findings have been checked with simulated switches. Ruckus, HP/Aruba Operator and restricted Cisco logins still need field checks. See the [release notes](RELEASE_NOTES.md).
+**v1.2.1 is awaiting approval.** This branch protects earlier workbooks and saved polls if a write fails. It improves switch and address matching and skips misleading changes when replies are incomplete. See the [draft release notes](RELEASE_NOTES.md).
+
+**v1.2.0 is the current download.** Ruckus, HP/Aruba Operator and restricted Cisco logins still need field checks.
 
 ---
 
