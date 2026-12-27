@@ -35,3 +35,11 @@ class FastIronPortsTests(unittest.TestCase):
         ruckus._parse_interfaces("1/1/7 Up Forward Full 1G extra None Yes 42 0 0200.0000.0001", data)
         self.assertFalse(data.interfaces)
         self.assertTrue(data.warnings)
+
+    def test_comma_separated_ethernet_members_keep_their_boundaries(self):
+        listed = "ethe 1/1/1,1/1/2, ethe 1/1/4 to 1/1/5"
+        self.assertEqual(ruckus._parse_port_list(listed), ["1/1/1", "1/1/2", "1/1/4", "1/1/5"])
+        self.assertEqual(ruckus._parse_port_list("ethe 7, ethe 8x, lag 4"), ["7"])
+        data = ParsedSwitchData("lab")
+        ruckus._parse_lag_output('=== LAG "A" ID 6 (dynamic deployed) ===\nPorts: 1/1/1,\n   1/1/2,1/1/4', data)
+        self.assertEqual(data.lags[0].members, ["1/1/1", "1/1/2", "1/1/4"])

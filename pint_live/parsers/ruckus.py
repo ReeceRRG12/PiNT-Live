@@ -168,7 +168,7 @@ def _parse_port_list(line: str) -> list[str]:
     """Extract all port IDs from a tagged/untagged line, expanding ranges."""
     ports = []
     # Short port IDs need an Ethernet prefix to distinguish LAG numbers.
-    for match in _PORT_LIST_RE.finditer(line):
+    for match in _PORT_LIST_RE.finditer(line.replace(",", " ")):
         start, end = match[1] or match[2], match[3]
         if end is None or start.count("/") == end.count("/"):
             ports.extend(_expand_port_range(start, end))
@@ -192,9 +192,11 @@ def _parse_lag_output(output: str, data: ParsedSwitchData) -> None:
 
     for line in output.splitlines():
         stripped = line.strip().lstrip("- ").strip()
-        if wrapped_ports and line[:1].isspace() and re.fullmatch(r"\d+/\d+/\d+(?:\s+\d+/\d+/\d+)*", stripped):
-            current.members.extend(p for p in stripped.split() if p not in current.members)
-            continue
+        if wrapped_ports and line[:1].isspace():
+            continuation = stripped.replace(",", " ").strip()
+            if re.fullmatch(r"\d+/\d+/\d+(?:\s+\d+/\d+/\d+)*", continuation):
+                current.members.extend(p for p in continuation.split() if p not in current.members)
+                continue
         wrapped_ports = False
         header = _LAG_SHOW_HDR_RE.match(stripped)
         if header:
