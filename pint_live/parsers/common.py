@@ -13,6 +13,16 @@ _ANY_MAC_RE = re.compile(
 )
 
 
+def paged(output: str) -> bool:
+    """Match a standalone pager prompt with CR, LF or CRLF line endings."""
+    return any(re.fullmatch(r"--\s*more\s*--", line.strip(), re.I) for line in output.splitlines())
+
+
+def complete_table(output: str) -> str:
+    """Retain paged text for warnings and raw export only."""
+    return "" if paged(output) else output
+
+
 def interface_numbers(first: str, last: str) -> range:
     """Expand a port or LAG range without allocating an arbitrary number of rows."""
     # Even a full module fits comfortably. Ignore implausible spans in bad replies.

@@ -4,7 +4,7 @@ import re
 from typing import Optional
 
 from pint_live.models import InterfaceEntry, LagEntry, MacEntry, NeighborEntry, VlanEntry, ParsedSwitchData
-from pint_live.parsers.common import interface_numbers, unread_macs
+from pint_live.parsers.common import complete_table, interface_numbers, unread_macs
 
 
 # ---------------------------------------------------------------------------
@@ -503,16 +503,20 @@ def _parse_fdp_neighbors(output: str, data: ParsedSwitchData) -> None:
 def parse(raw) -> ParsedSwitchData:
     """Parse a RawSwitchData object into structured ParsedSwitchData."""
     data = ParsedSwitchData(host=raw.host)
-    _parse_version(raw.version_output, data)
-    _parse_interfaces(raw.interfaces_output, data)
-    _parse_mac_table(raw.mac_table_output, data)
-    _parse_lag_output(getattr(raw, "lag_output", ""), data)
-    _parse_lag_config(raw.running_config_output, data)
-    _parse_lag_interfaces(raw.interfaces_output, data)
-    excluded = _parse_running_config(raw.running_config_output, data)
-    _parse_neighbors(getattr(raw, "lldp_neighbors_output", ""), "LLDP", data)
-    _parse_fdp_neighbors(getattr(raw, "cdp_neighbors_output", ""), data)
-    _enrich_vlans(data, excluded)
+    _parse_version(complete_table(raw.version_output), data)
+    _parse_interfaces(complete_table(raw.interfaces_output), data)
+    _parse_mac_table(complete_table(raw.mac_table_output), data)
+    _parse_lag_output(complete_table(getattr(raw, "lag_output", "")), data)
+    config = complete_table(raw.running_config_output)
+    _parse_lag_config(config, data)
+    _parse_lag_interfaces(complete_table(raw.interfaces_output), data)
+    excluded = _parse_running_config(config, data)
+    _parse_neighbors(complete_table(getattr(raw, "lldp_neighbors_output", "")), "LLDP", data)
+    _parse_fdp_neighbors(complete_table(getattr(raw, "cdp_neighbors_output", "")), data)
+    # A discarded page may have contained an exclusion or a tagged PVID.
+    # Retain the observed PVID, but do not infer untagged membership from it.
+    if config == raw.running_config_output:
+        _enrich_vlans(data, excluded)
     data.raw_outputs = {
         "show version": raw.version_output,
         "show interfaces brief": raw.interfaces_output,

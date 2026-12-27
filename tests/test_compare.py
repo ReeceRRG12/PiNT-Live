@@ -301,6 +301,7 @@ class UnknownTests(unittest.TestCase):
         def read(config, access):
             switch = cisco_ios.parse(cisco_raw.RawSwitchData(
                 "192.0.2.1", running_config_output=config, privilege_output="Current privilege level is 15",
+                version_output="Lab uptime is 1 day", vlans_output="42 VLAN0042 active", mac_table_output="Total entries 0",
                 interfaces_output=f"Gi1/0/1 connected trunk full 1000\nGi1/0/2 connected {access} full 1000\n",
             ))
             switch.warnings += collection_warnings(switch.raw_outputs)
@@ -368,6 +369,7 @@ class UnknownTests(unittest.TestCase):
         def read(config, suffix=""):
             switch = hp_aruba.parse(hp_raw.RawSwitchData(
                 "192.0.2.1", running_config_output=config,
+                system_output="System Name : Lab", mac_table_output="MAC Address  Located on Port",
                 interfaces_output=f"1/28{suffix} SFP+SR | No Yes Up 10GigFD\n3/28 SFP+SR | No Yes Up 10GigFD\n",
             ))
             switch.warnings += collection_warnings(switch.raw_outputs)

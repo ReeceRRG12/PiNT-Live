@@ -4,7 +4,7 @@ import re
 from typing import Optional
 
 from pint_live.models import InterfaceEntry, MacEntry, VlanEntry, ParsedSwitchData
-from pint_live.parsers.common import unread_macs
+from pint_live.parsers.common import complete_table, unread_macs
 
 
 # ---------------------------------------------------------------------------
@@ -450,10 +450,10 @@ def _parse_running_config(output: str, data: ParsedSwitchData, *, allow_defaults
 def parse(raw) -> ParsedSwitchData:
     """Parse a Cisco IOS RawSwitchData into structured ParsedSwitchData."""
     data = ParsedSwitchData(host=raw.host)
-    _parse_version(raw.version_output, data)
-    _parse_interfaces(raw.interfaces_output, data)
-    _parse_mac_table(raw.mac_table_output, data)
-    _parse_vlans(getattr(raw, "vlans_output", ""), data)
+    _parse_version(complete_table(raw.version_output), data)
+    _parse_interfaces(complete_table(raw.interfaces_output), data)
+    _parse_mac_table(complete_table(raw.mac_table_output), data)
+    _parse_vlans(complete_table(getattr(raw, "vlans_output", "")), data)
     data.raw_outputs = {
         "show version": raw.version_output,
         "show interfaces status": raw.interfaces_output,
@@ -466,5 +466,5 @@ def parse(raw) -> ParsedSwitchData:
     if level != 15:
         reason = "privilege level unknown" if level is None else f"privilege level {level}"
         data.warnings.append(f"show running-config may hide settings ({reason})")
-    _parse_running_config(raw.running_config_output, data, allow_defaults=level == 15)
+    _parse_running_config(complete_table(raw.running_config_output), data, allow_defaults=level == 15)
     return data

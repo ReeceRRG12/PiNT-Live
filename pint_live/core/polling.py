@@ -14,6 +14,7 @@ from pint_live.core.enable import EnableError
 from pint_live.core.host_keys import HostKeyError, KeyReview
 from pint_live.core.session import SwitchTarget
 from pint_live.models import ParsedSwitchData
+from pint_live.parsers.common import paged
 
 
 class PollCancelled(Exception):
@@ -53,9 +54,14 @@ def collection_warnings(raw_outputs: dict[str, str]) -> list[str]:
     warnings = []
     for command, output in raw_outputs.items():
         lines = [line.strip() for line in output.splitlines() if line.strip()]
-        if len(lines) <= 6 and any(_REFUSED_RE.search(line) for line in lines):
+        if paged(output):
+            warnings.append(f"{command} stopped at a page break")
+        elif len(lines) <= 6 and any(_REFUSED_RE.search(line) for line in lines):
             warnings.append(f"{command} was refused")
-        elif command == "show running-config" and not lines:
+        elif not lines and command in {
+            "show running-config", "show version", "show system", "show vlan brief",
+            "show mac address-table", "show mac-address",
+        }:
             warnings.append(f"{command} returned nothing")
         elif (command == "show running-config" and "end" not in lines
                 and any(line.startswith("Current configuration") for line in lines)):

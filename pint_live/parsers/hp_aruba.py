@@ -4,7 +4,7 @@ import re
 from typing import Optional
 
 from pint_live.models import InterfaceEntry, LagEntry, MacEntry, VlanEntry, ParsedSwitchData
-from pint_live.parsers.common import interface_numbers, unread_macs
+from pint_live.parsers.common import complete_table, interface_numbers, unread_macs
 
 
 # ---------------------------------------------------------------------------
@@ -358,13 +358,14 @@ def _enrich_interfaces(data: ParsedSwitchData) -> None:
 def parse(raw) -> ParsedSwitchData:
     """Parse an HP/Aruba RawSwitchData into structured ParsedSwitchData."""
     data = ParsedSwitchData(host=raw.host)
-    _parse_system(raw.system_output, data)
-    _parse_interfaces(raw.interfaces_output, data)
-    _parse_mac_table(raw.mac_table_output, data)
-    _parse_trunk_config(raw.running_config_output, data)
+    _parse_system(complete_table(raw.system_output), data)
+    _parse_interfaces(complete_table(raw.interfaces_output), data)
+    _parse_mac_table(complete_table(raw.mac_table_output), data)
+    config = complete_table(raw.running_config_output)
+    _parse_trunk_config(config, data)
     # Match interface names against physical ports, e.g. 1/28 rather than 1/28-Trk1.
     add_trunks(data, hp=True)
-    _parse_running_config(raw.running_config_output, data)
+    _parse_running_config(config, data)
     _enrich_interfaces(data)
     data.raw_outputs = {
         "show system": raw.system_output,

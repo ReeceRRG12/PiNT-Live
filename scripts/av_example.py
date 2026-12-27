@@ -130,7 +130,7 @@ def booth(healthy):
     return {
         "show system": "System Name : BOOTH\nModel : Aruba 2930F\nSoftware revision : WC.16.10.0012",
         "show interfaces brief": "\n".join(f"{port} 1000T | No Yes Up 1000FDx 1000FDx" for port in ("1", "2")),
-        "show mac-address": "",
+        "show mac-address": "MAC Address  Located on Port",
         "show running-config": f"""qos type-of-service diff-services
 vlan 20
    name "Audio"
