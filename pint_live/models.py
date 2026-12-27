@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import cached_property
 from typing import Optional
 
 from pint_live import __version__
@@ -91,6 +92,11 @@ class ParsedSwitchData:
     warnings: list[str] = field(default_factory=list)   # why data may be incomplete
 
     av: Evidence = field(default_factory=Evidence)
+
+    @cached_property
+    def vlan_names(self) -> dict[str, str]:
+        """Share the label index across rows of this poll without saving it."""
+        return {v.vlan_id: v.name for v in self.vlans}
 
     @property
     def ports_and_lags(self) -> list[InterfaceEntry]:

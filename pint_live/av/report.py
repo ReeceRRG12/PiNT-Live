@@ -121,7 +121,9 @@ def _fast_leave(report, vid, ends, local, defaults):
         if not end.up or not end.carries(vid):
             continue
         ports = {port_key(r.entry.port) for r in end.rows} | {port_key(end.port)}
-        active = local.observed_fast_leave or defaults.observed_fast_leave
+        active = local.observed_fast_leave
+        if not active and not local.fast_leave:
+            active = defaults.observed_fast_leave
         setting = local.fast_leave or defaults.fast_leave
         observed = ports.intersection(map(port_key, local.observed_fast_ports + defaults.observed_fast_ports))
         configured = ports.intersection(map(port_key, local.fast_ports + defaults.fast_ports))
@@ -195,7 +197,7 @@ def analyse(poll: Poll) -> Report:
         by_switch[id(end.switch)].append(end)
 
     sites = defaultdict(list)
-    uncertain_membership = bool(poll.unpolled)
+    uncertain_membership = set(vlans) if poll.unpolled else set()
     for switch in poll.switches:
         label = name(switch)
         av = switch.av
@@ -218,9 +220,10 @@ def analyse(poll: Poll) -> Report:
         known = {v.vlan_id for v in switch.vlans} | (set(av.igmp) - {"*"})
         carried = {v: {end for end in local_ends if end.carries(v)} for v in vlans}
         known.update(v for v, ports in carried.items() if ports)
-        if (not known or not av.vendor
-                or any("show running-config" in gap for gap in gaps + switch.warnings)):
-            uncertain_membership = True
+        if not av.vendor or any(gap.startswith("show running-config") for gap in gaps + switch.warnings):
+            uncertain_membership.update(vlans)
+        elif not known or any(gap.startswith("show vlan brief") for gap in gaps + switch.warnings):
+            uncertain_membership.update(set(vlans) - known)
         defaults = av.igmp.get("*", Igmp())
         for vid in sorted(known or {"Unknown"}, key=lambda v: (len(v), v)):
             local = av.igmp.get(vid, Igmp())
@@ -261,7 +264,7 @@ def analyse(poll: Poll) -> Report:
                     "DSCP treatment along the inter-switch path is unknown.",
                     "Check neighbour discovery, trunk VLANs and LAG membership on the selected switches.",
                 ))
-            _multicast(report, vid, sites[vid], vid in poll.expect_querier, uncertain_membership)
+            _multicast(report, vid, sites[vid], vid in poll.expect_querier, vid in uncertain_membership)
         elif poll.switches:
             labels = "\n".join(name(s) for s in poll.switches)
             report.coverage(labels + " · ports unknown", vid, "No evidence of this AV VLAN in the poll.")

@@ -341,6 +341,8 @@ def _parse_running_config(output: str, data: ParsedSwitchData, *, allow_defaults
             continue
         if current_intf is None:
             continue
+        if re.match(r"channel-group\s+\d+\b", stripped, re.I):
+            intf_config[current_intf]["member"] = True
         am = _ACCESS_RE.search(stripped)
         if am:
             intf_config[current_intf]["access"] = am.group(1)
@@ -354,18 +356,8 @@ def _parse_running_config(output: str, data: ParsedSwitchData, *, allow_defaults
             intf_config[current_intf]["native"] = nm.group(1)
         alm = _ALLOWED_RE.search(stripped)
         if alm:
-            cfg = intf_config[current_intf]
-            if alm.group(1) and alm.group(2) is None:
-                cfg["allowed"] = set(_ALL_VLANS)
-            elif not alm.group(1) and alm.group(2):
-                try:
-                    cfg["allowed"] = _apply_allowed_vlans(
-                        cfg.get("allowed", _ALL_VLANS if allow_defaults else None), alm.group(2),
-                    )
-                except ValueError:
-                    # A malformed/truncated line must not discard port data
-                    # or replace a previously recognised allowed-VLAN list.
-                    cfg["allowed_unreadable"] = True
+            # channel-group may occur later. Defer modifiers until membership is known.
+            intf_config[current_intf].setdefault("allowed_commands", []).append(alm.groups())
         dm = _DESC_RE.match(line)
         if dm:
             intf_config[current_intf]["description"] = dm.group(1).strip()
@@ -385,8 +377,19 @@ def _parse_running_config(output: str, data: ParsedSwitchData, *, allow_defaults
         # a later "allowed vlan add". Use only complete interface blocks.
         if intf.tag == "Yes" and intf.port == current_intf:
             continue
+        default_list = _ALL_VLANS if allow_defaults and not cfg.get("member") else None
+        for negate, expression in cfg.get("allowed_commands", ()):
+            if negate and expression is None:
+                cfg["allowed"] = set(_ALL_VLANS)
+            elif not negate and expression:
+                try:
+                    cfg["allowed"] = _apply_allowed_vlans(cfg.get("allowed", default_list), expression)
+                except ValueError:
+                    # A damaged modifier cannot establish a default allowed list.
+                    cfg["allowed_unreadable"] = True
         # IOS omits default trunk settings from a complete configuration.
-        if allow_defaults and intf.tag == "Yes" and intf.port in intf_config:
+        # A member may inherit Po settings. Do not replace those with trunk defaults.
+        if allow_defaults and intf.tag == "Yes" and intf.port in intf_config and not cfg.get("member"):
             cfg.setdefault("native", "1")
             if not cfg.get("allowed_unreadable"):
                 cfg.setdefault("allowed", set(_ALL_VLANS))

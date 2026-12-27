@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from pint_live.models import InterfaceEntry, LagEntry, ParsedSwitchData, Poll, UnpolledSwitch
 from pint_live.parsers.hp_aruba import firmware_revision
+from pint_live.port_rows import vlan_labels
 
 
 COMPARED    = "Compared"
@@ -386,8 +387,8 @@ def _compare_vlans(
             and _vlan_known(new, after, versions[1], tagged=False)):
         found.add("Untagged VLAN", old.untagged_vlan, new.untagged_vlan)
 
-    old_scope, old_tags = _tagged(old.tagged_vlans)
-    new_scope, new_tags = _tagged(new.tagged_vlans)
+    old_scope, old_tags = _tagged(old.tagged_vlans, before.vlan_names)
+    new_scope, new_tags = _tagged(new.tagged_vlans, after.vlan_names)
     if ((old_scope, old_tags.keys()) != (new_scope, new_tags.keys())
             and _vlan_known(old, before, versions[0], tagged=True)
             and _vlan_known(new, after, versions[1], tagged=True)):
@@ -406,21 +407,19 @@ def _compare_vlans(
 
 # ── Per-port lookups ───────────────────────────────────────────────────────
 
-_TAGGED_RE = re.compile(r"(\d+)(?: \((.*?)\))?(?=, \d|$)")
-
 
 def _vlan_label(vlan_id: str, name: str) -> str:
     return f"{vlan_id} ({name})" if name else vlan_id
 
 
-def _tagged(text: str) -> tuple[str, dict[str, str]]:
+def _tagged(text: str, names: dict[str, str]) -> tuple[str, dict[str, str]]:
     """Split a tagged VLAN list into IDs and labels.
 
     Cisco trunks can also read 'All (1-4094)' or 'All except 5, 6', which the
     first value returned identifies.
     """
     scope = next((words for words in ("All except", "All") if text.startswith(words)), "")
-    return scope, {found.group(1): found.group(0) for found in _TAGGED_RE.finditer(text)}
+    return scope, vlan_labels(text, names)
 
 
 def _macs(switch: ParsedSwitchData) -> dict[str, dict[str, None]]:

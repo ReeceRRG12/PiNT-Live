@@ -196,6 +196,7 @@ def _global_qos(lines: list[str], output: str, queues: dict[str, str], evidence:
     # on the wire. In particular, a configured map alone never enables ToS.
     qos = Qos()
     priorities, remarks = {}, {}
+    incomplete_table = False
     ambiguous = False
     for line in lines:
         if line == "qos type-of-service diff-services":
@@ -226,6 +227,7 @@ def _global_qos(lines: list[str], output: str, queues: dict[str, str], evidence:
             if not table:
                 evidence.gaps.append("show qos type-of-service codepoints unknown")
                 ambiguous = True
+            incomplete_table = not {34, 46, 56}.issubset(int(row[0], 2) for row in table)
             for raw, replacement, priority in table:
                 code = int(raw, 2)
                 priorities[code] = priority
@@ -261,6 +263,10 @@ def _global_qos(lines: list[str], output: str, queues: dict[str, str], evidence:
                     break
     elif remarks or qos.trust:
         qos.handling, qos.reason = "unknown", "Active DSCP classification unconfirmed"
+    if incomplete_table and qos.handling == "preserve":
+        qos.handling = "unknown"
+        qos.reason = "show qos type-of-service omitted AV codepoints"
+        evidence.gaps.append(qos.reason)
     if qos != Qos():
         evidence.qos["*"] = qos
 

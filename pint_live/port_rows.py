@@ -12,7 +12,35 @@ from pint_live.models import InterfaceEntry, LagEntry, MacEntry, NeighborEntry, 
 UP, DOWN, DISABLED = "up", "down", "disabled"
 
 _MAC_SEPARATORS = str.maketrans("", "", ":.-")
-_VLAN_NUMBER = re.compile(r"(?:^|, |except )(\d+)(?= \(|,|$)")       # as in "20 (VOICE), 30 (GUEST)"
+_VLAN_ID = re.compile(r"[0-9]{1,4}(?= \(|,|$)")
+
+
+def vlan_labels(text: str, names: dict[str, str]) -> dict[str, str]:
+    """Keep complete labels, even when a VLAN name contains commas or brackets."""
+    labels = {}
+    position = len("All except ") if text.startswith("All except ") else 0
+    while match := _VLAN_ID.match(text, position):
+        vid = match[0]
+        end = match.end()
+        if text.startswith(" (", end):
+            name = names.get(vid)
+            if name and text.startswith(f" ({name})", end):
+                end += len(name) + 3
+            else:
+                # Older polls can have a label without the matching inventory.
+                depth = 0
+                for end in range(end + 2, len(text) + 1):
+                    if text[end - 1] == "(":
+                        depth += 1
+                    elif text[end - 1] == ")":
+                        depth -= 1
+                        if depth == 0:
+                            break
+        if end < len(text) and not text.startswith(", ", end):
+            break
+        labels[vid] = text[position:end]
+        position = end + 2
+    return labels
 
 
 def link_state(link: str) -> str:
@@ -60,11 +88,8 @@ class PortRow:
         switch, entry = self.switch, self.entry
         parts = [
             switch.hostname, switch.host, switch.model, switch.firmware,
-            entry.port, entry.link, entry.speed, entry.duplex, entry.untagged_vlan,
-            entry.tagged_vlans, entry.description,
+            entry.port, entry.link, entry.speed, entry.duplex, entry.description,
         ]
-        if entry.voice_vlan:
-            parts.append(f"Voice VLAN {entry.voice_vlan}")
         parts += map(self._about, self.devices)
         for lag in filter(None, (self.lag, self.member_of)):
             parts += [f"LAG {lag.lag_id}", lag.name]
@@ -72,25 +97,33 @@ class PortRow:
             parts += [neighbour.device_id, neighbour.management_ip, neighbour.remote_port, neighbour.platform]
         return _fold("\n".join(parts))
 
+    @cached_property
+    def _vlan_text(self) -> str:
+        entry = self.entry
+        voice = f"Voice VLAN {entry.voice_vlan}" if entry.voice_vlan else ""
+        return _fold("\n".join((entry.untagged_vlan, entry.tagged_vlans, voice)))
+
     def _in_vlan(self, number: str) -> bool:
         untagged, tagged = self.entry.untagged_vlan, self.entry.tagged_vlans
         # "All except" lists the ones it leaves out.
-        return number in _VLAN_NUMBER.findall(untagged) or (number in _VLAN_NUMBER.findall(tagged)) != tagged.startswith("All")
+        names = self.switch.vlan_names
+        if number == "4095" and number in names:
+            # FastIron can explicitly assign 4095. IOS All stops at 4094.
+            return number in vlan_labels(untagged, names) or (
+                not tagged.startswith("All") and number in vlan_labels(tagged, names)
+            )
+        if len(number) > 4 or not 1 <= int(number) <= 4094:
+            return False
+        if any(number in vlan_labels(value, names) for value in (untagged, self.entry.voice_vlan or "")):
+            return True
+        return (number in vlan_labels(tagged, names)) != tagged.startswith("All")
 
     @cached_property
     def _carriage(self):
         """Read the IDs, ignoring commas and digits in parenthesised VLAN names."""
         entry = self.entry
         text = entry.tagged_vlans
-        ids = set()
-        depth = 0
-        for token in re.finditer(r"[()]|(?:^|, |except )([0-9]{1,4})(?= \(|,|$)", text):
-            if token[0] == "(":
-                depth += 1
-            elif token[0] == ")":
-                depth -= 1
-            elif depth == 0:
-                ids.add(token[1])
+        ids = set(vlan_labels(text, self.switch.vlan_names))
         # Native VLANs can be pruned on IOS. An empty allowed list on a
         # trunk with an incomplete configuration is not evidence of carriage.
         # A port channel loses its tag flag, but only access ports have a
@@ -119,7 +152,7 @@ class PortRow:
             return re.search(rf"\b{term}\b", self._text) is not None or kind == "vlan" and self._in_vlan(number)
         if term == "vlan" and (self.entry.untagged_vlan or self.entry.tagged_vlans or self.entry.voice_vlan):
             return True
-        return term in self._text or any(has_mac(mac, term) for mac in self.devices)
+        return term in self._text or term in self._vlan_text or any(has_mac(mac, term) for mac in self.devices)
 
     def matches(self, query: str) -> bool:
         """Whether every word is found somewhere on the port or its switch."""
