@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from ipaddress import ip_address
 from pathlib import Path
 
 from openpyxl import load_workbook
@@ -38,9 +39,16 @@ def mac_cell_text(value) -> str:
 
     Excel stores one made only of digits as a number and drops its leading zeros.
     """
-    if isinstance(value, (int, float)) and 1_000_000 <= value < 10**12 and value == int(value):
-        return f"{int(value):012d}"
-    return "" if value is None else str(value).strip()
+    if isinstance(value, (int, float)):
+        if 1_000_000 <= value < 10**12 and value == int(value):
+            return f"{int(value):012d}"
+        return ""
+    text = "" if value is None else str(value).strip()
+    # Punctuation stripping must not turn a negative or fractional number
+    # into an address. Dotted MACs have two separators, not a decimal point.
+    if not re.fullmatch(r"[0-9a-fA-F:.\-\s]+", text) or text.startswith("-") or re.fullmatch(r"\d+\.\d+", text):
+        return ""
+    return text
 
 
 # ── Header matching ────────────────────────────────────────────────────────
@@ -101,6 +109,8 @@ class ArpTable:
     entries: list[ArpEntry] = field(default_factory=list)
     _by_mac: dict[str, ArpEntry] = field(default_factory=dict, repr=False)
 
+    _assignment_reset: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
+
     def __post_init__(self) -> None:
         self._by_mac = {}
         self._merge_entries(self.entries)
@@ -118,10 +128,12 @@ class ArpTable:
         earlier ones on MAC collision, but a blank hostname never overwrites
         a populated one. Assignment evidence is retained only for the same IP;
         a reservation takes precedence over an ordinary lease for that binding."""
-        self._merge_entries(other.entries)
+        self._merge_entries(other.entries, other._assignment_reset)
         self.source_paths = list(dict.fromkeys(self.source_paths + other.source_paths))
 
-    def _merge_entries(self, entries: list[ArpEntry]) -> None:
+    def _merge_entries(self, entries: list[ArpEntry], changes=()) -> None:
+        # A batch may change IP or explicitly supersede an earlier reservation.
+        self._assignment_reset.update(changes)
         for entry in entries:
             mac = normalise_mac(entry.mac)
             if not mac:
@@ -130,7 +142,11 @@ class ArpTable:
             hostname = entry.hostname or (existing.hostname if existing else "")
             assignment = normalise_assignment(entry.ip_assignment)
             uncertain = entry.assignment_uncertain
-            if existing and existing.ip == entry.ip:
+            if uncertain or assignment == "Static":
+                self._assignment_reset.add(mac)
+            if existing and existing.ip != entry.ip:
+                self._assignment_reset.add(mac)
+            elif existing and mac not in changes:
                 if assignment == "Unknown" and not uncertain:
                     assignment = existing.ip_assignment
                     uncertain = existing.assignment_uncertain
@@ -217,7 +233,10 @@ def load_arp_xlsx(path: Path) -> ArpTable:
         for row in rows:
             if not row:
                 continue
-            ip  = _cell_str(row, ip_idx)
+            try:
+                ip = str(ip_address(_cell_str(row, ip_idx)))
+            except ValueError:
+                continue
             mac = normalise_mac(mac_cell_text(row[mac_idx]) if mac_idx < len(row) else "")
             if not ip or not mac:
                 continue

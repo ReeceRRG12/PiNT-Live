@@ -45,7 +45,8 @@ _RESERVATION_STATES = {"activereservation", "inactivereservation", "reservationa
 
 
 def _key(value) -> str:
-    return re.sub(r"[^a-z0-9]", "", str(value).lower())
+    text = str(value).strip().lower()
+    return re.sub(r"[^a-z0-9]", "", text) or ("?" if text else "")
 
 
 def _value(row, columns: dict[str, int], name: str):
@@ -61,8 +62,6 @@ def _cell(row, columns: dict[str, int], name: str) -> str:
 def _mac(value, *, client_id: bool = False) -> str:
     """Accept MACs and Ethernet (01 + MAC) client IDs, never arbitrary DUIDs."""
     value = mac_cell_text(value)
-    if not re.fullmatch(r"[0-9a-fA-F:.\-\s]+", value):
-        return ""
     compact = re.sub(r"[:.\-\s]", "", value).lower()
     if client_id and len(compact) == 14 and compact.startswith("01"):
         compact = compact[2:]
@@ -103,7 +102,9 @@ def _assignment(row, columns: dict[str, int], default: str) -> tuple[str, bool, 
         uncertain = True
 
     # A reservation can be inactive but remains an intentional MAC/IP binding.
-    is_reservation = "DHCP reserved" in evidence or (not evidence and default == "DHCP reserved")
+    is_reservation = "DHCP reserved" in evidence or (
+        not evidence and not reserved_false and default == "DHCP reserved"
+    )
     inactive = state in _INACTIVE_STATES or expiry in _INACTIVE_STATES
     if inactive and not is_reservation:
         return "Unknown", True, False
@@ -137,6 +138,8 @@ def _table_from_rows(rows, path: Path, default: str) -> ArpTable:
 
     entries = []
     for row in rows:
+        if any(value not in (None, "") for value in row[len(header):]):
+            raise DhcpLoadError("More values than headings. Check the separators and quotes in the export.")
         ip = _cell(row, columns, "ip")
         try:
             ip = str(ipaddress.ip_address(ip))
@@ -177,11 +180,19 @@ def _text_rows(path: Path):
     text = "".join(lines)
     if not text.strip():
         raise DhcpLoadError(f"DHCP export is empty. {_EXPORT_HINT}")
+    # A delimiter that occurs only inside a hostname must not override
+    # an unambiguous header, including with CR-only record separators.
+    header = lines[0].rstrip("\r\n")
+    separators = "".join(s for s in ",;\t" if s in header)
     try:
-        dialect = csv.Sniffer().sniff(text[:8192], delimiters=",;\t")
+        # Use the body to recognise quote style and spaces after separators.
+        dialect = csv.Sniffer().sniff(text[:8192], delimiters=separators if len(separators) == 1 else ",;\t")
     except csv.Error:
-        raise DhcpLoadError(f"Could not recognise a comma, semicolon or tab-separated export. {_EXPORT_HINT}")
-    return csv.reader(io.StringIO(text), dialect=dialect, strict=True)
+        try:
+            dialect = csv.Sniffer().sniff(header, delimiters=",;\t")
+        except csv.Error:
+            raise DhcpLoadError(f"Could not recognise a comma, semicolon or tab-separated export. {_EXPORT_HINT}")
+    return csv.reader(io.StringIO(text, newline=""), dialect=dialect, doublequote=True, strict=True)
 
 
 def load_dhcp_file(path: Path, *, default_assignment: str = "DHCP lease") -> ArpTable:
