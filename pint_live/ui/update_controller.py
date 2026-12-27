@@ -55,7 +55,10 @@ class UpdateController(QObject):
         if self.state not in (IDLE, AVAILABLE) or automatic and not self.automatic:
             return
         self._set(CHECKING, "Checking for updates…")
-        Thread(target=self._check, args=(automatic,), daemon=True).start()
+        try:
+            Thread(target=self._check, args=(automatic,), daemon=True).start()
+        except RuntimeError:
+            self._on_checked("Could not start the update check. Try again.", automatic)
 
     def _check(self, automatic: bool) -> None:
         try:
@@ -82,7 +85,10 @@ class UpdateController(QObject):
         self.received = 0
         self._set(DOWNLOADING)
         # Not a daemon, so closing the app lets it clear up its unfinished file.
-        Thread(target=self._download, args=(self.release, folder, self._stop), daemon=False).start()
+        try:
+            Thread(target=self._download, args=(self.release, folder, self._stop), daemon=False).start()
+        except RuntimeError:
+            self._set(AVAILABLE, "Could not start the download. Try again.", problem=True)
 
     def _download(self, release: Release, folder: Path, stop: Event) -> None:
         percent = -1

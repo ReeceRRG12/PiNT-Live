@@ -21,7 +21,7 @@ from pint_live import __version__, update_settings
 from pint_live.arp import ArpTable, load_arp_xlsx_many
 from pint_live.compare import compare_polls
 from pint_live.core.host_keys import HostKeyError, KeyReview, save_approved
-from pint_live.core.polling import friendly_poll_error, run_poll
+from pint_live.core.polling import Stage, friendly_poll_error, run_poll
 from pint_live.core.session import open_session
 from pint_live.core.workspace import Workspace
 from pint_live.dhcp import load_dhcp_many
@@ -342,10 +342,17 @@ class MainWindow(QWidget):
             self.results.clear_filters()
             self.results.show_results(polling=True)
             self.comparison.reset(False)
-        self.switches.start([job["row_id"] for job in jobs])
+        self.switches.start([job["row_id"] for job in jobs], retry=retry)
         self._show_progress()
         self._show_state()
-        threading.Thread(target=self._poll_worker, args=(jobs, self.space.at_once), daemon=True).start()
+        try:
+            threading.Thread(target=self._poll_worker, args=(jobs, self.space.at_once), daemon=True).start()
+        except RuntimeError:
+            reason = "Could not start the poll. Retry when the computer is less busy."
+            failures = {job["row_id"]: (None, reason) for job in jobs}
+            for row_id in failures:
+                self.switches.show_stage(row_id, Stage.FAILED, reason)
+            self._on_polled(failures, False)
 
     def _poll_worker(self, jobs: list[dict], at_once: int) -> None:
         reviews = {}
@@ -573,7 +580,7 @@ class MainWindow(QWidget):
             return
         if raw and not dialogs.ask(
             self, "Include raw CLI output?",
-            "It contains each switch's complete running configuration, which may hold password hashes, SNMP "
+            "Raw output may include running configurations, password hashes, SNMP "
             "communities, usernames, IP addresses and other sensitive client data.", "Include it", danger=True,
         ):
             return
@@ -588,7 +595,11 @@ class MainWindow(QWidget):
         snapshot = self.space.poll if self.space.av_vlans else self.exporting
         self._export_thread = threading.Thread(
             target=self._export_worker, args=(snapshot, path, addresses, raw), daemon=False)
-        self._export_thread.start()
+        try:
+            self._export_thread.start()
+        except RuntimeError:
+            self._export_thread = None
+            self._on_exported(None, "Could not start the export. Please try again.")
 
     def _export_worker(self, results, path: Path, addresses: ArpTable | None, raw: bool) -> None:
         try:

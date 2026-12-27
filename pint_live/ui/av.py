@@ -75,6 +75,7 @@ class AvFindings(Form):
         body.setStretch(1, 5)
         body.setStretch(3, 4)
         area.setLayout(body)
+        self.area = area
         area.setFixedHeight(min(620, window.height() - 216))
         subtitle = (f"AV VLANs {', '.join(poll.av_vlans)}    ·    "
                     f"Querier expected on {', '.join(poll.expect_querier) or 'none'}")
@@ -86,6 +87,11 @@ class AvFindings(Form):
         self.search.searched.connect(self._fill)
         self.table.picked.connect(self._inspect)
         self._fill()
+
+    def resizeEvent(self, event):
+        self.panel.setFixedWidth(min(1040, self.width() - 56))
+        self.area.setFixedHeight(min(620, self.height() - 216))
+        super().resizeEvent(event)
 
     def _fill(self):
         query = self.search.text().strip().casefold()

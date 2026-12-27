@@ -170,7 +170,9 @@ class NewHostKeys(_KeyForm):
         entries.addStretch()
         content.setLayout(entries)
         area = scrolling(content)
-        area.setFixedHeight(min(window.height() - 244, 480, max(68, entries.sizeHint().height() + 8)))
+        self.area = area
+        self._wanted = min(480, max(68, entries.sizeHint().height() + 8))
+        area.setFixedHeight(min(window.height() - 244, self._wanted))
         super().__init__(
             window, "Verify new SSH host keys",
             "Live stopped before login. Verify each fingerprint with the device administrator. "
@@ -178,6 +180,10 @@ class NewHostKeys(_KeyForm):
             area, action="Trust and retry", width=660,
         )
         self._selection_changed()
+
+    def resizeEvent(self, event):
+        self.area.setFixedHeight(min(self.height() - 244, self._wanted))
+        super().resizeEvent(event)
 
     def _selection_changed(self):
         chosen = sum(check.isChecked() for check in self.checks.values())
@@ -235,6 +241,10 @@ class Licences(Form):
             window, "Licences", "PiNT Live is free under the MIT licence. It is built with this open-source software.",
             self.notices, action="Done", cancel="", width=720,
         )
+
+    def resizeEvent(self, event):
+        self.notices.setFixedHeight(min(560, self.height() - 230))
+        super().resizeEvent(event)
 
 
 class AddressData(Form):

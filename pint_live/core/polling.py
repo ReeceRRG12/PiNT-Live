@@ -205,7 +205,14 @@ def run_poll(
     started = []
     try:
         for thread in workers:
-            thread.start()
+            try:
+                thread.start()
+            except RuntimeError:
+                # The coordinator is already off the UI thread. Keep any
+                # started workers and their results, even at reduced capacity.
+                if not started:
+                    worker()
+                break
             started.append(thread)
     finally:
         for thread in started:

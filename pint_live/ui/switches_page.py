@@ -208,7 +208,10 @@ class SwitchesPage(QWidget):
             (self.password if self.username.text().strip() else self.username).setFocus()
         return not missing
 
-    def start(self, row_ids: list[str]) -> None:
+    def start(self, row_ids: list[str], *, retry: bool = False) -> None:
+        if not retry:
+            self._status.clear()
+            self._as_polled.clear()
         self._polling = True
         self._status.update({row_id: (WAITING, "") for row_id in row_ids})
         self._as_polled.update({switch.row_id: _identity(switch) for switch in self._space.switches if switch.row_id in row_ids})
@@ -262,7 +265,7 @@ class SwitchesPage(QWidget):
         self.av_button.setEnabled(bool(chosen))
         self._footer.setVisible(bool(self._space.switches))
         self._bulk.setVisible(bool(chosen))
-        self._set_vendor.setText("Vendor")
+        self._set_vendor.set_value("Vendor")
         self._chosen.setText(
             f"{len(chosen):,} selected" if chosen else "Double-click to edit, or select switches for an AV poll")
 

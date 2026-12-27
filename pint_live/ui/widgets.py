@@ -618,6 +618,7 @@ class Sheet(QWidget):
 
     def __init__(self, window: QWidget, width: int = 460):
         super().__init__(window)
+        self.setGeometry(window.rect())
         self._result = None
         self._loop: QEventLoop | None = None
         self.panel = QFrame()
@@ -636,6 +637,7 @@ class Sheet(QWidget):
 
     def run(self, focus: QWidget | None = None):
         window = self.parentWidget()
+        window._carry_on()
         before = QApplication.focusWidget()
         self.setGeometry(window.rect())
         window.installEventFilter(self)

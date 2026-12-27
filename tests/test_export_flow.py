@@ -197,6 +197,7 @@ class ExportFlowTests(WindowCase):
         self.window.export(True)
         self.assertFalse(self.window.exporting)
         self.assertIn("password hashes", self.ask.call_args.args[2])
+        self.assertNotIn("complete running configuration", self.ask.call_args.args[2])
         self.ask.return_value = True
         self.window.export(True)
         self.finish_export()
