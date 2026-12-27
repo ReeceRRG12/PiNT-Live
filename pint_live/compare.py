@@ -28,7 +28,12 @@ _MACS = "show mac"                   # each vendor's MAC command starts with thi
 # FastIron lists CDP neighbours with its own protocol's. Versions before 1.0.0
 # asked it for them with Cisco's command, which it refused.
 _CDP = ("show cdp neighbors detail", "show fdp neighbors detail")
-_NEIGHBOUR_COMMANDS = {"LLDP": ("show lldp neighbors detail",), "CDP": _CDP, "CDP/FDP": _CDP}
+_NEIGHBOUR_COMMANDS = {
+    "LLDP": ("show lldp neighbors detail", "show lldp info remote-device"),
+    "CDP": _CDP, "CDP/FDP": _CDP,
+}
+_BUNDLES = "show etherchannel summary"
+_AV_INVENTORY = (_BUNDLES, "show lldp", "show cdp")
 
 
 @dataclass
@@ -181,7 +186,7 @@ def _compare_switch(
 
 def _missing(switch: ParsedSwitchData, command: str | tuple[str, ...]) -> bool:
     """Whether the poll recorded that this command gave nothing usable."""
-    return any(warning.startswith(command) for warning in switch.warnings)
+    return any(warning.startswith(command) for warning in switch.warnings + switch.av.gaps)
 
 
 def _known(value: str, switch: ParsedSwitchData, *commands: str) -> bool:
@@ -225,6 +230,7 @@ def _switch_notes(before: ParsedSwitchData, after: ParsedSwitchData) -> list[str
     }
     for poll, switch in (("earlier", before), ("later", after)):
         warnings = [warning for warning in switch.warnings if warning not in routine]
+        warnings.extend(gap for gap in switch.av.gaps if gap.startswith(_AV_INVENTORY))
         if warnings:
             notes.append(
                 f"Incomplete in the {poll} poll: {'; '.join(warnings)}. "
@@ -238,10 +244,27 @@ def _compare_ports(
 ) -> None:
     old_ports = {interface.port: interface for interface in before.interfaces}
     new_ports = {interface.port: interface for interface in after.interfaces}
+    # A Cisco Po from the status table moves into lags when the optional
+    # summary succeeds. Neither representation is a new physical port.
+    vendors = {before.av.vendor, after.av.vendor}
+    old_groups = {lag.interface: lag for lag in before.lags if lag.interface}
+    new_groups = {lag.interface: lag for lag in after.lags if lag.interface}
+    if "Cisco IOS" in vendors:
+        for ports, groups in ((old_ports, old_groups), (new_ports, new_groups)):
+            for port in list(ports):
+                if re.fullmatch(r"Po\d+", port, re.I):
+                    item = ports.pop(port)
+                    groups.setdefault(port, LagEntry(
+                        port[2:], name=item.description, interface=port, pvid=item.pvid,
+                        tagged_vlans=item.tagged_vlans, untagged_vlan=item.untagged_vlan,
+                    ))
+    mixed = len(vendors) > 1 and bool(vendors & {"Cisco IOS", "HP/Aruba"})
+    if mixed:
+        result.notes.append("AV coverage differs. Extra neighbours and Cisco bundle membership are unknown")
     old_lags, new_lags = _lag_members(before), _lag_members(after)
     protocols = [
         protocol for protocol, commands in _NEIGHBOUR_COMMANDS.items()
-        if not _missing(before, commands) and not _missing(after, commands)
+        if not mixed and not _missing(before, commands) and not _missing(after, commands)
     ]
     old_seen, new_seen = _neighbours(before, protocols), _neighbours(after, protocols)
     macs_known = not _missing(before, _MACS) and not _missing(after, _MACS)
@@ -251,13 +274,15 @@ def _compare_ports(
 
     # A LAG can have its own PVID even when it has not learned any MACs.
     # Compare shared interfaces, leaving presence and link counts to physical ports.
-    old_groups = {lag.interface: lag for lag in before.lags if lag.interface}
-    new_groups = {lag.interface: lag for lag in after.lags if lag.interface}
     lag_names = {name: lag.name for name, lag in (old_groups | new_groups).items()}
     # HP trunks are called TrkN. Only Ruckus also asks for 'show lag',
     # so its lack of a warning tells us nothing about HP membership.
     hp_trunks = any(name.casefold().startswith("trk") for name in lag_names)
     lag_commands = (_CONFIG,) if hp_trunks else ("show lag", _CONFIG)
+    if "Cisco IOS" in vendors:
+        lag_commands = (_BUNDLES,)
+        if mixed:
+            old_lags, new_lags = {}, {}
     for port in dict.fromkeys([*new_ports, *old_ports, *new_macs, *old_macs, *lag_names]):
         old, new = old_ports.get(port), new_ports.get(port)
         was_macs, now_macs = old_macs.get(port, {}), new_macs.get(port, {})
@@ -278,13 +303,13 @@ def _compare_ports(
             was, now = old_seen.get(port, []), new_seen.get(port, [])
             if set(was) != set(now):
                 found.add("Neighbour", ", ".join(was), ", ".join(now))
-        elif new:
+        elif new and not _missing(before, "show interfaces "):
             found.add("Port", "Not present", f"Present, {new.link}")
-        elif old:
+        elif old and not _missing(after, "show interfaces "):
             found.add("Port", f"Present, {old.link}", "Not present")
         elif port in old_groups and port in new_groups:
             was, now = old_groups[port], new_groups[port]
-            if port.casefold().startswith("lg"):
+            if port.casefold().startswith(("lg", "po")):
                 _compare_vlans(was, now, before, after, found, versions)
             elif port.casefold().startswith("trk"):
                 _compare_description(was.name, now.name, before, after, found, versions, hp=True)
@@ -307,6 +332,8 @@ def _vlan_known(
     if not tagged and not value and _before_102(version):
         if isinstance(port, LagEntry) or (port.pvid and (port.tag.casefold() == "yes" or port.tagged_vlans)):
             return False
+    if isinstance(port, LagEntry) and port.interface.casefold().startswith("po"):
+        return bool(value)
     if isinstance(port, InterfaceEntry) and port.tag == "Yes" and not port.pvid:  # IOS trunk
         # A complete trunk always has a native VLAN and an allowed list (even "None").
         # Older polls kept partial numbers and defaults, with no record of which

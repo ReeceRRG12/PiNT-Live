@@ -49,9 +49,15 @@ _INTF_RE = re.compile(
 
 
 def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
+    incomplete = False
     for line in output.splitlines():
         m = _INTF_RE.match(line.strip())
-        if not m or m.group("lag_id"):
+        if not m:
+            if not incomplete and re.match(r"^\s*(?:\d+/\d+/\d+|lg\d+)(?:\s|$)", line, re.I):
+                data.warnings.append("show interfaces brief had an unreadable port row")
+                incomplete = True
+            continue
+        if m.group("lag_id"):
             continue
         data.interfaces.append(InterfaceEntry(
             port=m.group("port"),

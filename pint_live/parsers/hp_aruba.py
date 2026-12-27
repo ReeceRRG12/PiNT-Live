@@ -77,9 +77,13 @@ _INTF_RE = re.compile(
 
 
 def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
+    incomplete = False
     for line in output.splitlines():
         m = _INTF_RE.match(line)
         if not m:
+            if not incomplete and re.match(r"^\s*(?:[A-Za-z]*\d+)(?:/[A-Za-z]*\d+)*(?:-Trk\d+)?\*?(?:\s|$)", line, re.I):
+                data.warnings.append("show interfaces brief had an unreadable port row")
+                incomplete = True
             continue
         enabled = m.group("enabled").lower()
         link_raw = m.group("link").capitalize()

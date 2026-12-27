@@ -70,9 +70,13 @@ _INTF_RE = re.compile(
 
 
 def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
+    incomplete = False
     for line in output.splitlines():
         m = _INTF_RE.match(line.strip())
         if not m:
+            if not incomplete and re.match(r"^\s*[A-Za-z-]+\d+(?:/\d+)*(?:\s|$)", line, re.I):
+                data.warnings.append("show interfaces status had an unreadable port row")
+                incomplete = True
             continue
         link, state = _STATUS_MAP[m.group("status").lower()]
         vlan = m.group("vlan")  # may be a number or "trunk"
