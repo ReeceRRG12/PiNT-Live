@@ -152,7 +152,7 @@ def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
             mac=_normalise_mac(m.group("mac")),
             port=m.group("port"),
             vlan=m.group("vlan") or "",
-            entry_type="Dynamic",
+            entry_type="",  # No type column. A MAC alone cannot establish a dynamic binding.
         ))
     data.warnings += unread_macs("show mac-address", skipped)
 
@@ -272,7 +272,7 @@ _MEMBER_RE = re.compile(r"^(?P<port>\S+)-(?P<trunk>Trk(?P<id>\d+))$", re.IGNOREC
 _TRUNK_RE  = re.compile(r"^trunk\s+(?P<ports>\S+)\s+trk(?P<id>\d+)(?:\s+(?P<mode>\S+))?", re.IGNORECASE)
 
 
-def add_trunks(data: ParsedSwitchData) -> None:
+def add_trunks(data: ParsedSwitchData, *, hp: bool = False) -> None:
     """List each trunk as a LAG and give its members their own port names.
 
     MACs and VLANs belong to the trunk, so a member called '1/28-Trk1' matched neither.
@@ -290,6 +290,30 @@ def add_trunks(data: ParsedSwitchData) -> None:
         if intf.port not in trunk.members:
             trunk.members.append(intf.port)
         trunk.member_states[intf.port] = intf.link
+    # The same HP port can be written A1, a1 or A1-Trk1. Keep the spelling
+    # used by the physical interface and reject conflicting trunk assignments.
+    names = {i.port.casefold(): i.port for i in data.interfaces}
+    states = {i.port: i.link for i in data.interfaces if i.link}
+    hp_lags = [lag for lag in data.lags if lag.interface.casefold().startswith("trk")]
+    claims: dict[str, set[str]] = {}
+    for lag in hp_lags:
+        names[lag.interface.casefold()] = lag.interface
+        lag.members = list(dict.fromkeys(names.get(p.casefold(), p) for p in lag.members))
+        for port in lag.members:
+            claims.setdefault(port, set()).add(lag.lag_id)
+    ambiguous = {port for port, ids in claims.items() if len(ids) > 1}
+    if ambiguous:
+        warning = "show running-config and interface data gave conflicting trunk membership. Unclear members omitted"
+        if warning not in data.warnings:
+            data.warnings.append(warning)
+    for lag in hp_lags:
+        lag.members = [p for p in lag.members if p not in ambiguous]
+        lag.member_states = {p: states[p] for p in lag.members if p in states}
+    for mac in data.mac_table:
+        # Older ordinary saved polls have no vendor field. Limit case repair
+        # there to HP module port names with a matching physical interface.
+        if hp or hp_lags or data.av.vendor == "HP/Aruba" or re.fullmatch(r"(?:\d+/)?[a-z]\d+", mac.port, re.I):
+            mac.port = names.get(mac.port.casefold(), mac.port)
     if members:
         _enrich_interfaces(data)
 
@@ -339,7 +363,7 @@ def parse(raw) -> ParsedSwitchData:
     _parse_mac_table(raw.mac_table_output, data)
     _parse_trunk_config(raw.running_config_output, data)
     # Match interface names against physical ports, e.g. 1/28 rather than 1/28-Trk1.
-    add_trunks(data)
+    add_trunks(data, hp=True)
     _parse_running_config(raw.running_config_output, data)
     _enrich_interfaces(data)
     data.raw_outputs = {

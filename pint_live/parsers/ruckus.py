@@ -33,7 +33,7 @@ def _parse_version(output: str, data: ParsedSwitchData) -> None:
 # lg1     Up      Forward Full 2G    1     Yes N/A  0   cc4e.24ab.cdef
 
 _INTF_RE = re.compile(
-    r"^(?P<port>\d+/\d+/\d+|lg(?P<lag_id>\d+))\s+"
+    r"^(?P<port>\d+(?:/\d+){0,2}|lg(?P<lag_id>\d+))\s+"
     r"(?P<link>\S+)\s+"
     r"(?P<state>\S+)\s+"
     r"(?P<duplex>\S+)\s+"
@@ -42,7 +42,7 @@ _INTF_RE = re.compile(
     r"(?P<tag>\S+)\s+"
     r"(?P<pvid>\S+)\s+"
     r"(?P<pri>\S+)\s+"
-    r"(?P<mac>\S+)"
+    r"(?P<mac>[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}|N/A|None|-)"
     r"(?:\s+(?P<name>.+))?$",
     re.IGNORECASE,
 )
@@ -50,15 +50,20 @@ _INTF_RE = re.compile(
 
 def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
     incomplete = False
+    seen, ambiguous = set(), set()
     for line in output.splitlines():
         m = _INTF_RE.match(line.strip())
         if not m:
-            if not incomplete and re.match(r"^\s*(?:\d+/\d+/\d+|lg\d+)(?:\s|$)", line, re.I):
+            if not incomplete and re.match(r"^\s*(?:\d+(?:/\d+){0,2}|lg\d+)(?:\s|$)", line, re.I):
                 data.warnings.append("show interfaces brief had an unreadable port row")
                 incomplete = True
             continue
         if m.group("lag_id"):
             continue
+        if m["port"] in seen:
+            ambiguous.add(m["port"])
+            continue
+        seen.add(m["port"])
         data.interfaces.append(InterfaceEntry(
             port=m.group("port"),
             link=m.group("link").capitalize(),
@@ -69,6 +74,9 @@ def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
             pvid=m.group("pvid"),
             description=(m.group("name") or "").strip(),
         ))
+    if ambiguous:
+        data.interfaces = [item for item in data.interfaces if item.port not in ambiguous]
+        data.warnings.append("show interfaces brief repeated a physical port. Ambiguous rows omitted")
 
 
 # ---------------------------------------------------------------------------
@@ -83,23 +91,31 @@ _MAC_RE = re.compile(
     r"^(?P<mac>[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4})\s+"
     r"(?P<port>\S+)\s+"
     r"(?P<type>\S+)\s+"
-    r"(?P<vlan>\d+)",
+    r"(?P<vlan>\d+)(?=\s|$)",
     re.IGNORECASE,
 )
 
 
 def _parse_mac_table(output: str, data: ParsedSwitchData) -> None:
     skipped = []
+    age_first = False
     for line in output.splitlines():
+        if re.search(r"(?i)\bPort\s+Age\s+VLAN\s+Type\b", line):
+            age_first = True
+            continue
         m = _MAC_RE.match(line.strip())
         if not m:
             skipped.append(line)
             continue
+        kind = m.group("type")
+        if age_first:
+            fields = line.split()
+            kind = fields[4] if len(fields) > 4 else ""
         data.mac_table.append(MacEntry(
             mac=m.group("mac").upper(),
             port=m.group("port"),
             vlan=m.group("vlan"),
-            entry_type=m.group("type").capitalize(),
+            entry_type=kind.capitalize(),
         ))
     data.warnings += unread_macs("show mac-address", skipped)
 
@@ -123,7 +139,10 @@ _VLAN_HDR_RE  = re.compile(
     r'^vlan\s+(\d+)(?:\s+name\s+(?:"([^"]*)"|(.+?)(?=\s+by\s+port\b|\s*$)))?',
     re.IGNORECASE,
 )
-_PORT_LIST_RE = re.compile(r"(?:e(?:the)?\s+)?(\d+/\d+/\d+)(?:\s+to\s+(\d+/\d+/\d+))?", re.IGNORECASE)
+_PORT_LIST_RE = re.compile(
+    r"(?<!\S)(?:e(?:the)?\s+(\d+(?:/\d+){0,2})|(\d+/\d+/\d+))(?=\s|$)"
+    r"(?:\s+to\s+(\d+(?:/\d+){0,2})(?=\s|$)|(?!\s+to\b))", re.IGNORECASE,
+)
 _HOSTNAME_RE  = re.compile(r'^hostname\s+["\']?(.+?)["\']?$', re.IGNORECASE)
 _LAG_SHOW_HDR_RE = re.compile(
     r'^===\s+LAG\s+"([^"]+)"\s+ID\s+(\d+)\s+\((\S+)\s+(\S+)\)\s+===',
@@ -140,17 +159,19 @@ def _expand_port_range(start: str, end: Optional[str]) -> list[str]:
     s_parts = start.split("/")
     e_parts = end.split("/")
     # Only expand if slot and module match
-    if s_parts[:2] != e_parts[:2]:
+    if s_parts[:-1] != e_parts[:-1]:
         return [start, end]
-    prefix = "/".join(s_parts[:2])
-    return [f"{prefix}/{p}" for p in interface_numbers(s_parts[2], e_parts[2])]
+    return ["/".join([*s_parts[:-1], str(p)]) for p in interface_numbers(s_parts[-1], e_parts[-1])]
 
 
 def _parse_port_list(line: str) -> list[str]:
     """Extract all port IDs from a tagged/untagged line, expanding ranges."""
     ports = []
-    for m in _PORT_LIST_RE.finditer(line):
-        ports.extend(_expand_port_range(m.group(1), m.group(2)))
+    # Short port IDs need an Ethernet prefix to distinguish LAG numbers.
+    for match in _PORT_LIST_RE.finditer(line):
+        start, end = match[1] or match[2], match[3]
+        if end is None or start.count("/") == end.count("/"):
+            ports.extend(_expand_port_range(start, end))
     return ports
 
 
@@ -167,9 +188,14 @@ def _parse_lag_output(output: str, data: ParsedSwitchData) -> None:
     """Parse operational LAG details from ``show lag``."""
     current: Optional[LagEntry] = None
     reading_member_table = False
+    wrapped_ports = False
 
     for line in output.splitlines():
         stripped = line.strip().lstrip("- ").strip()
+        if wrapped_ports and line[:1].isspace() and re.fullmatch(r"\d+/\d+/\d+(?:\s+\d+/\d+/\d+)*", stripped):
+            current.members.extend(p for p in stripped.split() if p not in current.members)
+            continue
+        wrapped_ports = False
         header = _LAG_SHOW_HDR_RE.match(stripped)
         if header:
             current = LagEntry(
@@ -184,6 +210,7 @@ def _parse_lag_output(output: str, data: ParsedSwitchData) -> None:
         if current is None:
             continue
         if stripped.startswith("Ports:"):
+            wrapped_ports = True
             current.members = _parse_port_list(stripped.split(":", 1)[1])
         elif stripped.startswith("Lag Interface:"):
             current.interface = stripped.split(":", 1)[1].strip()
@@ -199,6 +226,8 @@ def _parse_lag_output(output: str, data: ParsedSwitchData) -> None:
             member = re.match(r"^(\d+/\d+/\d+)\s+(Up|Down)\b", stripped, re.IGNORECASE)
             if member:
                 current.member_states[member.group(1)] = member.group(2).capitalize()
+                if member.group(1) not in current.members:
+                    current.members.append(member.group(1))
 
 
 def _parse_lag_config(output: str, data: ParsedSwitchData) -> None:
@@ -223,7 +252,7 @@ def _parse_lag_config(output: str, data: ParsedSwitchData) -> None:
             continue
         if current is not None and stripped.startswith("ports "):
             members = _parse_port_list(stripped[6:])
-            if members:
+            if members and not current.members:
                 current.members = members
 
 

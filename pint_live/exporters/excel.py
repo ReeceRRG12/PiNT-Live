@@ -266,7 +266,7 @@ def _write_lags_sheet(wb: Workbook, data: ParsedSwitchData) -> str:
     for lag in sorted(data.lags, key=lambda item: int(item.lag_id)):
         up_count = sum(state.lower() == "up" for state in lag.member_states.values())
         known_count = len(lag.member_states)
-        member_health = f"{up_count}/{known_count}" if known_count else "Unknown"
+        member_health = f"{up_count}/{known_count}" if known_count and set(lag.member_states) == set(lag.members) else "Unknown"
         _append_literal_row(ws, [
             lag.lag_id,
             lag.name,

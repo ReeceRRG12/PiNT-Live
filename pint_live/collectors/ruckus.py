@@ -26,7 +26,7 @@ class RawSwitchData:
 
 def _read_to_prompt(connection, output: str, stop_requested) -> tuple[str, bool]:
     """Read on until the output ends with the prompt, and say whether it did."""
-    prompt = re.compile(re.escape(connection.base_prompt) + r"[#>]\s*$")
+    prompt = re.compile(r"(?m)^[ \t]*" + re.escape(connection.base_prompt) + r"[#>]\s*\Z")
     started = heard = time.monotonic()
     while not prompt.search(output):
         now = time.monotonic()
@@ -80,7 +80,9 @@ def collect(connection, host: str, stop_requested=lambda: False) -> RawSwitchDat
             output, finished = _read_to_prompt(connection, output, stop_requested)
             if not finished and attr == "version_output":
                 wait_for_prompt = False     # not the prompt Netmiko learned
-            elif not finished and connection.base_prompt not in output:
+            elif not finished and not re.search(
+                r"(?m)^[ \t]*" + re.escape(connection.base_prompt) + r"[#>][ \t]*\r?$", output,
+            ):
                 raise ReadTimeout(f"{host} stopped part-way through {cmd}")
         setattr(data, attr, connection.strip_prompt(output))
 

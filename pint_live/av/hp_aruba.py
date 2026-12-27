@@ -283,8 +283,13 @@ def _lldp(data: ParsedSwitchData, output: str, ports: dict[str, str], evidence: 
             port = ports.get(line.partition("|")[0].strip().lower())
             a, b, c = columns
             remote, device = line[a:b].strip(), line[c:].strip()
+            if port and not device and re.fullmatch(r"(?:[0-9a-f]{2} ){5}[0-9a-f]{2}", remote, re.I):
+                # The remote port is visible. A missing system name cannot identify a peer.
+                data.neighbors.append(NeighborEntry("LLDP", port, remote_port=remote))
+                unread = True
+                continue
             if (not port or "..." in remote or "..." in device or
-                    not re.fullmatch(r"[\w./:-]{1,64}", remote) or not re.fullmatch(r"[\w.-]{1,128}", device)):
+                    not re.fullmatch(r"[\w./:-]{1,64}", remote) or not re.fullmatch(r"[\w.-][\w. -]{0,127}", device)):
                 unread = True
                 continue
             data.neighbors.append(NeighborEntry("LLDP", port, device_id=device, remote_port=remote))
