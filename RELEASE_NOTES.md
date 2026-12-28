@@ -2,9 +2,15 @@
 
 ---
 
-## v1.2.1 (Draft) · Safer saves and clearer switch results
+## v1.2.1 (Stable) · Safer saves and clearer switch results
 
-Awaiting approval. The current download is [v1.2.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.2.0).
+28 December 2026. [Download v1.2.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.2.1) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
 
 ### Saving and comparing polls
 
@@ -31,7 +37,13 @@ Awaiting approval. The current download is [v1.2.0](https://github.com/ReeceRRG1
 - Failed starts no longer leave polling, export or update controls busy. A new AV poll clears stale row status. The vendor selector announces its current choice.
 - Opening an editor cancels a pending close after export. The AV report, SSH key review and licences adapt when the window changes size. The raw export warning describes sensitive data that may be present even with restricted access.
 
-The Excel layout and saved poll format are unchanged. You can open v1.2.0 polls. Reopening a file cannot recover details the original poll missed. The minimum systems remain macOS 12 and Windows 10 version 1809. Checks used simulated switches. Testing on physical switches and with real Windows DHCP exports is still needed.
+The Excel layout and saved poll format are unchanged. You can open v1.2.0 polls. Reopening a file cannot recover details the original poll missed. The minimum systems remain macOS 12 and Windows 10 version 1809.
+
+### What we tested
+
+We used simulated switches to check polling, saved files, comparisons and Excel exports. GitHub ran 551 tests and opened the packaged app on Windows x64, Apple Silicon and Intel Mac.
+
+We haven’t tested this version on physical switches. Ruckus enable prompts, HP/Aruba Operator logins and restricted Cisco accounts still need field checks. We also haven’t tested live AV traffic, real Windows DHCP exports, manual installation, physical Windows PCs or macOS 12 to 14.
 
 ---
 
