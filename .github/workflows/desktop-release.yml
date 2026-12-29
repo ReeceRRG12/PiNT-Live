@@ -28,7 +28,7 @@ concurrency:
 env:
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   # If a trial fails on any platform, revert all three to 3.12.10 and retest before tagging.
-  BUILD_PYTHON: "3.12.16"
+  BUILD_PYTHON: "3.12.10"
 
 jobs:
   build:

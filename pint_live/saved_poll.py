@@ -122,5 +122,6 @@ def _decode(kind, value):
     if kind == Optional[datetime]:
         return datetime.fromisoformat(value).astimezone()
     if not isinstance(value, kind):
-        raise ValueError(f"Expected {kind.__name__}")
+        # Optional readings use a union, which has no __name__ on Python 3.12.
+        raise ValueError(f"Expected {kind!s}")
     return value
