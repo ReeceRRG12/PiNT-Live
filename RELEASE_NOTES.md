@@ -2,9 +2,15 @@
 
 ---
 
-## v1.5.0 (Local candidate) · Suspect ports
+## v1.5.0 (Stable) · Suspect ports
 
-29 December 2026. Local source only. The latest public build is [v1.4.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.4.0).
+29 December 2026. [Download v1.5.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.5.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
 
 ### Using Suspect ports
 
@@ -14,13 +20,17 @@
 - Compare CRC or FCS counts, errors and discards where reported. Only comparable intervals get changes and rates. A reset or wrap suppresses the calculation. A quiet last interval cannot hide an earlier rise in that watch. The documented layouts do not supply reliable link transition totals. Ambiguous Cisco output drop units stay unknown.
 - Save the poll to keep expectations and up to 12 checks per switch, including times, units, gaps and command names. Raw replies and credentials stay out. Choose the known-good file again after reopening. Earlier builds ignore the additions and drop them when resaving.
 - Excel links to **Suspect ports** and **Port counters** when applicable. The comparison uses the selected reference at export time. Each count has its own status, total, change and rate. Unknown readings stay blank. Long integers are stored as text to preserve precision.
-- Added the [platform guide](docs/counters.md), [synthetic example](scripts/suspect_example.py), automated checks, desktop reader startup support and local version updates.
+- Added the [platform guide](docs/counters.md), [synthetic example](scripts/suspect_example.py), automated checks, desktop reader startup support and app and build version updates.
 
-### Checks
+### What we tested
 
-The local suite passed 656 tests including 49 new checks. Both Qt themes were checked with synthetic data. A timed Mac run used simulated replies and the real reader process. Stop left no active watch. The v1.4.0 reader opened the new ordinary and combined samples. All 39 sheets in five older workbooks retained their values.
+All 656 tests passed locally and on Windows x64, Apple Silicon and Intel Mac. The 49 new checks cover link assessments, counter parsing, refusal, reset, cancellation, saved polls and Excel. The Qt test fixture now follows the desktop app’s main-thread memory handling during export. Five repeated runs of the seven new interface tests passed.
 
-Physical networks, restricted switch accounts, firmware variations and packaged v1.5.0 builds remain untested. No v1.5.0 release has been published.
+Each trial package opened both themes, read a synthetic counter and stopped its worker during a blocked second read. We also opened the Apple Silicon trial on a Mac and the Windows EXE in a Windows 11 ARM virtual machine. A timed source run took three synthetic readings about ten seconds apart. Stop left no active watch.
+
+The v1.4.0 reader opened new ordinary and combined samples. All 39 sheets from five older workbooks retained their values.
+
+Physical switches, restricted accounts, firmware variations, real optical and copper links, live AV traffic and customer DHCP data were not tested. Physical Windows PCs, macOS 12 to 14 and manual installation remain unverified.
 
 ---
 
