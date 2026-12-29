@@ -2,16 +2,32 @@
 
 ---
 
-## v1.3.0 (Local candidate) · Interactive switch map
+## v1.3.0 (Stable) · Interactive switch map
 
-29 December 2026. Unreleased. The current download remains [v1.2.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.2.1).
+29 December 2026. [Download v1.3.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.3.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Using the map
 
 - Explore fresh and saved polls on **Map** beside Results. Drag to pan, zoom with the wheel or buttons and use **Fit** to see every switch. Search switches, addresses, ports and protocols. Use **⌘/Ctrl + 4** to open Map and **⌘/Ctrl + F** to search it.
 - Select a switch or connection with the mouse or keyboard. Expand a bundle to inspect its physical members and reported states. **Show in Results** opens the selected port, including when its switch was collapsed or a filter hid the row.
 - Matching LLDP, CDP and FDP reports from both directions produce one solid line. One-sided or partly confirmed reports use dashed lines. Separate parallel links stay separate. Expand the neighbour reports to check the original directions and port identifiers.
 - Unread switches remain unknown. Ambiguous names, unmatched ports and missing peers stay visible in the list without a guessed connection. Shared matching recognises shorter FastIron Ethernet port names and avoids matching dotted chassis IDs as hostnames or using an unknown address to choose between namesakes.
 - The map works from the loaded inventory, including ordinary polls with no neighbour records. It adds no network queries or monitoring. Missing reports cannot establish that a cable is absent. Saved poll and Excel formats are unchanged.
-- Added a [synthetic example](scripts/map_example.py) and offline tests. Updated local application, build and trial version references. Physical switches and all three packaged builds still need separate checks.
+- Added a [synthetic example](https://github.com/ReeceRRG12/PiNT-Live/blob/v1.3.0/scripts/map_example.py) and offline tests. Updated local application, build and trial version references.
+
+### What we tested
+
+The synthetic example kept a two-member bundle, a separate parallel link, a one-sided neighbour and an unread switch after saving and reopening. We tested repeated names, conflicting addresses, missing ports, retries and empty polls. The native Mac walkthrough used both themes with socket and DNS calls blocked. v1.2.1 and v1.3.0 opened each other's ordinary and AV examples. We compared all 22 Excel sheets.
+
+GitHub ran 566 tests and opened the packaged app in both themes on Windows x64, Apple Silicon and Intel Mac. We also opened the Apple Silicon trial on a Mac and the x64 EXE in a Windows 11 ARM virtual machine.
+
+We haven't tried this version on physical switches, physical Windows PCs or macOS 12 to 14. Restricted logins, live AV traffic, real Windows DHCP exports and manual installation still need field checks.
 
 ---
 

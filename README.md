@@ -25,6 +25,7 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 - **Collection notes** flag detected refusals, incomplete replies and limited Cisco privileges in Results and on the Excel Summary.
 - **Live progress**: watch each switch connect, be read and finish, with the reason beside any that fail
 - **Everything about a port in one place**: select it to see its VLANs, LAG, neighbour and every device on it
+- **[Switch map](#switch-map)** shows reported connections, parallel links and expandable bundles in fresh or reopened polls.
 - **Before and after comparison**: save a poll, reopen it and see what changed after a cutover. Ports where only MAC addresses differ are listed separately, and a switch that failed to poll shows as Unknown, not removed.
 - **Stop control** — cooperatively stop between commands or switches while preserving completed results
 - **Live data collection** — collects version/system, interface, MAC-table, running configuration, and Ruckus LAG and LLDP/CDP neighbour information using vendor-appropriate commands
@@ -42,21 +43,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v1.2.1 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.2.1). No Python installation needed.
+[**Download PiNT Live v1.3.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.3.0). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.2.1-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.2.1-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v1.2.1-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.3.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.3.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v1.3.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.2.1 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.3.0 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -92,10 +93,10 @@ The launch and appearance preferences are stored separately in `%APPDATA%\PiNT L
 | ⌘/Ctrl + S | Save the poll |
 | ⌘/Ctrl + O | Open a saved poll |
 | ⌘/Ctrl + 1, 2 or 3 | Go to Switches, Results or Compare |
-| ⌘/Ctrl + 4 | Go to Map (v1.3.0 candidate) |
+| ⌘/Ctrl + 4 | Go to Map |
 | ⌘/Ctrl + , | Settings |
 
-### Switch map (v1.3.0 local candidate)
+### Switch map
 
 Open **Map** after polling or opening a saved poll. Drag to pan, scroll or use **+** and **−** to zoom, and choose **Fit** to bring every switch back into view. Search by switch, address, port or protocol. Select a line or switch, or use the arrow keys in **Links and switches**. Press Return to move into the port details. Expand a bundle with the right arrow, then choose **Show in Results** or press Return on a port. This clears Results filters and opens the correct switch.
 
@@ -240,7 +241,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v1.2.1 is stable.** PiNT Live protects earlier workbooks and saved polls if a write fails. It improves switch and address matching and skips misleading changes when replies are incomplete. See the [release notes](RELEASE_NOTES.md).
+**v1.3.0 is stable.** Explore the interactive switch map, check the neighbour evidence and open a matched port in Results. See the [release notes](RELEASE_NOTES.md).
 
 Ruckus enable, HP/Aruba Operator and restricted Cisco logins still need field checks.
 
