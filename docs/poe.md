@@ -1,6 +1,6 @@
 # Plan PoE headroom
 
-Available in the local v1.4.0 candidate. The published v1.3.0 build has the switch map.
+PiNT Live v1.4.0 adds an optional power read. You can also explore the example below without connecting to any switches.
 
 ## Try it without a network
 

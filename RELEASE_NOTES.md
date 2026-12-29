@@ -2,19 +2,31 @@
 
 ---
 
-## v1.4.0 (Local candidate) · PoE headroom
+## v1.4.0 (Stable) · PoE headroom
 
-29 December 2026. The [published release remains v1.3.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.3.0).
+29 December 2026. [Download v1.4.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.4.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Using PoE headroom
 
 - Turn on **Include PoE** for the next normal or AV poll. Live can read Ruckus FastIron, Cisco IOS and IOS XE, and HP/Aruba ProCurve power tables on the existing session. Each switch gets at most two optional show commands. Power refusals and timeouts leave the ordinary inventory available. A retry only keeps the option for the same failed row, address and vendor.
 - Open **Results → PoE headroom** to see individual pools, budget, draw, allocation, reported free power, observed denials, command times and evidence gaps. Select a physical port in Results or expand it on Map. Ambiguous matches stay unknown.
 - Try a device count and watts each offline. Live subtracts existing reservations once, or starts with the switch's reported free watts if the allocation calculation is unavailable. A shortfall is shown explicitly. A single-supply failure estimate requires a known allocation and a reported failover budget for the same pool. Check port limits and available sockets separately.
-- Saved polls preserve units, timestamps and missing readings. Excel adds a linked PoE summary and power columns after the existing per-port columns. Older polls remain usable. Older builds ignore power readings and drop them when resaving.
-- Added a [synthetic example](scripts/poe_example.py), [support guide](docs/poe.md), automated checks and local app and build version updates. Adjusted the switch entry hint and compact Results controls for smaller windows.
+- Saved polls preserve units, timestamps and missing readings. Invalid optional readings now show the damaged-file message on Python 3.12. Excel adds a linked PoE summary and power columns after the existing per-port columns. Older polls remain usable. Older builds ignore power readings and drop them when resaving.
+- Added a [synthetic example](https://github.com/ReeceRRG12/PiNT-Live/blob/v1.4.0/scripts/poe_example.py), [support guide](https://github.com/ReeceRRG12/PiNT-Live/blob/v1.4.0/docs/poe.md), automated checks and local app and build version updates. Adjusted the switch entry hint and compact Results controls for smaller windows.
 
-### Local checks
+### What we tested
 
-All 607 tests passed, including 41 focused PoE checks. The native Mac walkthrough exercised both themes, Results, Map, Excel and old polls with network calls blocked. Reopening the ordinary and AV v1.3.0 examples preserved the values in all 22 Excel sheets. The v1.3.0 reader opened new ordinary and AV polls. Physical switches, restricted accounts, real power supplies, firmware variants and packaged v1.4.0 builds still need checks.
+The synthetic 370 W pool had 280 W allocated and 210 W drawn. Six new 15 W reservations used the remaining 90 W exactly. A seventh left a 15 W shortfall. We checked separate stack members, mixed units, denied ports, refusal, interrupted reads, older polls and both Qt themes. The v1.3.0 reader opened the new ordinary and AV samples. All 22 existing Excel sheets kept their values after a round trip.
+
+GitHub ran 607 tests, including 41 PoE checks, on Windows x64, Apple Silicon and Intel Mac. All three packaged apps opened in both themes. We also opened the Apple Silicon trial on a Mac and the x64 EXE in a Windows 11 ARM virtual machine.
+
+Physical switches, real power-supply failures, restricted logins and firmware variants still need field checks. We have not tested this release on physical Windows PCs or macOS 12 to 14, or with live AV traffic, real DHCP exports or manual installations.
 
 ---
 

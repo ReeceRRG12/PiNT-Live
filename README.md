@@ -43,21 +43,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v1.3.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.3.0). No Python installation needed.
+[**Download PiNT Live v1.4.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.4.0). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.3.0-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.3.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v1.3.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.4.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.4.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v1.4.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.3.0 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.4.0 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -107,9 +107,9 @@ Open **Map** after polling or opening a saved poll. Drag to pan, scroll or use *
 
 For an offline example from the source folder, run `.venv/bin/python -m scripts.map_example map-example.json`. Open that file in PiNT Live and choose **Map**. Compare the two-member **lg6** to **Po2** bundle with the separate **1/1/22** to **Gi1/0/3** link. Only Stage reports Booth. The fourth address did not answer.
 
-### PoE headroom in the local v1.4.0 candidate
+### PoE headroom
 
-Turn on **Include PoE** for the next poll. Open **Results → PoE headroom** to check a pool, see denied ports and try adding devices. Results and Map also show power for individual ports. The [PoE guide](docs/poe.md) covers the offline example, command support, Excel and calculation limits. Published downloads below v1.4.0 do not include this feature.
+Turn on **Include PoE** for the next poll. Open **Results → PoE headroom** to check a pool, see denied ports and try adding devices. Results and Map also show power for individual ports. The [PoE guide](docs/poe.md) covers the offline example, command support, Excel and calculation limits.
 
 ### SSH host keys and enable mode
 
@@ -245,7 +245,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v1.3.0 is stable.** Explore the interactive switch map, check the neighbour evidence and open a matched port in Results. See the [release notes](RELEASE_NOTES.md).
+**v1.4.0 is stable.** Check PoE headroom, inspect a denied port and try adding devices to a reported power pool. See the [release notes](RELEASE_NOTES.md).
 
 Ruckus enable, HP/Aruba Operator and restricted Cisco logins still need field checks.
 
