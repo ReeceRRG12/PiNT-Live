@@ -107,6 +107,10 @@ Open **Map** after polling or opening a saved poll. Drag to pan, scroll or use *
 
 For an offline example from the source folder, run `.venv/bin/python -m scripts.map_example map-example.json`. Open that file in PiNT Live and choose **Map**. Compare the two-member **lg6** to **Po2** bundle with the separate **1/1/22** to **Gi1/0/3** link. Only Stage reports Booth. The fourth address did not answer.
 
+### PoE headroom in the local v1.4.0 candidate
+
+Turn on **Include PoE** for the next poll. Open **Results → PoE headroom** to check a pool, see denied ports and try adding devices. Results and Map also show power for individual ports. The [PoE guide](docs/poe.md) covers the offline example, command support, Excel and calculation limits. Published downloads below v1.4.0 do not include this feature.
+
 ### SSH host keys and enable mode
 
 - **First connection.** Live stops before sending the SSH login. At the end of the poll, check each address, key type and SHA-256 fingerprint with the device administrator through a trusted channel. No switches start selected. Select only the verified ones. Check the count on the button before clicking it, for example **Trust 2 and retry**. Live saves the approved keys and retries only those switches. It keeps the other results and the AV scope.

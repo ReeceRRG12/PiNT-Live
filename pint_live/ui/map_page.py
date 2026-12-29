@@ -13,6 +13,7 @@ from pint_live.models import Poll
 from pint_live.switch_map import Link, Switch, build_map
 from pint_live.ui import icons, theme
 from pint_live.ui.map_canvas import MapCanvas
+from pint_live.ui.power import port_power
 from pint_live.ui.widgets import (
     SEMIBOLD, Button, Card, ElidedLabel, EmptyState, Label, SearchField, column, row, rule, tip,
 )
@@ -27,7 +28,7 @@ def _summary(item):
     switch = item.record
     return item.title, "  ·  ".join(filter(None, (
         switch.model, count(len(switch.interfaces), "port") if switch.interfaces else "No port data",
-        "Incomplete" if switch.warnings or switch.av.gaps else "",
+        "Incomplete" if switch.warnings or switch.av.gaps or switch.power.incomplete else "",
     )))
 
 
@@ -59,6 +60,16 @@ def _row(parent, text, data=None):
     return item
 
 
+def _power_detail(item, port):
+    readings = dict(port_power(port))
+    if not readings:
+        return
+    for fields in (("PoE", "Draw"), ("Allocated", "Port limit"), ("Pool",), ("Evidence",)):
+        line = "  ·  ".join(f"{field} {readings[field]}" for field in fields if readings.get(field))
+        if line:
+            _row(item, line, port)
+
+
 def _add_end(tree, node: Switch, end: End):
     """Use actual reported state. The inventory may derive a LAG link from its members."""
     lag = end.rows[0].lag or end.rows[0].member_of
@@ -79,8 +90,11 @@ def _add_end(tree, node: Switch, end: End):
             detail = link or reported or "Unknown"
             if link and reported and reported != link:
                 detail += f"  ·  LAG reports {reported}"
-            _row(root, f"{member}  ·  {detail}", port)
+            child = _row(root, f"{member}  ·  {detail}", port)
+            _power_detail(child, port)
         root.setExpanded(True)
+    else:
+        _power_detail(root, parent)
     return root
 
 

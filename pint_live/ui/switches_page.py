@@ -10,7 +10,7 @@ from pint_live.core.workspace import DEFAULT_VENDOR, MOST_AT_ONCE, PROTOCOLS, Sw
 from pint_live.ui import dialogs, theme
 from pint_live.ui.table import Cell, Column, Table
 from pint_live.ui.widgets import (
-    SEMIBOLD, Button, Card, EmptyState, Field, Label, PasswordField, Segmented, Select, Stepper,
+    SEMIBOLD, Button, Card, EmptyState, Field, Label, PasswordField, Segmented, Select, Stepper, Toggle,
     column, row, rule,
 )
 from pint_live.ui.wording import switches
@@ -78,7 +78,7 @@ class SwitchesPage(QWidget):
         settings.setStretch(1, 1)
         settings.setStretch(2, 1)
 
-        self.entry = Field("Add switches by address or host name. You can paste a whole list", "Add switches", "plus")
+        self.entry = Field("Add addresses or host names, one per line", "Add switches", "plus")
         self.entry.setMaxLength(1_000_000)      # Qt stops at 32,767, which a long list can pass
         self.entry.returnPressed.connect(self.add)
         self.entry.textChanged.connect(lambda text: self.add_button.setEnabled(bool(text.strip())))
@@ -86,7 +86,10 @@ class SwitchesPage(QWidget):
         self.vendor.setFixedWidth(128)
         self.add_button = Button("Add", on_click=self.add)
         self.add_button.setEnabled(False)
-        adding = row(self.entry, self.vendor, self.add_button, spacing=10, margins=(14, 14, 14, 14))
+        self.power = Toggle("Include PoE in the next poll")
+        self.power.setToolTip("Include up to two read-only power commands per switch in the next poll and its retries.")
+        adding = row(self.entry, self.vendor, self.add_button, 8, Label("Include PoE"), self.power,
+                     spacing=10, margins=(14, 14, 14, 14))
         adding.setStretch(0, 1)
 
         self.table = Table(COLUMNS, self._cells, "Switches", several=True)
@@ -256,6 +259,7 @@ class SwitchesPage(QWidget):
         self.poll_button.setEnabled(bool(listed))
         self.poll_button.setVisible(not self._polling)
         self.stop_button.setVisible(self._polling)
+        self.power.setEnabled(not self._polling)
         self._show_selection()
         self.changed.emit()
 

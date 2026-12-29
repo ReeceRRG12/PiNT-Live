@@ -7,6 +7,7 @@ from typing import Optional
 
 from pint_live import __version__
 from pint_live.av.models import Evidence
+from pint_live.poe import PowerData, PowerPort
 
 
 @dataclass
@@ -92,6 +93,21 @@ class ParsedSwitchData:
     warnings: list[str] = field(default_factory=list)   # why data may be incomplete
 
     av: Evidence = field(default_factory=Evidence)
+    power: PowerData = field(default_factory=PowerData)
+
+    @cached_property
+    def power_ports(self) -> dict[str, PowerPort]:
+        """Do not attach ambiguous names to a physical socket."""
+        from collections import Counter
+        from pint_live.av.topology import port_key
+
+        keys = Counter(port_key(i.port) for i in self.interfaces)
+        readings = {}
+        for port in self.power.ports:
+            key = port_key(port.name)
+            readings[key] = port if key not in readings else None
+        return {i.port: p for i in self.interfaces if (key := port_key(i.port))
+                and keys[key] == 1 and (p := readings.get(key)) is not None}
 
     @cached_property
     def vlan_names(self) -> dict[str, str]:

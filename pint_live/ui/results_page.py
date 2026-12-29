@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QWidget
 from pint_live.arp import normalise_mac
 from pint_live.av.report import FAULT, analyse
 from pint_live.ui.av import AvFindings
+from pint_live.ui.power import PowerPlan, port_power
 from pint_live.models import LagEntry, ParsedSwitchData
 from pint_live.port_rows import DISABLED, DOWN, UP, PortRow, link_state, port_rows
 from pint_live.ui import theme
@@ -151,6 +152,8 @@ def port_details(port: PortRow, query: str, most: int = 200) -> list:
         ("Speed", " ".join(part for part in (entry.speed, entry.duplex) if part and part != "None")),
         ("Description", entry.description),
     ])]
+    if power := port_power(port):
+        parts.append(section("Power over Ethernet", facts(power)))
     lag = port.lag or port.member_of
     if lag is not None:
         members = [f"{name} ({lag.member_states[name]})" if name in lag.member_states else name for name in lag.members]
@@ -250,9 +253,11 @@ class ResultsPage(QWidget):
         self._stack = QStackedWidget()
         self._stack.addWidget(self.table)
         self._stack.addWidget(self._nothing)
-        self._shown = Label(size=12, tone="muted")
+        self._shown = ElidedLabel(size=12, tone="muted")
         self.av_button = Button("AV findings", on_click=self._show_av)
-        footer = row(self._shown, None, self.av_button, margins=(14, 7, 14, 8))
+        self.power_button = Button("PoE headroom", on_click=self._show_power)
+        footer = row(self._shown, self.power_button, self.av_button, margins=(14, 7, 14, 8))
+        footer.setStretch(0, 1)
         frame = Card(column(self._stack, rule(), footer, spacing=0, margins=(1, 1, 1, 0)))
         body = row(frame, self.details, spacing=12)
 
@@ -292,7 +297,7 @@ class ResultsPage(QWidget):
         states = [link_state(entry.link) for entry in ports]
         up, down, disabled = (states.count(state) for state in (UP, DOWN, DISABLED))
         self.stats["switches"].number.setText(f"{len(switches):,}")
-        incomplete = sum(bool(switch.warnings or switch.av.gaps) for switch in switches)
+        incomplete = sum(bool(switch.warnings or switch.av.gaps or switch.power.incomplete) for switch in switches)
         self.stats["switches"].note.setText(f"{incomplete} incomplete" if incomplete else "")
         self.stats["switches"].note.set_tone("warning")
         self.stats["ports"].number.setText(f"{len(ports):,}")
@@ -310,13 +315,14 @@ class ResultsPage(QWidget):
         self.table.keep_closed(id(switch) for switch in switches)
         self.addresses_button.setAccessibleName(
             "Address data" if space.addresses is None else count(len(space.addresses), "address", "addresses"))
-        self._fit_tools()
+        self.power_button.setVisible(any(s.power.requested for s in switches))
         self.av_button.setVisible(bool(switches and space.av_vlans))
         self.findings = []
         if switches and space.av_vlans:
             self.findings = analyse(space.poll).findings
             faults = sum(f.level == FAULT for f in self.findings)
-            self.av_button.setText(f"AV findings · {count(faults, 'suspected fault')}")
+            self.av_button.setAccessibleName(f"AV findings · {count(faults, 'suspected fault')}")
+        self._fit_tools()
         self._full.setVisible(bool(switches))
         self._empty.setVisible(not switches and not polling)
         self._waiting.setVisible(not switches and polling)
@@ -334,12 +340,21 @@ class ResultsPage(QWidget):
                         self.table.select(row)
                         return
 
+    def _show_power(self):
+        form = PowerPlan(self.window(), self._space.results)
+        form.run(form.table)
+
     def _show_av(self):
         form = AvFindings(self.window(), self._space.poll, self.findings)
         form.run(form.table)
 
     def _fit_tools(self) -> None:
-        """In a narrow window, make room for large counts by leaving the address button only its icon."""
+        """Keep actions readable beside the port panel in a narrow window."""
+        full = self.av_button.accessibleName()
+        if full:
+            compact = self.width() < 1000 and not self.details.isHidden() and not self.power_button.isHidden()
+            self.av_button.setText("AV findings" if compact else full)
+            self.av_button.set_tip(full if compact else "")
         text = self.addresses_button.accessibleName() if self.width() >= 900 else ""
         if text != self.addresses_button.text():
             self.addresses_button.setText(text)
@@ -419,3 +434,4 @@ class ResultsPage(QWidget):
                 item.entry.port, f"{switch.hostname}  ·  {switch.host}" if switch.hostname else switch.host, port_details(item, self._query))
         self.details.setVisible(showing)
         self.table.set_compact(showing)
+        self._fit_tools()

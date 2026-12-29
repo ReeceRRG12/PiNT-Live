@@ -344,9 +344,12 @@ class MainWindow(QWidget):
             if not scope:
                 return
             vlans, expected = scope
-        jobs = self.space.start(retry=retry, selected=selected, av_vlans=vlans, expect_querier=expected)
+        jobs = self.space.start(retry=retry, selected=selected, av_vlans=vlans, expect_querier=expected,
+                                power=self.switches.power.isChecked())
         if not jobs:
             return
+        if not retry:
+            self.switches.power.setChecked(False)
         self.polling = True
         self._stop.clear()
         self._done, self._read, self._due = 0, 0, len(jobs)

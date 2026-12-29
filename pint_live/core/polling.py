@@ -136,6 +136,12 @@ def run_poll(
                 if job.get("av"):
                     from pint_live.av.collect import collect_av
                     collect_av(parsed, job["vendor"], connection, stop_requested)
+                if job.get("power"):
+                    from pint_live.collectors.power import collect_power
+                    if any(gap.endswith((" timed out", " failed", " not read")) for gap in parsed.av.gaps):
+                        parsed.power.notes.append("PoE skipped after an interrupted AV read.")
+                    else:
+                        parsed.power = collect_power(job["vendor"], connection, stop_requested)
                 parsed.polled_at = datetime.now().astimezone()
                 parsed.warnings = collection_warnings(parsed.raw_outputs) + parsed.warnings
                 if job.get("av"):
@@ -145,7 +151,10 @@ def run_poll(
                 found = [name, f"{up} of {len(parsed.interfaces)} ports up", *parsed.warnings]
                 if parsed.av.gaps:
                     found.append("AV evidence incomplete. See AV findings.")
-                stage = Stage.INCOMPLETE if parsed.warnings or parsed.av.gaps else Stage.COLLECTED
+                if parsed.power.incomplete:
+                    found.append("PoE evidence incomplete. See PoE headroom.")
+                incomplete = parsed.warnings or parsed.av.gaps or parsed.power.incomplete
+                stage = Stage.INCOMPLETE if incomplete else Stage.COLLECTED
                 notify(on_stage, row_id, stage, " · ".join(filter(None, found)))
                 return parsed, None
             except HostKeyError as exc:

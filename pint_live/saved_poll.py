@@ -34,6 +34,8 @@ def save_poll(poll: Poll, path: Path) -> Path:
     for switch in poll.switches:
         record = asdict(switch)
         del record["raw_outputs"]
+        if not switch.power.requested:
+            del record["power"]
         record["polled_at"] = switch.polled_at.astimezone().isoformat()
         switches.append(record)
     text = json.dumps({

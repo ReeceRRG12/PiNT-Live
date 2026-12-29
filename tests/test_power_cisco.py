@@ -1,0 +1,129 @@
+"""Synthetic IOS and IOS XE PoE summaries. No switch access."""
+
+import unittest
+
+from pint_live.parsers.power_cisco import parse
+from pint_live.poe import PowerData, PowerPool
+
+
+MODULES = """Module    Available   Used   Remaining
+           (Watts)   (Watts)   (Watts)
+------    ---------   ----   ---------
+"""
+PORTS = """Interface Admin  Oper        Power   Device              Class Max
+                             (Watts)
+--------- ------ ----------- ------- ------------------- ----- ----
+"""
+POLICE = """Interface Admin  Oper       Admin      Oper       Cutoff Oper
+          State  State      Police     Police     Power  Power
+--------- ------ ---------- ---------- ---------- ------ -----
+"""
+STACK_POLICE = """          Admin  Oper       Admin      Oper       Cutoff Oper
+Interface State  State      Police     Police     Power  Power
+--------- ------ ---------- ---------- ---------- ------ -----
+"""
+
+
+def _read(inline="", police=""):
+    data = PowerData()
+    if inline:
+        parse(data, "show power inline", inline)
+    if police:
+        parse(data, "show power inline police", police)
+    return data
+
+
+class CiscoPowerTests(unittest.TestCase):
+    def test_stack_preserves_unknown_members_and_reservations(self):
+        summary = MODULES + "1 n/a n/a n/a\n2 370.0 355.4 14.6\n4 720.0 30.0 690.0\n"
+        data = _read(summary + PORTS + """Gi2/0/1 static off 15.4 n/a n/a 15.4
+Gi2/0/2 auto power-deny 4.0 n/a n/a 15.4
+Gi4/0/3 auto on 30.0 Meeting room AP 4 60.0
+Gi5/0/1 auto faulty 0.0 n/a n/a 30.0""")
+        self.assertEqual(data.pools, [
+            PowerPool("Member 1", "W"),
+            PowerPool("Member 2", "W", budget=370000, allocated=355400, free=14600),
+            PowerPool("Member 4", "W", budget=720000, allocated=30000, free=690000),
+        ])
+        idle, denied, ap, faulty = data.ports
+        self.assertEqual((idle.status, idle.allocated, idle.pool), ("off", 15400, "Member 2"))
+        self.assertTrue(denied.denied)
+        self.assertIsNone(denied.allocated)
+        self.assertEqual((ap.pool, ap.allocated, ap.limit, ap.draw), ("Member 4", 30000, 60000, None))
+        self.assertFalse(faulty.denied)
+        self.assertEqual(faulty.pool, "")
+        self.assertNotIn("Meeting room", repr(data))
+
+    def test_legacy_switch_and_rounding(self):
+        data = _read("Available:370.0(w) Used:166.2(w) Remaining:203.9(w)\n" + PORTS +
+                     "Fa0/6 static power-deny 10.0 n/a n/a 10.0")
+        self.assertEqual(data.pools, [PowerPool("Switch", "W", budget=370000, allocated=166200, free=203900)])
+        self.assertEqual((data.ports[0].pool, data.ports[0].denied), ("Switch", True))
+
+    def test_only_explicit_police_total_is_measured_pool_draw(self):
+        summary = MODULES + "3 370.0 280.0 90.0\n"
+        inline = summary + PORTS + "Te3/0/1 auto on 60.0 Example 6 90.0\n"
+        police = summary + POLICE + "Te3/0/1 auto on none n/a n/a 8.2\n"
+        data = _read(inline, police)
+        self.assertIsNone(data.pools[0].draw)
+        self.assertEqual((data.ports[0].allocated, data.ports[0].draw), (60000, 8200))
+        data = _read(inline, police + "Totals:      210.0\n")
+        self.assertEqual(data.pools, [
+            PowerPool("Member 3", "W", budget=370000, allocated=280000, draw=210000, free=90000)
+        ])
+
+    def test_police_repeated_headings_cutoff_zero_and_unknown(self):
+        summary = MODULES + "2 370.0 10.0 360.0\n3 370.0 20.0 350.0\n"
+        police = summary + STACK_POLICE + "Gi2/0/1 auto on log ok 10.0 5.7\n"
+        police += STACK_POLICE + """Gi3/0/4 auto off none n/a n/a n/a
+Gi3/0/6 auto errdisable errdisable n/a 5.0 0.0
+Totals: 5.7"""
+        data = _read(police=police)
+        self.assertEqual([p.draw for p in data.ports], [5700, None, 0])
+        self.assertFalse(any(p.denied for p in data.ports))
+        self.assertTrue(all(p.draw is None for p in data.pools))
+
+    def test_conflicts_and_changed_status_do_not_merge_draw(self):
+        summary = MODULES + "2 370.0 15.4 354.6\n"
+        data = _read(summary + PORTS + "Gi2/0/1 auto on 15.4 Phone 3 30.0\n",
+                     summary + POLICE + """Gi2/0/1 auto off none n/a n/a 0.0
+Gi2/0/2 auto on none n/a n/a 4.8
+Gi2/0/2 auto on none n/a n/a 4.9
+Totals: 4.9""")
+        self.assertEqual([p.name for p in data.ports], ["Gi2/0/1"])
+        self.assertIsNone(data.ports[0].draw)
+        self.assertIsNone(data.pools[0].draw)
+        self.assertTrue(data.notes)
+
+    def test_shift_in_budget_prevents_association_with_earlier_pool(self):
+        data = _read(MODULES + "1 370.0 280.0 90.0\n",
+                     MODULES + "1 370.0 285.0 85.0\n" + POLICE +
+                     "Gi1/0/1 auto on none n/a n/a 8.2\nTotals: 210.0")
+        self.assertEqual((data.pools[0].free, data.pools[0].draw), (90000, None))
+        self.assertTrue(data.notes)
+
+    def test_unknown_columns_and_unrelated_tables(self):
+        summary = MODULES.replace("Watts", "kW") + "2 370 280 90\n"
+        data = _read(summary + "Gi2/0/1 auto on 30 AP 4 30\n",
+                     PORTS + "Gi2/0/1 auto on 30 AP 4 30\nTotals: 30")
+        self.assertEqual(data, PowerData())
+        data = _read(MODULES + "2 370 n/a n/a\n" + PORTS + "Gi2/0/1 auto on n/a AP 4 n/a")
+        self.assertEqual(data.pools, [PowerPool("Member 2", "W", budget=370000)])
+        self.assertIsNone(data.ports[0].allocated)
+        self.assertIsNone(data.ports[0].limit)
+
+    def test_result_reports_this_reply_only(self):
+        data = PowerData()
+        self.assertTrue(parse(data, "show power inline", PORTS + "Gi1/0/1 auto power-deny 0.0"))
+        self.assertTrue(data.ports[0].denied)
+        self.assertFalse(parse(data, "show power inline police", "Unrecognised response"))
+        self.assertFalse(parse(data, "show power inline consumption", MODULES + "1 370 280 90"))
+        self.assertTrue(parse(data, "show power inline police", POLICE + "Gi1/0/2 auto on none n/a n/a 3.2"))
+
+    def test_partial_module_row_cannot_assign_combined_draw(self):
+        police = MODULES + "1 370 280 90\n2 370\n" + POLICE + "Gi1/0/1 auto on none n/a n/a 8.2\n"
+        data = _read(police=police + "Totals: 210.0")
+        self.assertEqual(len(data.pools), 1)
+        self.assertIsNone(data.pools[0].draw)
+        self.assertEqual(data.ports[0].draw, 8200)
+        self.assertTrue(data.notes)

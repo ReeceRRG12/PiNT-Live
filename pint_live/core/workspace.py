@@ -59,6 +59,7 @@ class Workspace:
         self.results: list[ParsedSwitchData] = []
         self.unpolled: list[UnpolledSwitch] = []    # failed or never reached
         self.app_version = __version__              # a saved poll keeps its own
+        self._power_targets: set[tuple[str, str, str]] = set()
         self.av_vlans: list[str] = []
         self.expect_querier: list[str] = []
         self.opened = False                         # the results came from a file
@@ -113,7 +114,8 @@ class Workspace:
         return {switch.row_id for switch in self.to_poll(retry=True)}
 
     def start(self, *, retry: bool = False, selected: set[str] | None = None,
-              av_vlans: tuple[str, ...] = (), expect_querier: tuple[str, ...] = ()) -> list[dict]:
+              av_vlans: tuple[str, ...] = (), expect_querier: tuple[str, ...] = (),
+              power: bool = False) -> list[dict]:
         """Return a job for each switch, which later edits to the list do not change.
 
         A retry keeps the switches that worked. A new poll clears the last one.
@@ -132,6 +134,7 @@ class Workspace:
                 "host": switch.host,
                 "vendor": switch.vendor,
                 "av": bool(av_vlans),
+                "power": (switch.row_id, switch.host, switch.vendor) in self._power_targets if retry else power,
                 "device_type": vendor[f"device_type_{self.protocol.lower()}"],
                 "collector": vendor["collector"],
                 "parser": vendor["parser"],
@@ -142,6 +145,9 @@ class Workspace:
         self._polled_hosts = {job["row_id"]: job["host"] for job in jobs}
         if not retry:
             self._show([], [], __version__)
+            self._power_targets = {
+                (job["row_id"], job["host"], job["vendor"]) for job in jobs if job["power"]
+            }
             self.av_vlans = list(av_vlans)
             self.expect_querier = list(expect_querier)
             self._order = list(self._polled_hosts)
@@ -187,6 +193,7 @@ class Workspace:
     def open(self, poll: Poll) -> None:
         """Show a saved poll. The switch list belongs to the last one, so nothing can be retried."""
         self._show(poll.switches, poll.unpolled, poll.app_version)
+        self._power_targets.clear()
         self.av_vlans = poll.av_vlans
         self.expect_querier = poll.expect_querier
         self.opened = True

@@ -13,6 +13,7 @@ from pint_live.arp    import ArpTable
 from pint_live.av.report import FAULT, OBS, UNKNOWN, analyse
 from pint_live.models import MacEntry, ParsedSwitchData, Poll
 from pint_live.output import pending_output
+from pint_live.poe import PowerPool, headroom
 from pint_live.port_rows import DISABLED, DOWN, UP, link_state
 
 
@@ -165,6 +166,9 @@ def _write_interfaces_sheet(
     address_widths = (_INTF_WIDTHS_ARP if arp_table is not None else []) + [24]
     headers = _INTF_HEADERS_BASE[:mac_idx + 1] + address_headers + _INTF_HEADERS_BASE[mac_idx + 1:]
     widths = _INTF_WIDTHS_BASE[:mac_idx + 1] + address_widths + _INTF_WIDTHS_BASE[mac_idx + 1:]
+    if data.power.requested:
+        headers += ["PoE status", "PoE pool", "Draw W", "Allocated W", "Port limit W", "Source unit", "PoE notes"]
+        widths += [20, 16, 12, 15, 15, 15, 60]
     num_cols = len(headers)
 
     # --- Summary backlink + title row ---
@@ -238,6 +242,7 @@ def _write_interfaces_sheet(
                 intf.description,
                 ", ".join(vlans),
                 intf.voice_vlan,
+                *_power_columns(data, intf.port),
             ], styles[link])
 
     _set_col_widths(ws, widths)
@@ -416,6 +421,55 @@ def _av_row(ws, values, style, widths):
         ws.row_dimensions[number].height = 10 + 15 * max(heights)
 
 
+def _in_watts(value):
+    return value / 1000 if value is not None else None
+
+
+def _power_columns(data, port_name):
+    if not data.power.requested:
+        return []
+    port = data.power_ports.get(port_name)
+    if not port:
+        return ["Unknown", None, None, None, None, None, None]
+    return ["Power denied" if port.denied else port.status, port.pool, _in_watts(port.draw),
+            _in_watts(port.allocated), _in_watts(port.limit), port.unit, port.note]
+
+
+def _write_power_sheet(wb, switches):
+    ws = wb.create_sheet("PoE")
+    _add_summary_link(ws)
+    ws.merge_cells("C1:K1")
+    ws["C1"] = "One row per pool. Blank readings are unknown. Check port limits and spare sockets separately."
+    ws["C1"].font = Font(bold=True, color=COLOUR_HEADER)
+    ws.row_dimensions[1].height = 26
+    headers = ("Switch", "Address", "Pool", "Budget W", "Draw W", "Allocated W", "Free W",
+               "Headroom W", "Basis", "Denied on switch", "Failover W", "Used W", "Source unit",
+               "Command, outcome and sample time", "Notes")
+    _set_col_widths(ws, [24, 22, 15, 13, 12, 15, 12, 16, 29, 26, 14, 12, 14, 70, 52])
+    for col, title in enumerate(headers, 1):
+        _header_style(ws.cell(2, col), title)
+    ws.row_dimensions[2].height = 22
+    style = _style(ws, border=BORDER, font=Font(size=10), alignment=Alignment(wrap_text=True, vertical="center"))
+    for switch in switches:
+        power = switch.power
+        for pool in power.pools or [PowerPool("Unknown", "")]:
+            available, basis = headroom(pool)
+            notes = [pool.note, *power.notes]
+            if pool.used is not None:
+                notes.append("Used has no explicit allocation or draw basis.")
+            values = [
+                switch.hostname or switch.host, switch.host, pool.name, _in_watts(pool.budget),
+                _in_watts(pool.draw), _in_watts(pool.allocated), _in_watts(pool.free),
+                _in_watts(available), basis, power.denied, _in_watts(pool.failover),
+                _in_watts(pool.used), pool.unit, power.history or "No PoE reading",
+                " ".join(filter(None, notes)),
+            ]
+            number = _append_literal_row(ws, values, style)
+            ws.row_dimensions[number].height = min(400, 54 + 15 * (len(values[-1]) // 45 + len(power.denied) // 22))
+    ws.freeze_panes = "D3"
+    ws.auto_filter.ref = f"A2:O{ws.max_row}"
+
+
 def _write_av_sheets(wb, poll):
     report = analyse(poll)
     for title, inventory in (("IGMP", report.igmp), ("QoS", report.qos)):
@@ -490,6 +544,9 @@ def export(
 
     if has_av:
         _write_av_sheets(wb, poll)
+    has_power = any(data.power.requested for data in all_data)
+    if has_power:
+        _write_power_sheet(wb, all_data)
     sheet_links: list[dict[str, str | None]] = []
     for data in all_data:
         main_sheet = _write_interfaces_sheet(wb, data, arp_table=arp_table)
@@ -502,6 +559,12 @@ def export(
         sheet_links.append({"main": main_sheet, "raw": raw_sheet, "lag": lag_sheet})
 
     _write_summary_sheet(wb, all_data, sheet_links)
+    if has_power:
+        col = 15 if has_av else 13
+        summary = wb["Summary"]
+        _header_style(summary.cell(1, col), "PoE")
+        for row in range(2, len(all_data) + 2):
+            _add_sheet_link(summary.cell(row, col), "PoE")
     if has_av:
         summary = wb["Summary"]
         for row, switch in enumerate(all_data, 2):
