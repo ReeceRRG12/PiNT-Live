@@ -2,6 +2,28 @@
 
 ---
 
+## v1.5.0 (Local candidate) · Suspect ports
+
+29 December 2026. Local source only. The latest public build is [v1.4.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.4.0).
+
+### Using Suspect ports
+
+- Open **Results → Suspect ports** after polling or opening a saved file. Search by switch, port or description and filter by finding. Select a row to see the reported mode, baseline, evidence and next check. The Results controls also fit beside the details panel in a narrow window.
+- Choose a known-good poll or set an expectation for a physical port. A port expectation takes priority. A drop from 1 Gb/s to 100 Mb/s merits a check. An expected 100 Mb/s device is normal. Half duplex alone does not establish a mismatch at the other end. Disabled, down, unknown and unmeasured remain distinct. Incomplete or ambiguous comparisons cannot establish a match.
+- After a fresh SSH poll, select up to four physical ports on one supported switch. **Read once** requests totals. **Watch 30 s** takes up to three samples per port, at least ten seconds between requests. The limit includes login. **Stop**, closing the view or changing site ends the reader. SSH host checks stay in force. A refusal stops collection without a retry. Saved files cannot start a connection.
+- Compare CRC or FCS counts, errors and discards where reported. Only comparable intervals get changes and rates. A reset or wrap suppresses the calculation. A quiet last interval cannot hide an earlier rise in that watch. The documented layouts do not supply reliable link transition totals. Ambiguous Cisco output drop units stay unknown.
+- Save the poll to keep expectations and up to 12 checks per switch, including times, units, gaps and command names. Raw replies and credentials stay out. Choose the known-good file again after reopening. Earlier builds ignore the additions and drop them when resaving.
+- Excel links to **Suspect ports** and **Port counters** when applicable. The comparison uses the selected reference at export time. Each count has its own status, total, change and rate. Unknown readings stay blank. Long integers are stored as text to preserve precision.
+- Added the [platform guide](docs/counters.md), [synthetic example](scripts/suspect_example.py), automated checks, desktop reader startup support and local version updates.
+
+### Checks
+
+The local suite passed 656 tests including 49 new checks. Both Qt themes were checked with synthetic data. A timed Mac run used simulated replies and the real reader process. Stop left no active watch. The v1.4.0 reader opened the new ordinary and combined samples. All 39 sheets in five older workbooks retained their values.
+
+Physical networks, restricted switch accounts, firmware variations and packaged v1.5.0 builds remain untested. No v1.5.0 release has been published.
+
+---
+
 ## v1.4.0 (Stable) · PoE headroom
 
 29 December 2026. [Download v1.4.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.4.0) for Windows x64, Apple Silicon or Intel Mac.

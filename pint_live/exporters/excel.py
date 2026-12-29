@@ -10,6 +10,9 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
 from pint_live.arp    import ArpTable
+from pint_live.counters import COUNTERS
+from pint_live.port_history import readings
+from pint_live.suspect import assess_ports
 from pint_live.av.report import FAULT, OBS, UNKNOWN, analyse
 from pint_live.models import MacEntry, ParsedSwitchData, Poll
 from pint_live.output import pending_output
@@ -435,6 +438,68 @@ def _power_columns(data, port_name):
             _in_watts(port.allocated), _in_watts(port.limit), port.unit, port.note]
 
 
+def _write_diagnostic_sheets(wb, poll, baseline):
+    """Additional sheets only when the user has added expectations, a baseline or samples."""
+    switches = poll.switches
+    has_counters = any(s.counter_runs for s in switches)
+    if not (baseline or has_counters or any(s.expectations for s in switches)):
+        return []
+
+    def sheet(title, headers, widths):
+        ws = wb.create_sheet(title)
+        _add_summary_link(ws)
+        _set_col_widths(ws, widths)
+        for col, heading in enumerate(headers, 1):
+            _header_style(ws.cell(2, col), heading)
+        ws.row_dimensions[2].height = 22
+        ws.freeze_panes = "C3"
+        return ws
+
+    ports = sheet("Suspect ports",
+                  ["Switch", "Address", "Port", "Polled at", "Link assessment", "Baseline source",
+                   "Expected", "Observed", "Evidence", "Next check"],
+                  [22, 20, 18, 32, 21, 48, 28, 31, 48, 49])
+    style = _style(ports, border=BORDER, font=Font(size=10), alignment=Alignment(wrap_text=True, vertical="center"))
+    for item in assess_ports(poll, baseline):
+        s = item.switch
+        stamp = s.polled_at.astimezone().isoformat() if s.polled_at else None
+        row = _append_literal_row(ports, [
+            s.hostname, s.host, item.interface.port, stamp, item.state, item.source,
+            item.expected, item.observed, item.evidence, item.next_check,
+        ], style)
+        ports.row_dimensions[row].height = 60
+    ports.auto_filter.ref = f"A2:J{ports.max_row}"
+    if not has_counters:
+        return [ports.title]
+
+    history = sheet("Port counters",
+                    ["Switch", "Address", "Port", "Run", "Sampled at", "Command", "Status", "Comparison",
+                     "Counter", "Unit", "Total", "Change", "Seconds", "Events/s", "Outcome"],
+                    [22, 20, 18, 9, 36, 38, 16, 21, 23, 12, 24, 24, 15, 22, 55])
+    history.merge_cells("C1:N1")
+    history["C1"] = "Blank means unknown. Totals since the last clear are separate from changes within one run."
+    history["C1"].font = Font(bold=True, color=COLOUR_HEADER)
+
+    def exact(number):
+        # Excel rounds long integers to 15 significant digits.
+        return str(number) if number is not None and number >= 10**15 else number
+
+    for switch in switches:
+        for index, run in enumerate(switch.counter_runs, 1):
+            for point in readings(run):
+                sample = point.sample
+                for key, label in COUNTERS.items():
+                    row = _append_literal_row(history, [
+                        switch.hostname, switch.host, sample.port, index, sample.timestamp, sample.command,
+                        sample.status, point.comparison(key), label, sample.unit, exact(getattr(sample, key)),
+                        exact(point.deltas.get(key)), point.seconds if key in point.deltas else None,
+                        point.rate(key), run.outcome,
+                    ], style)
+                    history.row_dimensions[row].height = 34
+    history.auto_filter.ref = f"A2:O{history.max_row}"
+    return [ports.title, history.title]
+
+
 def _write_power_sheet(wb, switches):
     ws = wb.create_sheet("PoE")
     _add_summary_link(ws)
@@ -524,6 +589,7 @@ def export(
     output_path: Path,
     arp_table: ArpTable | None = None,
     include_raw_outputs: bool = False,
+    port_baseline: Poll | None = None,
 ) -> Path:
     """Write all parsed switch data to an Excel workbook and return the path.
 
@@ -547,6 +613,7 @@ def export(
     has_power = any(data.power.requested for data in all_data)
     if has_power:
         _write_power_sheet(wb, all_data)
+    diagnostics = _write_diagnostic_sheets(wb, poll or Poll(all_data), port_baseline)
     sheet_links: list[dict[str, str | None]] = []
     for data in all_data:
         main_sheet = _write_interfaces_sheet(wb, data, arp_table=arp_table)
@@ -559,6 +626,12 @@ def export(
         sheet_links.append({"main": main_sheet, "raw": raw_sheet, "lag": lag_sheet})
 
     _write_summary_sheet(wb, all_data, sheet_links)
+    for col, title in enumerate(diagnostics, (15 if has_av else 13) + int(has_power)):
+        summary = wb["Summary"]
+        _header_style(summary.cell(1, col), title)
+        summary.column_dimensions[get_column_letter(col)].width = 21
+        for row in range(2, len(all_data) + 2):
+            _add_sheet_link(summary.cell(row, col), title)
     if has_power:
         col = 15 if has_av else 13
         summary = wb["Summary"]

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from uuid import uuid4
 
 from pint_live import __version__
 from pint_live.arp import ArpTable
-from pint_live.core.session import Credentials
+from pint_live.core.session import Credentials, SwitchTarget
 from pint_live.models import ParsedSwitchData, Poll, UnpolledSwitch
 from pint_live.vendors import REGISTRY as VENDORS
 
@@ -56,9 +57,13 @@ class Workspace:
         self.protocol = PROTOCOLS[0]
         self.at_once = 1
 
+        self.stop_counter_check: Callable[[], None] | None = None
+        self.port_baseline: Poll | None = None
+        self.baseline_name = ""
         self.results: list[ParsedSwitchData] = []
         self.unpolled: list[UnpolledSwitch] = []    # failed or never reached
         self.app_version = __version__              # a saved poll keeps its own
+        self._ssh_rows: dict[str, tuple[str, str, str]] = {}
         self._power_targets: set[tuple[str, str, str]] = set()
         self.av_vlans: list[str] = []
         self.expect_querier: list[str] = []
@@ -85,6 +90,8 @@ class Workspace:
         return added
 
     def remove(self, switches: list[Switch]) -> None:
+        if self.stop_counter_check:
+            self.stop_counter_check()
         gone = {switch.row_id for switch in switches}
         self.switches = [switch for switch in self.switches if switch.row_id not in gone]
 
@@ -142,6 +149,8 @@ class Workspace:
             })
         if not jobs:
             return []
+        if self.stop_counter_check:
+            self.stop_counter_check()
         self._polled_hosts = {job["row_id"]: job["host"] for job in jobs}
         if not retry:
             self._show([], [], __version__)
@@ -155,7 +164,27 @@ class Workspace:
             self._unpolled_by_row = {
                 row_id: UnpolledSwitch(host, _STOPPED) for row_id, host in self._polled_hosts.items()
             }
+        for job in jobs:
+            row_id = job["row_id"]
+            if self.protocol == "SSH":
+                self._ssh_rows[row_id] = job["host"], job["vendor"], job["credentials"].username
+            else:
+                self._ssh_rows.pop(row_id, None)
         return jobs
+
+    def counter_target(self, result: ParsedSwitchData) -> tuple[SwitchTarget, str] | None:
+        """Only reconnect to the matching live SSH row, never to an address from a file."""
+        if self.opened or self.protocol != "SSH":
+            return None
+        matches = [s for s in self.switches if s.host.casefold() == result.host.casefold()]
+        if len(matches) != 1 or sum(s.host.casefold() == result.host.casefold() for s in self.results) != 1:
+            return None
+        row = matches[0]
+        login = self.login(row)
+        if (self._by_row.get(row.row_id) is not result or not login.username or not login.password
+                or self._ssh_rows.get(row.row_id) != (row.host, row.vendor, login.username)):
+            return None
+        return SwitchTarget(row.host, login), VENDORS[row.vendor]["device_type_ssh"]
 
     def failure_changes_poll(self, row_id: str, reason: str) -> bool:
         """Would closing mid-retry lose a change to a poll that can be saved?"""
@@ -192,6 +221,8 @@ class Workspace:
 
     def open(self, poll: Poll) -> None:
         """Show a saved poll. The switch list belongs to the last one, so nothing can be retried."""
+        if self.stop_counter_check:
+            self.stop_counter_check()
         self._show(poll.switches, poll.unpolled, poll.app_version)
         self._power_targets.clear()
         self.av_vlans = poll.av_vlans
@@ -199,6 +230,8 @@ class Workspace:
         self.opened = True
 
     def _show(self, results, unpolled, app_version: str) -> None:
+        self.port_baseline, self.baseline_name = None, ""
+        self._ssh_rows.clear()
         self.results, self.unpolled, self.app_version = results, unpolled, app_version
         self.opened = self.unsaved = self.at_risk = False
         self._failed = set()

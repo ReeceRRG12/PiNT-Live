@@ -8,6 +8,7 @@ from typing import Optional
 from pint_live import __version__
 from pint_live.av.models import Evidence
 from pint_live.poe import PowerData, PowerPort
+from pint_live.port_history import CounterRun
 
 
 @dataclass
@@ -78,6 +79,13 @@ class NeighborEntry:
 
 
 @dataclass
+class PortExpectation:
+    port: str
+    speed_mbps: int | None = None
+    duplex: str = ""
+
+
+@dataclass
 class ParsedSwitchData:
     host: str
     hostname: str = ""
@@ -94,6 +102,8 @@ class ParsedSwitchData:
 
     av: Evidence = field(default_factory=Evidence)
     power: PowerData = field(default_factory=PowerData)
+    expectations: list[PortExpectation] = field(default_factory=list)
+    counter_runs: list[CounterRun] = field(default_factory=list)
 
     @cached_property
     def power_ports(self) -> dict[str, PowerPort]:

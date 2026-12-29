@@ -17,6 +17,7 @@ from typing import Optional, get_args, get_origin, get_type_hints
 
 from pint_live.models import Poll
 from pint_live.output import pending_output
+from pint_live.port_history import MAX_RUNS
 from pint_live.parsers.hp_aruba import add_trunks
 
 _FORMAT = "pint-live-poll"
@@ -34,6 +35,9 @@ def save_poll(poll: Poll, path: Path) -> Path:
     for switch in poll.switches:
         record = asdict(switch)
         del record["raw_outputs"]
+        for key in ("expectations", "counter_runs"):
+            if not record[key]:
+                del record[key]
         if not switch.power.requested:
             del record["power"]
         record["polled_at"] = switch.polled_at.astimezone().isoformat()
@@ -78,6 +82,8 @@ def load_poll(path: Path) -> Poll:
         if (any(not (1 <= len(v) <= 4 and v.isascii() and v.isdecimal() and 1 <= int(v) <= 4094)
                 for v in poll.av_vlans) or not set(poll.expect_querier).issubset(poll.av_vlans)):
             raise ValueError("Invalid AV VLAN scope")
+        if any(len(switch.counter_runs) > MAX_RUNS for switch in poll.switches):
+            raise ValueError("Too many counter runs")
         if not all(lag.lag_id.isdecimal() for switch in poll.switches for lag in switch.lags):
             raise ValueError("LAGs are numbered")
     except (TypeError, ValueError) as exc:

@@ -111,6 +111,14 @@ For an offline example from the source folder, run `.venv/bin/python -m scripts.
 
 Turn on **Include PoE** for the next poll. Open **Results → PoE headroom** to check a pool, see denied ports and try adding devices. Results and Map also show power for individual ports. The [PoE guide](docs/poe.md) covers the offline example, command support, Excel and calculation limits.
 
+### Suspect ports (local v1.5.0)
+
+Open **Results → Suspect ports** and choose a known-good poll, or set a speed or duplex expectation on one port. **Review** narrows the table to changes, half duplex and counter findings. Select a port for its evidence and next check. An expected 100 Mb/s link is normal.
+
+Try it offline with `.venv/bin/python -m scripts.suspect_example .local/suspect-150`. Open `suspect-ports.json` as the current poll and select `known-good.json` inside Suspect ports. The camera has fallen from 1 Gb/s to 100 Mb/s. The printer is meant to run at 100 Mb/s.
+
+The [counter guide](docs/counters.md) explains **Read once**, **Watch 30 s**, the supported switch outputs and the difference between totals and increases. Saved polls never start a watch.
+
 ### SSH host keys and enable mode
 
 - **First connection.** Live stops before sending the SSH login. At the end of the poll, check each address, key type and SHA-256 fingerprint with the device administrator through a trusted channel. No switches start selected. Select only the verified ones. Check the count on the button before clicking it, for example **Trust 2 and retry**. Live saves the approved keys and retries only those switches. It keeps the other results and the AV scope.

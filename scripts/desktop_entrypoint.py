@@ -22,10 +22,12 @@ def smoke_test(report_path: Path) -> int:
         from PySide6.QtCore import QTimer, qInstallMessageHandler, qVersion
 
         from pint_live import __version__
+        from pint_live.counter_smoke import check_counter_reader
         from pint_live.ui import app, icons, theme
         from pint_live.updates import _tls_context, desktop_target
 
         report["version"] = __version__
+        report["counter_reader"] = check_counter_reader()
         templates = Path(ntc_templates.__file__).parent / "templates"
         if not (templates / "index").is_file():
             raise RuntimeError("Bundled TextFSM template index is missing")
@@ -79,6 +81,10 @@ def smoke_test(report_path: Path) -> int:
 
 
 if __name__ == "__main__":
+    # Route a spawned counter reader before importing or starting the GUI.
+    from multiprocessing import freeze_support
+
+    freeze_support()
     if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
         raise SystemExit(smoke_test(Path(sys.argv[2]).resolve()))
     from pint_live.ui.app import main

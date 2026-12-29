@@ -14,6 +14,7 @@ from pint_live.ui.power import PowerPlan, port_power
 from pint_live.models import LagEntry, ParsedSwitchData
 from pint_live.port_rows import DISABLED, DOWN, UP, PortRow, link_state, port_rows
 from pint_live.ui import theme
+from pint_live.ui.suspect_ports import SuspectPorts
 from pint_live.ui.table import Cell, Column, Group, Table
 from pint_live.ui.widgets import (
     MEDIUM, SEMIBOLD, Banner, Button, Card, Details, ElidedLabel, EmptyState, Label, MenuButton,
@@ -256,7 +257,8 @@ class ResultsPage(QWidget):
         self._shown = ElidedLabel(size=12, tone="muted")
         self.av_button = Button("AV findings", on_click=self._show_av)
         self.power_button = Button("PoE headroom", on_click=self._show_power)
-        footer = row(self._shown, self.power_button, self.av_button, margins=(14, 7, 14, 8))
+        self.suspect_button = Button("Suspect ports", on_click=self._show_suspects)
+        footer = row(self._shown, self.suspect_button, self.power_button, self.av_button, margins=(14, 7, 14, 8))
         footer.setStretch(0, 1)
         frame = Card(column(self._stack, rule(), footer, spacing=0, margins=(1, 1, 1, 0)))
         body = row(frame, self.details, spacing=12)
@@ -340,6 +342,11 @@ class ResultsPage(QWidget):
                         self.table.select(row)
                         return
 
+    def _show_suspects(self):
+        form = SuspectPorts(self.window())
+        form.run(form.table)
+        self.window()._show_state()
+
     def _show_power(self):
         form = PowerPlan(self.window(), self._space.results)
         form.run(form.table)
@@ -350,6 +357,9 @@ class ResultsPage(QWidget):
 
     def _fit_tools(self) -> None:
         """Keep actions readable beside the port panel in a narrow window."""
+        tight = self.width() < 1000 and not self.details.isHidden() and not self.av_button.isHidden()
+        self.power_button.setText("PoE" if tight else "PoE headroom")
+        self.power_button.set_tip("PoE headroom" if tight else "")
         full = self.av_button.accessibleName()
         if full:
             compact = self.width() < 1000 and not self.details.isHidden() and not self.power_button.isHidden()

@@ -277,6 +277,7 @@ class MainWindow(QWidget):
             control.setEnabled(have and idle)
         self.results.set_failed(len(self.space.failed))
         can_export = have and idle and not self.exporting
+        self.results.suspect_button.setEnabled(can_export)
         self.results.export_button.setEnabled(can_export)
         self.results.export_button.setText("Exporting…" if self.exporting else "Export")
         self._export_action.setEnabled(can_export)
@@ -292,7 +293,8 @@ class MainWindow(QWidget):
         taken = when(self.space.poll.taken_at)
         if self.space.opened:
             by = f", read by PiNT Live {self.space.app_version}" if self.space.app_version != __version__ else ""
-            return f"Saved poll from {taken}{by}  ·  {self._file}"
+            prefix = "Unsaved changes to poll" if self.space.unsaved else "Saved poll"
+            return f"{prefix} from {taken}{by}  ·  {self._file}"
         return f"Polled {taken}  ·  {'Not saved' if self.space.unsaved else 'Saved'}"
 
     def _unkept(self, *, exported_is_enough: bool = True) -> str:
@@ -613,18 +615,20 @@ class MainWindow(QWidget):
         self.exporting = self.space.results
         self._show_state()
         # Not a daemon: closing the app waits for a complete workbook.
-        snapshot = self.space.poll if self.space.av_vlans else self.exporting
+        baseline = self.space.port_baseline
+        snapshot = self.space.poll if self.space.av_vlans or baseline else self.exporting
         self._export_thread = threading.Thread(
-            target=self._export_worker, args=(snapshot, path, addresses, raw), daemon=False)
+            target=self._export_worker, args=(snapshot, path, addresses, raw, baseline), daemon=False)
         try:
             self._export_thread.start()
         except RuntimeError:
             self._export_thread = None
             self._on_exported(None, "Could not start the export. Please try again.")
 
-    def _export_worker(self, results, path: Path, addresses: ArpTable | None, raw: bool) -> None:
+    def _export_worker(self, results, path: Path, addresses: ArpTable | None, raw: bool, baseline: Poll | None) -> None:
         try:
-            saved = excel.export(results, path, arp_table=addresses, include_raw_outputs=raw)
+            options = {"port_baseline": baseline} if baseline else {}
+            saved = excel.export(results, path, arp_table=addresses, include_raw_outputs=raw, **options)
         except Exception as error:
             _emit(self._exported, None, str(error))
         else:
@@ -687,6 +691,8 @@ class MainWindow(QWidget):
             self.showNormal() if self.isMaximized() else self.showMaximized()
 
     def closeEvent(self, event) -> None:
+        if self.space.stop_counter_check:
+            self.space.stop_counter_check()
         if not self._sure and (self.exporting or self._losing()[0]):
             # Turn this down first. Qt would destroy the window if it were closed again during a question.
             event.ignore()
