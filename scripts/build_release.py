@@ -1,7 +1,7 @@
 """Build and verify native release assets (Python 3.12 recommended).
 
     python -m pip install -c scripts/build-constraints.txt . pyinstaller
-    python scripts/build_release.py --tag v1.2.1
+    python scripts/build_release.py --tag v1.3.0
 
 Windows produces a portable x64 EXE. macOS produces a DMG containing the
 native .app and an Applications shortcut. Outputs live in dist/release/.
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def package_version(tag: str) -> str:
     match = re.fullmatch(r"v(\d+\.\d+\.\d+)(?:-(alpha|beta|rc)\.(\d+))?", tag)
     if match is None:
-        raise ValueError("Use a release tag such as v1.2.1-beta.1 or v1.2.1")
+        raise ValueError("Use a release tag such as v1.3.0-beta.1 or v1.3.0")
     version, channel, number = match.groups()
     return version + ({"alpha": "a", "beta": "b", "rc": "rc"}[channel] + number if channel else "")
 

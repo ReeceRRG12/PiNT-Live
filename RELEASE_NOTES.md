@@ -2,6 +2,19 @@
 
 ---
 
+## v1.3.0 (Local candidate) · Interactive switch map
+
+29 December 2026. Unreleased. The current download remains [v1.2.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.2.1).
+
+- Explore fresh and saved polls on **Map** beside Results. Drag to pan, zoom with the wheel or buttons and use **Fit** to see every switch. Search switches, addresses, ports and protocols. Use **⌘/Ctrl + 4** to open Map and **⌘/Ctrl + F** to search it.
+- Select a switch or connection with the mouse or keyboard. Expand a bundle to inspect its physical members and reported states. **Show in Results** opens the selected port, including when its switch was collapsed or a filter hid the row.
+- Matching LLDP, CDP and FDP reports from both directions produce one solid line. One-sided or partly confirmed reports use dashed lines. Separate parallel links stay separate. Expand the neighbour reports to check the original directions and port identifiers.
+- Unread switches remain unknown. Ambiguous names, unmatched ports and missing peers stay visible in the list without a guessed connection. Shared matching recognises shorter FastIron Ethernet port names and avoids matching dotted chassis IDs as hostnames or using an unknown address to choose between namesakes.
+- The map works from the loaded inventory, including ordinary polls with no neighbour records. It adds no network queries or monitoring. Missing reports cannot establish that a cable is absent. Saved poll and Excel formats are unchanged.
+- Added a [synthetic example](scripts/map_example.py) and offline tests. Updated local application, build and trial version references. Physical switches and all three packaged builds still need separate checks.
+
+---
+
 ## v1.2.1 (Stable) · Safer saves and clearer switch results
 
 28 December 2026. [Download v1.2.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.2.1) for Windows x64, Apple Silicon or Intel Mac.

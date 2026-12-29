@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from ipaddress import ip_address
 import re
 
 from pint_live.av.models import Qos
-from pint_live.models import ParsedSwitchData
+from pint_live.models import NeighborEntry, ParsedSwitchData, UnpolledSwitch
 from pint_live.parsers.cisco_ios import _normalize_port
 from pint_live.port_rows import PortRow, port_rows, UP
 
@@ -21,7 +22,7 @@ def name(switch: ParsedSwitchData) -> str:
 
 def port_key(port: str) -> str:
     port = re.sub(r"\s+", "", port)
-    port = re.sub(r"^(?:ethernet|ethe|eth|e)(?=\d+/\d+/\d+$)", "", port, flags=re.I)
+    port = re.sub(r"^(?:ethernet|ethe|eth|e)(?=\d+/\d+(?:/\d+)?$)", "", port, flags=re.I)
     return _normalize_port(port).casefold()
 
 
@@ -151,48 +152,72 @@ class End:
         return ("preserve" if states == {"preserve"} else "unknown"), detail
 
 
+class DeviceIndex:
+    """Resolve a report against poll rows. Never choose between duplicate names."""
+
+    def __init__(self, switches: list[ParsedSwitchData], unpolled: Sequence[UnpolledSwitch] = ()):
+        self.devices = defaultdict(set)
+        self.short_names = defaultdict(set)
+        self.hosts = []
+        for index, switch in enumerate([*switches, *unpolled]):
+            self.hosts.append(switch.host)
+            for value in (switch.host, getattr(switch, "hostname", "")):
+                if value:
+                    self.devices[_identity(value)].add(index)
+                    if not _is_address(value):
+                        self.short_names[_identity(value).partition(".")[0]].add(index)
+
+    def resolve(self, neighbour: NeighborEntry) -> tuple[set[int], str]:
+        device = _identity(neighbour.device_id)
+        names = self.devices.get(device, set())
+        if not _is_address(device) and not re.fullmatch(r"[a-f0-9]{4}(?:\.[a-f0-9]{4}){2}", device):
+            # Different FQDNs never match solely because they share a first label.
+            if "." not in device:
+                names = self.short_names.get(device, set())
+            elif not names:
+                names = self.devices.get(device.partition(".")[0], set())
+        address = _identity(neighbour.management_ip)
+        addresses = self.devices.get(address, set())
+        matches = names & addresses if names and addresses else names or addresses
+        if address and not addresses:
+            # An unknown address cannot single out a DNS target from namesakes.
+            matches = {i for i in matches if not _is_address(self.hosts[i])}
+            if matches and len(names) > 1:
+                return names, "Ambiguous peer"
+        if not matches:
+            return matches, "Conflicting identity" if names else "Missing peer"
+        return matches, "Ambiguous peer" if len(matches) > 1 else ""
+
+
+def grouped_ports(switch: ParsedSwitchData) -> list[End]:
+    """Keep the physical evidence alongside the one logical end for each LAG."""
+    bundles = {}
+    for row in port_rows(switch):
+        lag = row.member_of or row.lag
+        port = (lag.interface or f"lg{lag.lag_id}") if lag else row.entry.port
+        if port not in bundles:
+            bundles[port] = End(switch, port)
+        bundles[port].rows.append(row)
+    return list(bundles.values())
+
+
 def topology(switches: list[ParsedSwitchData]) -> list[End]:
+    devices = DeviceIndex(switches)
     ends = []
-    devices = defaultdict(set)
-    short_names = defaultdict(set)
     ports = {}
     for index, switch in enumerate(switches):
-        for value in (switch.host, switch.hostname):
-            if value:
-                devices[_identity(value)].add(index)
-                if not _is_address(value):
-                    short_names[_identity(value).partition(".")[0]].add(index)
-        bundles = {}
-        for row in port_rows(switch):
-            lag = row.member_of or row.lag
-            port = (lag.interface or f"lg{lag.lag_id}") if lag else row.entry.port
-            if port not in bundles:
-                bundles[port] = End(switch, port)
-                ends.append(bundles[port])
-            end = bundles[port]
-            end.rows.append(row)
-            ports[index, port_key(row.entry.port)] = end
-            ports[index, port_key(port)] = end
+        for end in grouped_ports(switch):
+            ends.append(end)
+            for row in end.rows:
+                ports[index, port_key(row.entry.port)] = end
+            ports[index, port_key(end.port)] = end
 
     for index, switch in enumerate(switches):
         for neighbour in switch.neighbors:
             local = ports.get((index, port_key(neighbour.local_port)))
             if not local:
                 continue
-            device = _identity(neighbour.device_id)
-            names = devices.get(device, set())
-            if not _is_address(device):
-                # A short name can match an FQDN, but two different FQDNs
-                # never match solely because they share a first label.
-                if "." not in device:
-                    names = short_names.get(device, set())
-                elif not names:
-                    names = devices.get(device.partition(".")[0], set())
-            address = _identity(neighbour.management_ip)
-            addresses = devices.get(address, set())
-            matches = names & addresses if names and addresses else names or addresses
-            if address and not addresses:
-                matches = {i for i in matches if not _is_address(switches[i].host)}
+            matches, _ = devices.resolve(neighbour)
             if re.search(r"\b(?:bridge|switch|router|[BSR])\b", neighbour.capabilities, re.I) or matches:
                 local.bridge = True
                 local.protocols.add(neighbour.protocol)

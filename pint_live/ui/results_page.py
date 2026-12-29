@@ -322,6 +322,18 @@ class ResultsPage(QWidget):
         self._waiting.setVisible(not switches and polling)
         self._fill()
 
+    def show_port(self, switch: ParsedSwitchData, port: str) -> None:
+        """Open the actual Results row, even after a filter, collapse or address import."""
+        self.clear_filters()
+        for group in self.table.groups:
+            if group.item is switch:
+                if not self.table.is_open(group):
+                    self.table.toggle(group)
+                for row in group.rows:
+                    if row.entry.port == port:
+                        self.table.select(row)
+                        return
+
     def _show_av(self):
         form = AvFindings(self.window(), self._space.poll, self.findings)
         form.run(form.table)

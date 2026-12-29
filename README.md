@@ -87,12 +87,24 @@ The launch and appearance preferences are stored separately in `%APPDATA%\PiNT L
 |---|---|
 | ⌘/Ctrl + R | Poll switches |
 | ⌘/Ctrl + . | Stop polling |
-| ⌘/Ctrl + F | Search the results |
+| ⌘/Ctrl + F | Search the map when open, otherwise search Results |
 | ⌘/Ctrl + E | Export to Excel |
 | ⌘/Ctrl + S | Save the poll |
 | ⌘/Ctrl + O | Open a saved poll |
 | ⌘/Ctrl + 1, 2 or 3 | Go to Switches, Results or Compare |
+| ⌘/Ctrl + 4 | Go to Map (v1.3.0 candidate) |
 | ⌘/Ctrl + , | Settings |
+
+### Switch map (v1.3.0 local candidate)
+
+Open **Map** after polling or opening a saved poll. Drag to pan, scroll or use **+** and **−** to zoom, and choose **Fit** to bring every switch back into view. Search by switch, address, port or protocol. Select a line or switch, or use the arrow keys in **Links and switches**. Press Return to move into the port details. Expand a bundle with the right arrow, then choose **Show in Results** or press Return on a port. This clears Results filters and opens the correct switch.
+
+- A solid line means both ends reported the same pair of ports, even if the protocols differ. A dashed line means one-sided or partial evidence. Expand **neighbour reports** to see who reported what.
+- Members of the same pair of bundles share a line. Separate parallel links stay separate. A member's state comes from the saved interface or membership record. A reported bundle alone cannot confirm a physical pairing.
+- A switch that did not answer remains unknown. Missing peers, ambiguous names and unmatched ports stay in the list without a guessed connection. A missing reply cannot tell you whether a cable is present.
+- The map only uses this poll. Ordinary FastIron polls can include neighbours. Cisco IOS/IOS-XE and HP/Aruba ProCurve collect neighbour evidence in AV polls. Switches remain browsable even when no neighbours were collected. The map adds no switch commands, DNS lookups or background monitoring.
+
+For an offline example from the source folder, run `.venv/bin/python -m scripts.map_example map-example.json`. Open that file in PiNT Live and choose **Map**. Compare the two-member **lg6** to **Po2** bundle with the separate **1/1/22** to **Gi1/0/3** link. Only Stage reports Booth. The fourth address did not answer.
 
 ### SSH host keys and enable mode
 

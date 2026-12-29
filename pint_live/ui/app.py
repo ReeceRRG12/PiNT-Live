@@ -32,13 +32,14 @@ from pint_live.ui import dialogs, icons, theme
 from pint_live.ui import update_controller as updates
 from pint_live.ui.av import AvScope
 from pint_live.ui.compare_page import ComparePage
+from pint_live.ui.map_page import MapPage
 from pint_live.ui.results_page import ResultsPage
 from pint_live.ui.settings_page import WEBSITE, SettingsPage, open_link
 from pint_live.ui.switches_page import SwitchesPage
 from pint_live.ui.widgets import SEMIBOLD, Button, Card, Label, Toast, column, row
 from pint_live.ui.wording import switches, when
 
-SWITCHES, RESULTS, COMPARE, SETTINGS = "switches", "results", "compare", "settings"
+SWITCHES, RESULTS, MAP, COMPARE, SETTINGS = "switches", "results", "map", "compare", "settings"
 _POLLS = "PiNT Live polls (*.json)"
 _WORKBOOKS = "Excel workbooks (*.xlsx)"
 _MAC = sys.platform == "darwin"
@@ -131,12 +132,16 @@ class MainWindow(QWidget):
         self.results = ResultsPage(
             self.space, open_poll=self.open_poll, save_poll=self.save_poll, compare=self.compare, export=self.export,
             addresses=self.address_data, retry=self.retry, show_switches=lambda: self.go(SWITCHES))
+        self.map_page = MapPage(open_poll=self.open_poll, show_port=self._show_port)
         self.comparison = ComparePage(choose=self.compare, open_poll=self.open_poll)
         choice = update_settings.appearance((theme.MIDNIGHT, theme.DAYLIGHT, theme.SYSTEM), theme.MIDNIGHT)
         self.settings = SettingsPage(
             self.updates, appearance=choice, set_appearance=self._set_appearance, download=self._download_update,
             show_file=lambda: reveal(self.updates.path), licences=self._licences)
-        self.pages = {SWITCHES: self.switches, RESULTS: self.results, COMPARE: self.comparison, SETTINGS: self.settings}
+        self.pages = {
+            SWITCHES: self.switches, RESULTS: self.results, MAP: self.map_page,
+            COMPARE: self.comparison, SETTINGS: self.settings,
+        }
         self._stack = QStackedWidget()
         for page in self.pages.values():
             self._stack.addWidget(page)
@@ -172,7 +177,7 @@ class MainWindow(QWidget):
     def _sidebar(self) -> QWidget:
         self.nav = {
             SWITCHES: NavButton("switches", "Switches"), RESULTS: NavButton("results", "Results"),
-            COMPARE: NavButton("compare", "Compare"), SETTINGS: NavButton("settings", "Settings"),
+            MAP: NavButton("map", "Map"), COMPARE: NavButton("compare", "Compare"), SETTINGS: NavButton("settings", "Settings"),
         }
         group = QButtonGroup(self)
         for name, button in self.nav.items():
@@ -193,7 +198,7 @@ class MainWindow(QWidget):
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(212)
         sidebar.setLayout(column(
-            _Brand(), 14, self.nav[SWITCHES], self.nav[RESULTS], self.nav[COMPARE], None, self._poll_card, 4,
+            _Brand(), 14, self.nav[SWITCHES], self.nav[RESULTS], self.nav[MAP], self.nav[COMPARE], None, self._poll_card, 4,
             self.update_button, self.nav[SETTINGS], spacing=4, margins=(12, _TITLE_BAR if _MAC else 20, 12, 14)))
         return sidebar
 
@@ -217,7 +222,7 @@ class MainWindow(QWidget):
         find = action("Find", self._find, QKeySequence.Find)
         places = [
             action(name.title(), lambda name=name: self.go(name), f"Ctrl+{number}")
-            for number, name in enumerate((SWITCHES, RESULTS, COMPARE), start=1)
+            for number, name in enumerate((SWITCHES, RESULTS, COMPARE, MAP), start=1)
         ]
         settings = action("Settings…", lambda: self.go(SETTINGS), "Ctrl+,", QAction.PreferencesRole)
         if QApplication.platformName() != "cocoa":
@@ -241,8 +246,15 @@ class MainWindow(QWidget):
         # Onto the page's list, or the page itself. Otherwise Qt picks out its first button.
         (page.main if page.main.isVisibleTo(page) else page).setFocus()
 
+    def _show_port(self, switch, port: str) -> None:
+        self.go(RESULTS)
+        self.results.show_port(switch, port)
+
     def _find(self) -> None:
-        if self.space.results:
+        if self._stack.currentWidget() is self.map_page and self.map_page.graph.switches:
+            self.map_page.search.setFocus()
+            self.map_page.search.selectAll()
+        elif self.space.results:
             self.go(RESULTS)
             self.results.search.setFocus()
             self.results.search.selectAll()
@@ -253,7 +265,10 @@ class MainWindow(QWidget):
         idle = not self.polling
         self.nav[SWITCHES].set_badge(f"{len(self.space.switches):,}" if self.space.switches else "")
         self.nav[RESULTS].set_badge(f"{len(self.space.results):,}" if have else "")
-        for control in (self.results.open_button, self.switches.open_button, self.comparison.open_button, self._open_action):
+        for control in (
+            self.results.open_button, self.switches.open_button, self.map_page.open_button,
+            self.comparison.open_button, self._open_action,
+        ):
             control.setEnabled(idle)
         for control in (
             self.results.save_button, self.results.compare_button, self.comparison.choose_button,
@@ -341,6 +356,7 @@ class MainWindow(QWidget):
             self._file = ""
             self.results.clear_filters()
             self.results.show_results(polling=True)
+            self.map_page.set_poll(self.space.poll)
             self.comparison.reset(False)
         self.switches.start([job["row_id"] for job in jobs], retry=retry)
         self._show_progress()
@@ -395,6 +411,7 @@ class MainWindow(QWidget):
         self.space.finish(outcomes)
         self.switches.finish()
         self.results.show_results()
+        self.map_page.set_poll(self.space.poll)
         self.comparison.reset(bool(self.space.results))
         self._show_state()
         self._show_unpolled()
@@ -478,6 +495,7 @@ class MainWindow(QWidget):
         self.switches.forget_status()
         self.results.clear_filters()
         self.results.show_results()
+        self.map_page.set_poll(self.space.poll)
         self.comparison.reset(True)
         self._show_state()
         self._show_unpolled()
