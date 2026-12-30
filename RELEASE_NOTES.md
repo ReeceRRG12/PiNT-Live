@@ -23,7 +23,11 @@ Use **Previous** and **Next** to compare routes. Live checks up to 12 routes, 16
 
 ### What we tested
 
-All 786 eligible local offline checks passed. The five SSH loopback tests were excluded. All 17 synthetic polls reopened in both versions and all 120 exported worksheets matched v1.7.0 for cell values and links. We checked both themes and navigation to the ports on the map. Physical switches, restricted logins and live traffic remain untested.
+All 786 eligible local offline checks passed. The five SSH loopback tests were excluded. All 17 synthetic polls reopened in both versions and all 120 exported worksheets matched v1.7.0 for cell values and links. We checked both themes and navigation to the ports on the map.
+
+The [three package trials](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52744842417) each passed 791 tests, including the five hosted loopback SSH checks. The Windows x64, Apple Silicon and Intel Mac packages each opened both themes and exercised the simulated counter worker. The Windows EXE also passed in a Windows 11 ARM virtual machine. The Apple Silicon app passed locally with no Qt errors, although macOS logged a sandbox warning on launch.
+
+Physical switches, restricted logins and live traffic remain untested.
 
 ---
 
