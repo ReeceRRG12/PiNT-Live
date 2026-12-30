@@ -25,6 +25,10 @@ A likely access port needs an active link with one dynamically learnt MAC. Live 
 
 All 763 eligible local offline tests passed, including synthetic ARP and DHCP data, multiple MAC formats, duplicate names, stale evidence, conflicting sites, failed switches, saved polls, Excel output and navigation in both themes.
 
+The [three package trials](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52695536230) passed all 768 tests on each of Windows x64, Apple Silicon and Intel Mac, including five loopback SSH tests. Each package opened both themes and exercised the offline counter worker. We also launched the Windows x64 EXE in a Windows 11 ARM virtual machine and the Apple Silicon app locally. Both passed. macOS logged a sandbox warning when opening the app from the read-only disk image.
+
+We opened the same 11 synthetic polls in v1.6.0 and v1.7.0, including both Find a device examples. Cell values and links matched across all 86 worksheet comparisons.
+
 No physical switches, live DHCP servers or customer data were used for these checks.
 
 ---
