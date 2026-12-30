@@ -2,6 +2,35 @@
 
 ---
 
+## v2.2.0 (Stable) · Encrypted workspaces
+
+30 December 2026. [Download v2.2.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Encrypted workspaces
+
+- Save a historical poll, a separately reviewed switch list or both in a new passphrase-protected `.pintlive` file. Each copy is checked before it appears under its final name.
+- Open a fresh session with blank logins. Review targets before use and lock the workspace when you finish. Unlocking does not poll switches.
+- Convert compatible poll JSON without changing the original. Keep using ordinary poll and Excel formats. The encrypted session warns before plaintext exports or copying and protects workspace files from accidental replacement.
+- Keep the passphrase separately. There is no reset or recovery key. Files you previously saved or exported stay as they were.
+
+See [Encrypted workspaces](docs/encrypted-workspaces.md) for what is included, storage limits and recovery guidance.
+
+### What we tested
+
+All 977 eligible offline checks passed, including 54 workspace checks. Five SSH loopback tests were excluded locally.
+
+The [separate synthetic interoperability trial](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52856539510) exchanged poll-only, switch-list-only and combined files between Windows x64, Apple Silicon and Intel Mac. All 18 cross-platform reads and nine same-platform reads passed. All 54 attempts using a wrong passphrase or an altered file were rejected. The trial used an automated test entry point that is excluded from the release builds.
+
+Physical switches, customer files, manual file-picker interactions and power loss remain untested.
+
+---
+
 ## v2.1.3 (Stable) · Limit saved failure details
 
 30 December 2026. [Download v2.1.3](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.3) for Windows x64, Apple Silicon or Intel Mac.

@@ -39,6 +39,7 @@ from pint_live.ui.settings_page import WEBSITE, SettingsPage, open_link
 from pint_live.ui.switches_page import SwitchesPage
 from pint_live.ui.widgets import SEMIBOLD, Button, Card, Label, Toast, column, row
 from pint_live.ui.wording import switches, when
+from pint_live.ui.workspaces import EncryptedWorkspaces, WORKSPACES
 
 SWITCHES, RESULTS, MAP, COMPARE, SETTINGS = "switches", "results", "map", "compare", "settings"
 _POLLS = "PiNT Live polls (*.json)"
@@ -128,13 +129,8 @@ class MainWindow(QWidget):
         self.updates = updates.UpdateController(allow_launch_check=allow_launch_check)
 
         self.toast = Toast(self)
-        self.switches = SwitchesPage(
-            self.space, poll=self.poll, retry=self.retry, stop=self.stop, open_poll=self.open_poll, say=self.toast.say)
-        self.results = ResultsPage(
-            self.space, open_poll=self.open_poll, save_poll=self.save_poll, compare=self.compare, export=self.export,
-            addresses=self.address_data, retry=self.retry, show_switches=lambda: self.go(SWITCHES))
-        self.map_page = MapPage(open_poll=self.open_poll, show_port=self._show_port)
-        self.comparison = ComparePage(choose=self.compare, open_poll=self.open_poll)
+        self.workspaces = EncryptedWorkspaces(self)
+        self.switches, self.results, self.map_page, self.comparison = self._data_pages(self.space)
         choice = update_settings.appearance((theme.MIDNIGHT, theme.DAYLIGHT, theme.SYSTEM), theme.MIDNIGHT)
         self.settings = SettingsPage(
             self.updates, appearance=choice, set_appearance=self._set_appearance, download=self._download_update,
@@ -175,6 +171,67 @@ class MainWindow(QWidget):
             ctypes.windll.dwmapi.DwmSetWindowAttribute(
                 ctypes.c_void_p(int(self.winId())), attribute, ctypes.byref(value), ctypes.sizeof(value))
 
+    def _data_pages(self, space):
+        switches = SwitchesPage(
+            space, poll=self.poll, retry=self.retry, stop=self.stop, open_poll=self.open_poll, say=self.toast.say)
+        results = ResultsPage(
+            space, open_poll=self.open_poll, save_poll=self.save_poll, compare=self.compare, export=self.export,
+            addresses=self.address_data, retry=self.retry, show_switches=lambda: self.go(SWITCHES))
+        map_page = MapPage(open_poll=self.open_poll, show_port=self._show_port)
+        comparison = ComparePage(choose=self.compare, open_poll=self.open_poll)
+        return switches, results, map_page, comparison
+
+    def replace_session(self, space: Workspace, filename: str, *, protected: bool) -> bool:
+        """Prepare every view before retiring the old session. Never reuse login widgets."""
+        try:
+            fresh = self._data_pages(space)
+            switches, results, map_page, comparison = fresh
+            switches.refresh()
+            if space.results:
+                results.show_results()
+                map_page.set_poll(space.poll)
+                comparison.reset(True)
+        except Exception:
+            dialogs.tell(self, "Cannot show workspace", "This data could not be displayed. Your session is unchanged.")
+            return False
+
+        self.toast.clear()
+        self.switches.changed.disconnect(self._show_state)
+        self.space.clear_session()
+        for name, page in zip((SWITCHES, RESULTS, MAP, COMPARE), fresh):
+            old = self.pages[name]
+            old.setEnabled(False)
+            for field in old.findChildren(QLineEdit):
+                field.blockSignals(True)
+                field.setText("")
+            self._stack.removeWidget(old)
+            old.hide()
+            old.deleteLater()
+            self.pages[name] = page
+            self._stack.addWidget(page)
+        self.space = space
+        self.switches, self.results, self.map_page, self.comparison = fresh
+        self.switches.changed.connect(self._show_state)
+        self.workspaces.protected = protected
+        self.workspaces.saved_targets = self.workspaces.targets() if protected else []
+        self._file = filename
+        self._folder = Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation))
+        self._done = self._read = self._due = 0
+        self._changed_failure = False
+        self._export_thread = None
+        self._show_state()
+        self._show_unpolled()
+        self.go(RESULTS if space.results else SWITCHES)
+        return True
+
+    def choose_workspace(self) -> Path | None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open encrypted workspace", str(self._folder), WORKSPACES, options=QFileDialog.DontResolveSymlinks)
+        return Path(path) if path else None
+
+    def confirm_plain_copy(self) -> bool:
+        return self.workspaces.confirm_plain("Copy the selected switch data as unencrypted text?")
+
     def _sidebar(self) -> QWidget:
         self.nav = {
             SWITCHES: NavButton("switches", "Switches"), RESULTS: NavButton("results", "Results"),
@@ -200,7 +257,7 @@ class MainWindow(QWidget):
         sidebar.setFixedWidth(212)
         sidebar.setLayout(column(
             _Brand(), 14, self.nav[SWITCHES], self.nav[RESULTS], self.nav[MAP], self.nav[COMPARE], None, self._poll_card, 4,
-            self.update_button, self.nav[SETTINGS], spacing=4, margins=(12, _TITLE_BAR if _MAC else 20, 12, 14)))
+            self.workspaces.button, self.update_button, self.nav[SETTINGS], spacing=4, margins=(12, _TITLE_BAR if _MAC else 20, 12, 14)))
         return sidebar
 
     def _actions(self) -> None:
@@ -211,7 +268,7 @@ class MainWindow(QWidget):
             if role is not None:
                 item.setMenuRole(role)
             # A sheet is over the window, so its question comes first.
-            item.triggered.connect(lambda: None if self.sheets else run())
+            item.triggered.connect(lambda: None if self.sheets or self.workspaces.busy else run())
             self.addAction(item)
             return item
 
@@ -221,6 +278,7 @@ class MainWindow(QWidget):
         self._export_action = action("Export all rows to Excel…", lambda: self.export(False), "Ctrl+E")
         self._export_action.setToolTip(EXPORT_SCOPE)
         self._open_action = action("Open poll…", self.open_poll, QKeySequence.Open)
+        workspace_actions = self.workspaces.actions(action)
         find = action("Find", self._find, QKeySequence.Find)
         places = [
             action(name.title(), lambda name=name: self.go(name), f"Ctrl+{number}")
@@ -232,7 +290,8 @@ class MainWindow(QWidget):
         about = action("About PiNT Live", lambda: self.go(SETTINGS), role=QAction.AboutRole)
         bar = QMenuBar(self)
         for title, items in {
-            "File": [self._open_action, self._save_action, None, self._export_action, settings, about],
+            "File": [self._open_action, self._save_action, None, *workspace_actions, None,
+                     self._export_action, settings, about],
             "Switches": [self._poll_action, self._stop_action],
             "View": [*places, None, find],
             "Help": [action("PiNT Live website", lambda: open_link(WEBSITE))],
@@ -292,6 +351,7 @@ class MainWindow(QWidget):
         self._stop_action.setEnabled(self.polling)
         self._poll_card.setVisible(self.polling)
         self.results.set_subtitle(self._describe())
+        self.workspaces.refresh()
 
     def _describe(self) -> str:
         if not self.space.results:
@@ -506,11 +566,28 @@ class MainWindow(QWidget):
 
     def open_poll(self) -> None:
         """Show a saved poll in place of the results on screen."""
-        if self.polling:
+        if self.polling or self.workspaces.busy or (self.workspaces.protected and not self.workspaces.ready()):
             return
         previous_folder = self._folder
         chosen = self._choose_poll("Open a saved poll")
         if chosen is None:
+            return
+        if self.workspaces.protected:
+            # A plain JSON open must never inherit credentials, targets or imports.
+            self._folder = previous_folder
+            self.workspaces.busy = True
+            try:
+                if not dialogs.ask(self, "Leave the encrypted workspace?",
+                                   "Opening plain JSON clears all targets, logins and imports. "
+                                   "Save will write unencrypted JSON again.", "Continue", danger=True):
+                    return
+                if self.workspaces.may_leave("Leave this workspace?"):
+                    space = Workspace()
+                    space.open(chosen[0])
+                    self.replace_session(space, chosen[1], protected=False)
+            finally:
+                self.workspaces.busy = False
+                self.workspaces.refresh()
             return
         # Only a saved poll can be opened again or compared, and Open is easily taken for Compare.
         what = self._unkept(exported_is_enough=False)
@@ -546,19 +623,29 @@ class MainWindow(QWidget):
         return poll, Path(path).name
 
     def save_poll(self) -> None:
-        if self.polling or not self.space.results:
+        if self.workspaces.protected:
+            self.workspaces.save()
+        else:
+            self.export_json()
+
+    def export_json(self) -> None:
+        if self.polling or self.workspaces.busy or not self.space.results:
             return
         poll = self.space.poll
         path = self._save_as("Save poll", f"pint_live_poll_{poll.taken_at:%Y%m%d_%H%M%S}", "json", _POLLS)
         if path is None:
+            return
+        if not self.workspaces.confirm_plain("Export the complete poll as JSON, including hidden rows and "
+                                             "failed hosts? Imported addresses and raw output are excluded.", path):
             return
         try:
             saved = save_poll(poll, path)
         except Exception as error:
             dialogs.tell(self, "The poll was not saved", str(error))
             return
-        self.space.unsaved = self.space.at_risk = False
-        self._file = saved.name
+        if not self.workspaces.protected:
+            self.space.unsaved = self.space.at_risk = False
+            self._file = saved.name
         self._show_state()
         self.toast.say(f"Saved {saved.name}", _SHOW, lambda: reveal(saved))
 
@@ -575,6 +662,9 @@ class MainWindow(QWidget):
         self._carry_on()
         dialog = QFileDialog(self, title, str(self._folder), kind)
         dialog.setAcceptMode(QFileDialog.AcceptSave)
+        if kind == WORKSPACES:
+            dialog.setOption(QFileDialog.DontConfirmOverwrite, True)  # New copies only. Never promise replacement.
+            dialog.setOption(QFileDialog.DontResolveSymlinks, True)
         dialog.setDefaultSuffix(suffix)
         dialog.selectFile(f"{name}.{suffix}")
         if not dialog.exec():
@@ -647,6 +737,15 @@ class MainWindow(QWidget):
         path = self._save_as(title, f"pint_live_export_{datetime.now():%Y%m%d_%H%M%S}", "xlsx", _WORKBOOKS)
         if path is None:
             return
+        scope = "Export all rows to Excel, including hidden rows"
+        if self.space.addresses is not None:
+            scope += ", imported ARP/DHCP matches"
+        if self.space.port_baseline:
+            scope += ", comparison data"
+        if raw:
+            scope += ", raw CLI output"
+        if not self.workspaces.confirm_plain(scope + "?", path):
+            return
         # Loading another address file changes the table in place, so export a copy of it.
         addresses = ArpTable(entries=self.space.addresses.entries) if self.space.addresses is not None else None
         self.exporting = self.space.results
@@ -675,7 +774,7 @@ class MainWindow(QWidget):
 
     def _on_exported(self, saved: Path | None, problem: str) -> None:
         leaving, self._leaving = self._leaving, False
-        if saved is not None and self.exporting is self.space.results:      # another poll may have replaced them
+        if saved is not None and self.exporting is self.space.results and not self.workspaces.protected:
             self.space.at_risk = False
         self.exporting = None
         self._show_state()
@@ -730,6 +829,11 @@ class MainWindow(QWidget):
             self.showNormal() if self.isMaximized() else self.showMaximized()
 
     def closeEvent(self, event) -> None:
+        if self.workspaces.busy:
+            event.ignore()
+            if self.sheets:
+                self.sheets[-1].close_with(None)
+            return
         if self.space.stop_counter_check:
             self.space.stop_counter_check()
         if not self._sure and (self.exporting or self._losing()[0]):
@@ -762,13 +866,24 @@ class MainWindow(QWidget):
             return "The poll is still running.", "Closing loses what it has read."
         if self.polling and self._changed_failure:
             return "Retry is still running.", "Closing loses the updated failure details."
+        if self.workspaces.protected and self.workspaces.pending():
+            return f"You have unsaved {self.workspaces.pending()}.", "Closing loses them."
         return self._unkept(), "Closing loses them."
 
     def _ask_to_close(self) -> None:
         try:
             self._come_forward()
             what, how = self._losing()
-            if self._may_lose(what, "Close PiNT Live?", how, "Close"):
+            if self.workspaces.protected and not self.polling and not self.sheets:
+                self.workspaces.busy = True
+                try:
+                    leave = self.workspaces.may_leave("Close PiNT Live?")
+                finally:
+                    self.workspaces.busy = False
+                    self.workspaces.refresh()
+            else:
+                leave = self._may_lose(what, "Close PiNT Live?", how, "Close")
+            if leave:
                 self._sure = True
                 self.close()
         finally:
@@ -826,7 +941,7 @@ def _tidy_memory(window: MainWindow) -> QTimer:
     def collect() -> None:
         nonlocal turn
         turn += 1
-        busy = window.polling or window.exporting
+        busy = window.polling or window.exporting or window.workspaces.busy
         gc.collect(2 if turn % 60 == 0 and not busy else 1 if turn % 10 == 0 else 0)
 
     timer = QTimer(window, interval=1000)

@@ -528,7 +528,7 @@ class Table(QTableView):
                 self.toggle(heading)
                 return
             if button is not None:
-                QTimer.singleShot(0, button[2])
+                QTimer.singleShot(0, self, lambda: button[2]() if self.isEnabled() else None)
                 return
             if self.rowAt(position.y()) < 0:
                 self.clearSelection()
@@ -585,6 +585,11 @@ class Table(QTableView):
 
     # ── Copying ────────────────────────────────────────────────────────────
 
+    def _copy_text(self, text: str) -> None:
+        confirm = getattr(self.window(), "confirm_plain_copy", None)
+        if confirm is None or confirm():
+            QApplication.clipboard().setText(text)
+
     def copy(self) -> None:
         # Including any columns that only a narrow window has left out.
         shown = [index for index in range(len(self._model.columns)) if index not in self._hidden]
@@ -594,7 +599,7 @@ class Table(QTableView):
             if not isinstance(self._model.rows[index.row()], Group)
         ]
         if lines:
-            QApplication.clipboard().setText("\n".join(lines))
+            self._copy_text("\n".join(lines))
 
     def _context_menu(self, position) -> None:
         index = self.indexAt(position)
@@ -609,7 +614,7 @@ class Table(QTableView):
             title, every = self._model.columns[index.column()].title, [value for value in cell.every if value]
             choices.addAction(
                 f"Copy {title}" + (f" (all {len(every):,})" if len(every) > 1 else ""),
-                lambda: QApplication.clipboard().setText(", ".join(every) or cell.text))
+                lambda: self._copy_text(", ".join(every) or cell.text))
         choices.addAction("Copy row", self.copy)
         if self.actions_for is not None:
             choices.addSeparator()

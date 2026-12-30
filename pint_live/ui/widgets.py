@@ -9,7 +9,7 @@ from PySide6.QtCore import (
     QEasingCurve, QEvent, QEventLoop, QPoint, QPropertyAnimation, QRectF, QSize, Qt, QTimer,
     QVariantAnimation, Signal,
 )
-from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QFrame, QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout,
     QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
@@ -53,6 +53,11 @@ def _fill(layout, items, spacing, margins):
 
 # ── Text ───────────────────────────────────────────────────────────────────
 
+def protected(widget: QWidget) -> bool:
+    controller = getattr(widget.window(), "workspaces", None)
+    return controller is not None and controller.protected
+
+
 class Label(QLabel):
     """Plain text, so nothing a switch sends is ever read as markup."""
 
@@ -66,6 +71,25 @@ class Label(QLabel):
         if selectable:
             self.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.setText(text)
+
+    def _copy(self):
+        if self.hasSelectedText() and self.window().confirm_plain_copy():
+            QApplication.clipboard().setText(self.selectedText())
+
+    def keyPressEvent(self, event):
+        if event.matches(QKeySequence.Copy) and protected(self):
+            self._copy()
+            return
+        super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event):
+        if not protected(self) or not self.textInteractionFlags() & Qt.TextSelectableByMouse:
+            return super().contextMenuEvent(event)
+        choices = menu(self)
+        choices.setAttribute(Qt.WA_DeleteOnClose)
+        choices.addAction("Copy", self._copy).setEnabled(self.hasSelectedText())
+        choices.addAction("Select All", lambda: self.setSelection(0, len(self.text())))
+        choices.popup(event.globalPos())
 
     def set_tone(self, tone: str) -> None:
         if self.property("tone") != tone:
@@ -142,10 +166,13 @@ class MenuButton(Button):
 
     def _open(self) -> None:
         self._menu.setMinimumWidth(self.width())
-        width, window = self._menu.sizeHint().width(), self.window()
-        # Under the button, lined up with its other end if it would run out of the window.
-        overhangs = self.mapTo(window, QPoint(width, 0)).x() > window.width()
-        self._menu.popup(self.mapToGlobal(QPoint(self.width() - width if overhangs else 0, self.height() + 5)))
+        size, window = self._menu.sizeHint(), self.window()
+        origin = self.mapTo(window, QPoint())
+        x = self.width() - size.width() if origin.x() + size.width() > window.width() else 0
+        y = self.height() + 5
+        if origin.y() + y + size.height() > window.height() and origin.y() >= size.height() + 5:
+            y = -size.height() - 5
+        self._menu.popup(self.mapToGlobal(QPoint(x, y)))
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
@@ -354,8 +381,32 @@ class Field(QLineEdit):
         for action, name in self._icons:
             action.setIcon(icons.icon(name, "muted", 16))
 
+    def _share(self, cut=False):
+        if self.hasSelectedText() and self.echoMode() == QLineEdit.Normal and self.window().confirm_plain_copy():
+            if cut:
+                self.cut()
+            else:
+                self.copy()
+
+    def keyPressEvent(self, event):
+        if protected(self) and (event.matches(QKeySequence.Copy) or event.matches(QKeySequence.Cut)):
+            self._share(event.matches(QKeySequence.Cut))
+            return
+        super().keyPressEvent(event)
+
     def contextMenuEvent(self, event) -> None:
-        choices = _rounded(self.createStandardContextMenu())
+        if protected(self):
+            choices = menu(self)
+            choices.addAction("Undo", self.undo).setEnabled(self.isUndoAvailable())
+            choices.addAction("Redo", self.redo).setEnabled(self.isRedoAvailable())
+            choices.addSeparator()
+            share = self.hasSelectedText() and self.echoMode() == QLineEdit.Normal
+            choices.addAction("Cut", lambda: self._share(True)).setEnabled(share)
+            choices.addAction("Copy", lambda: self._share()).setEnabled(share)
+            choices.addAction("Paste", self.paste)
+            choices.addAction("Select All", self.selectAll)
+        else:
+            choices = _rounded(self.createStandardContextMenu())
         choices.setAttribute(Qt.WA_DeleteOnClose)
         choices.popup(event.globalPos())
 
@@ -717,9 +768,18 @@ class Toast(QFrame):
         self.raise_()
         self._leave.start()
 
+    def clear(self) -> None:
+        """Drop actions such as Undo as well as hiding an old session's message."""
+        self._leave.stop()
+        self.hide()
+        self._text.clear()
+        self._action.setText("")
+        self._run = None
+
     def _act(self) -> None:
         self.hide()
-        self._run()
+        if self._run:
+            self._run()
 
     def _place(self) -> None:
         window = self.parentWidget()
