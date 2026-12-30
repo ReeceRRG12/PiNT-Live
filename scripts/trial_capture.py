@@ -88,8 +88,8 @@ def native_hashes(root, package):
 
 
 def build(root, target):
-    log = run(root, "Build ordinary package",
-              "scripts/build_release.py", "--tag", "v2.1.3")
+    log = run(root, "Build with sorted library before signing",
+              str(Path(__file__).with_name("ordered_library.py").resolve()))
     stem = "PiNT-Live-v2.1.3-" + target
     smoke = json.loads((root / "build" / (stem + "-smoke.json")).read_text(encoding="utf-8"))
     require(smoke["ok"] and not smoke["errors"] and smoke["counter_reader"]
@@ -181,6 +181,7 @@ def main():
         hashes = packaged_hashes(receipt)
         from delta_probe import capture
         receipt["differences"] = capture(root, label, receipt["ordinary"]["inventory"])
+        receipt["differences"]["zip_input"] = json.loads((root / "build/zip-input.json").read_bytes())
     receipt["stage"] = stage
     for name, sha in sorted(hashes.items()):
         print("Native SHA-256", stage, label, name, sha, flush=True)

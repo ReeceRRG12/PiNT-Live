@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import time
@@ -88,6 +89,34 @@ def launcher_records(r):
     return {name: row["sha256"] for name, row in rows.items()}
 
 
+def ordered_library(r):
+    baseline = runpy.run_path(str(Path(__file__).with_name("ordered_library.py")))
+    inv = r["ordinary"]["inventory"]
+    path = "Contents/Resources/base_library.zip"
+    prefix = path + "!/"
+    rows = sorted((k[len(prefix):], h) for k, h in inv["files"].items() if k.startswith(prefix))
+    inputs = r["differences"]["zip_input"]
+    count = baseline["COUNT"]
+    expected = baseline["SORTED_SHA"]
+    require(len(rows) == count and inputs["baseline"] == baseline["BASELINE"]
+            and inputs["manifest_sha256"] == baseline["manifest"](rows) == baseline["MEMBERS_SHA"]
+            and r["source_sha256"]["PiNT_Live.spec"] == baseline["SPEC_SHA"], "Changed ZIP inputs")
+    order = inputs["order"]
+    ranks = list(range(count))
+    require(len(order) == count and all(type(i) is int for i in order) and sorted(order) == ranks
+            and inputs["order_sha256"] == digest("\n".join(rows[i][0] for i in order).encode())
+            and inputs["exact_replay"] is True and SHA.fullmatch(inputs["sha256"])
+            and (order == ranks) == (inputs["sha256"] == expected), "Incomplete source ZIP evidence")
+    lib = r["differences"]["library"]
+    require(lib["count"] == count and lib["size"] == baseline["SIZE"]
+            and lib["exact_replay"] is True and lib["order"] == ranks
+            and lib["order_sha256"] == inv["parts"]["base/order"] == baseline["ORDER_SHA"]
+            and lib["sha256"] == lib["sorted_sha256"] == inputs["sorted_sha256"] == expected
+            and inv["files"][path] == r["differences"]["staged"][path] == expected,
+            "Library differs from the fixed-path sorted projection")
+    return expected
+
+
 def compare(a, b, stage):
     require(stage in ("before", "after") and (a["label"], b["label"]) == ("A", "B"), "Wrong pair")
     require(a["product"] == PRODUCT and a["target"] == "macOS-Intel" and a["runner"] == "macos-15-intel",
@@ -111,6 +140,7 @@ def compare(a, b, stage):
     if stage == "after":
         require(packaged_hashes(a) == packaged_hashes(b), "Packaged native SHA-256 mismatch")
         require(launcher_records(a) == launcher_records(b), "Launcher RECORD mismatch")
+        require(ordered_library(a) == ordered_library(b), "Sorted library mismatch")
 
 
 def api(route):
@@ -174,6 +204,7 @@ def main(stage):
         require(json.loads(marker.read_bytes()) == {k: r["before_sha256"] for k, r in rows.items()},
                 "Packaged results do not match the approved pair")
         print("Six launcher records verified", LAUNCHER_RECORDS_SHA256, flush=True)
+        print("Sorted library verified", ordered_library(rows["A"]), flush=True)
     print("Intel pair verified", stage, digest(data["A"]), digest(data["B"]), flush=True)
 
 

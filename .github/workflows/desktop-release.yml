@@ -1,5 +1,5 @@
-name: PiNT Live Intel fixed Python path trial
-run-name: Compare six launcher records for 95c6fdc, run ${{ github.run_number }}
+name: PiNT Live Intel sorted Python library trial
+run-name: Compare deterministic library order for 95c6fdc, run ${{ github.run_number }}
 
 on:
   workflow_dispatch:
@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           git -C trial diff --exit-code --quiet HEAD
           /usr/bin/python3 -BIS trial/scripts/fixed_gate.py before
-      - name: Build and smoke test the unchanged app after the hash check
+      - name: Build and smoke test with the library ordered before signing
         shell: bash
         run: |
           set -euo pipefail
@@ -106,7 +106,7 @@ jobs:
           path: evidence/after-${{ matrix.label }}.json
           if-no-files-found: error
           retention-days: 7
-      - name: Require matching packaged extension and launcher record hashes
+      - name: Require matching packaged extensions, launcher records and sorted library
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
