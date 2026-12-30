@@ -9,12 +9,13 @@ of a poll.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, fields, is_dataclass
+from dataclasses import asdict, fields, is_dataclass, replace
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional, get_args, get_origin, get_type_hints
 
+from pint_live import __version__, bounded_json, workspace_schema
 from pint_live.models import Poll
 from pint_live.output import pending_output
 from pint_live.poll_errors import reviewed_reason
@@ -29,12 +30,11 @@ class SavedPollError(Exception):
     """Raised when a file cannot be opened as a saved poll."""
 
 
-def save_poll(poll: Poll, path: Path) -> Path:
-    """Write the poll, leaving any existing file untouched if that fails."""
-    path = Path(path)
+def poll_document(poll: Poll, *, preserve_offset: bool = False) -> dict:
+    """Produce the v1 record in memory without copying raw command buffers."""
     switches = []
     for switch in poll.switches:
-        record = asdict(switch)
+        record = asdict(replace(switch, raw_outputs={}))
         del record["raw_outputs"]
         for neighbour in record["neighbors"]:
             for key in ("med_device", "med_policy", "med_power"):
@@ -47,9 +47,14 @@ def save_poll(poll: Poll, path: Path) -> Path:
             del record["power"]
         if not switch.fibre.requested:
             del record["fibre"]
-        record["polled_at"] = switch.polled_at.astimezone().isoformat()
+        stamp = switch.polled_at.astimezone()
+        if preserve_offset:
+            source = getattr(switch, "_source_time", switch.polled_at)
+            if source.tzinfo is not None and source == stamp:
+                stamp = source
+        record["polled_at"] = stamp.isoformat()
         switches.append(record)
-    text = json.dumps({
+    return {
         "format": _FORMAT,
         "format_version": _FORMAT_VERSION,
         "app_version": poll.app_version,
@@ -59,7 +64,13 @@ def save_poll(poll: Poll, path: Path) -> Path:
         "unpolled": [
             {"host": switch.host, "reason": reviewed_reason(switch.reason)} for switch in poll.unpolled
         ],
-    })
+    }
+
+
+def save_poll(poll: Poll, path: Path) -> Path:
+    """Write the poll, leaving any existing file untouched if that fails."""
+    path = Path(path)
+    text = json.dumps(poll_document(poll))
     # A baseline cannot be collected again after a cutover, so never leave a
     # half-written file where a good one was.
     with pending_output(path) as stream:
@@ -70,11 +81,29 @@ def save_poll(poll: Poll, path: Path) -> Path:
 def load_poll(path: Path) -> Poll:
     """Read a saved poll, or raise SavedPollError with a message for the user."""
     try:
-        document = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        text = Path(path).read_text(encoding="utf-8-sig")
+        document = json.loads(text)
     except OSError as exc:
         raise SavedPollError(f"Could not open the file: {exc.strerror or exc}") from exc
     except (ValueError, RecursionError) as exc:
         raise SavedPollError("This is not a saved PiNT Live poll.") from exc
+    # Legacy JSON intentionally tolerates additions and duplicate keys. Check the
+    # original separately before the compatibility decoder can discard evidence.
+    eligible = False
+    if len(text) <= bounded_json.MAX_BYTES:
+        try:
+            original = bounded_json.decode(text.encode("utf-8"))
+            workspace_schema.validate({"schema": 1, "writer": __version__, "poll": original, "targets": []})
+            eligible = True
+        except (TypeError, ValueError, KeyError, OverflowError, RecursionError):
+            pass
+    poll = poll_from_document(document)
+    poll.workspace_eligible = eligible
+    return poll
+
+
+def poll_from_document(document: dict) -> Poll:
+    """Reconstruct a historical snapshot after reading JSON or authenticating a workspace."""
     if not isinstance(document, dict) or document.get("format") != _FORMAT:
         raise SavedPollError("This is not a saved PiNT Live poll.")
     version = document.get("format_version")
@@ -97,7 +126,9 @@ def load_poll(path: Path) -> Poll:
             raise ValueError("LAGs are numbered")
     except (TypeError, ValueError) as exc:
         raise SavedPollError("This saved poll is damaged and cannot be opened.") from exc
-    for switch in poll.switches:
+    for switch, original in zip(poll.switches, document["switches"]):
+        # Keep the original offset for encrypted copies while showing local time.
+        switch._source_time = datetime.fromisoformat(original["polled_at"])
         learned_on = {entry.port for entry in switch.mac_table}
         for lag in switch.lags:
             # v0.9.1 and earlier left this blank when ``show lag`` was empty.

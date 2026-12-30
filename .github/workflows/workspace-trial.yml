@@ -1,0 +1,171 @@
+name: PiNT Live v2.2.0 synthetic workspace package trials
+
+on:
+  push:
+    branches: [codex/live-workspace-220]
+
+permissions:
+  contents: read
+
+env:
+  BUILD_PYTHON: "3.12.16"
+  RELEASE_TAG: v2.2.0
+
+jobs:
+  build:
+    if: github.repository == 'ReeceRRG12/PiNT-Live' && github.ref == 'refs/heads/codex/live-workspace-220'
+    name: Build and write / ${{ matrix.target }}
+    env:
+      TRIAL_TARGET: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            target: Windows-x64
+            archive: cpython-3.12.16+20261215-x86_64-pc-windows-msvc-install_only.tar.gz
+            sha256: b5bd28026facbca690b9bd546d98e638a1fa9351298de0896f0d31073c4e7a81
+          - runner: macos-15
+            target: macOS-Apple-Silicon
+            archive: cpython-3.12.16+20261215-aarch64-apple-darwin-install_only.tar.gz
+            sha256: 8f49cf65aeaf5f9e412ba809c8fd298bdd062e51995dcbe68fc566d70495ead4
+          - runner: macos-15-intel
+            target: macOS-Intel
+            archive: cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz
+            sha256: b97d29d167d50b9e266b853edfcf8a2ff7923fb063cdf72c7e8f62e4ea9fc2f6
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - name: Check out exact trial commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up the previous Python if selected
+        if: env.BUILD_PYTHON == '3.12.10'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.BUILD_PYTHON }}
+
+      - name: Verify and install Astral's standalone Python
+        if: env.BUILD_PYTHON == '3.12.16'
+        shell: bash
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          # Pinned above from the 20261215 release's SHA256SUMS.
+          cd "$RUNNER_TEMP"
+          mkdir pint-runtime
+          cd pint-runtime
+          curl -fsSL --retry 3 -o runtime.tar.gz \
+            "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/$ARCHIVE"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            echo "$SHA256  runtime.tar.gz" | sha256sum -c -
+          else
+            echo "$SHA256  runtime.tar.gz" | shasum -a 256 -c -
+          fi
+          tar -xzf runtime.tar.gz
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            # Git Bash paths need converting for the runner and PowerShell.
+            test -f python/python.exe
+            cygpath -w "$PWD/python" >> "$GITHUB_PATH"
+          else
+            test -x python/bin/python
+            echo "$PWD/python/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install application and build tools
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, platform, sys
+          print(sys.executable, sys.version)
+          if platform.python_version() != os.environ["BUILD_PYTHON"]:
+              sys.exit("Unexpected build interpreter")
+          PY
+          if [[ "$RUNNER_OS" == "macOS" && "$RUNNER_ARCH" == "X64" ]]; then
+            # Current cryptography releases have no Intel macOS wheel. Its
+            # source build must not share Python's differently-versioned SSL.
+            MACOSX_DEPLOYMENT_TARGET=12.0 OPENSSL_STATIC=1 OPENSSL_DIR="$(brew --prefix openssl@3)" \
+              python -m pip install --force-reinstall --no-cache-dir \
+              --no-binary=cryptography -c scripts/build-constraints.txt cryptography
+          fi
+          python -m pip install -c scripts/build-constraints.txt . pyinstaller
+          python -m pip check
+
+      - name: Run offline regression without the five SSH loopback tests
+        run: python -m scripts.workspace_trial_runner test
+
+      - name: Build, smoke test and verify native package
+        shell: bash
+        run: python scripts/build_release.py --tag "$RELEASE_TAG"
+
+      - name: Write synthetic workspaces in the packaged app
+        run: python -m scripts.workspace_trial_runner write
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-${{ matrix.target }}
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixtures-${{ matrix.target }}
+          path: trial-output/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ matrix.target }}
+          path: build/*-smoke.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  read:
+    name: Verify all writers / ${{ matrix.target }}
+    needs: build
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            target: Windows-x64
+          - runner: macos-15
+            target: macOS-Apple-Silicon
+          - runner: macos-15-intel
+            target: macOS-Intel
+    runs-on: ${{ matrix.runner }}
+    env:
+      TRIAL_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: trial-${{ matrix.target }}
+          path: package
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fixtures-*
+          path: incoming
+      - name: Verify package and exchange through frozen application
+        run: python -m scripts.workspace_trial_runner read
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evidence-${{ matrix.target }}
+          path: trial-output/read.json
+          if-no-files-found: error
+          retention-days: 14

@@ -85,6 +85,9 @@ if __name__ == "__main__":
     from multiprocessing import freeze_support
 
     freeze_support()
+    if len(sys.argv) == 3 and sys.argv[1] == "--workspace-trial":
+        from pint_live.workspace_trial import run
+        raise SystemExit(run(sys.argv[2]))
     if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
         raise SystemExit(smoke_test(Path(sys.argv[2]).resolve()))
     from pint_live.ui.app import main

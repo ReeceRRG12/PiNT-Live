@@ -97,7 +97,7 @@ class EditSwitch(Form):
         hosts = parse_hosts(self.host.text())
         if len(hosts) != 1:
             return self.refuse("Enter one address or host name.", self.host)
-        if self._space.is_listed(hosts[0], besides=self._switch):
+        if hosts[0] != self._switch.host and self._space.is_listed(hosts[0], besides=self._switch):
             return self.refuse(f"{hosts[0]} is already in the list.", self.host)
         self._switch.host, self._switch.vendor = hosts[0], self.vendor.value
         self._switch.enable_password = self.enable_password.text()

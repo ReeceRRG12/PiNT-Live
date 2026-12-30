@@ -2,6 +2,17 @@
 
 ---
 
+## v2.2.0 (Local candidate) · Encrypted workspaces
+
+- Save a historical poll, a separately reviewed switch list or both in a new passphrase-protected `.pintlive` file. Each copy is checked before it appears under its final name.
+- Open a fresh session with blank logins. Review targets before use and lock the workspace when you finish. Unlocking does not poll switches.
+- Convert compatible poll JSON without changing the original. Keep using ordinary poll and Excel formats. The encrypted session warns before plaintext exports or copying and protects workspace files from accidental replacement.
+- Keep the passphrase separately. There is no reset or recovery key. Files you previously saved or exported stay as they were.
+
+See [Encrypted workspaces](docs/encrypted-workspaces.md) for what is included, storage limits and recovery guidance. Local synthetic review only. Native package trials are pending.
+
+---
+
 ## v2.1.3 (Stable) · Limit saved failure details
 
 30 December 2026. [Download v2.1.3](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.3) for Windows x64, Apple Silicon or Intel Mac.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSignalBlocker, Qt
-from PySide6.QtGui import QAccessible, QAccessibleTableModelChangeEvent
+from PySide6.QtGui import QAccessible, QAccessibleTableModelChangeEvent, QKeySequence
 from PySide6.QtWidgets import (
     QFrame, QListWidget, QListWidgetItem, QSizePolicy, QTreeWidget, QTreeWidgetItem, QWidget,
 )
@@ -16,7 +16,7 @@ from pint_live.ui.map_canvas import MapCanvas
 from pint_live.ui.fibre import port_fibre
 from pint_live.ui.power import port_power
 from pint_live.ui.widgets import (
-    SEMIBOLD, Button, Card, ElidedLabel, EmptyState, Label, SearchField, column, row, rule, tip,
+    SEMIBOLD, Button, Card, ElidedLabel, EmptyState, Label, SearchField, column, protected, row, rule, tip,
 )
 from pint_live.ui.wording import count, switches, when
 
@@ -376,6 +376,9 @@ class MapPage(QWidget):
         self.results_button.setEnabled(bool(item and item.port))
 
     def eventFilter(self, obj, event):
+        if event.type() == QEvent.KeyPress and event.matches(QKeySequence.Copy) and protected(self):
+            if not self.window().confirm_plain_copy():
+                return True
         # Return can request editing instead of activation on macOS.
         if event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter):
             if obj is self.main:

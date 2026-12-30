@@ -65,6 +65,13 @@ class Workspace(_LoginFields):
 
     def __init__(self):
         self.switches: list[Switch] = []
+        self.clear_session()
+
+    def clear_session(self) -> None:
+        """Retire an idle session, including overrides held by its individual rows."""
+        for item in self.switches:
+            item.username = item.password = item.enable_password = ""
+        self.switches.clear()
         self.username = ""
         self.password = ""
         self.enable_password = ""
@@ -82,6 +89,7 @@ class Workspace(_LoginFields):
         self._fibre_targets: set[tuple[str, str, str]] = set()
         self.av_vlans: list[str] = []
         self.expect_querier: list[str] = []
+        self.workspace_eligible = True
         self.opened = False                         # the results came from a file
         self.unsaved = False
         self.at_risk = False                        # neither saved nor exported, so easily lost
@@ -271,12 +279,14 @@ class Workspace(_LoginFields):
         self._fibre_targets.clear()
         self.av_vlans = poll.av_vlans
         self.expect_querier = poll.expect_querier
+        self.workspace_eligible = getattr(poll, "workspace_eligible", True)
         self.opened = True
 
     def _show(self, results, unpolled, app_version: str) -> None:
         self.port_baseline, self.baseline_name = None, ""
         self._ssh_rows.clear()
         self.results, self.unpolled, self.app_version = results, unpolled, app_version
+        self.workspace_eligible = True
         self.opened = self.unsaved = self.at_risk = False
         self._failed = set()
         self._order, self._by_row, self._unpolled_by_row = [], {}, {}

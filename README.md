@@ -188,6 +188,10 @@ Highlight the switches to include, choose **AV poll** and enter the AV VLANs. Ch
 
 To try this without connecting to any switches, run `python -m scripts.av_example build/av` in the activated project environment. Open `build/av/AV-example.json` in this build or inspect the accompanying workbook. See the [AV guide](docs/av.md) for the healthy replay, command list, interpretation and hardware checks still needed.
 
+### Encrypted workspaces (v2.2.0 local candidate)
+
+Choose **Workspace** to save an encrypted copy, open it in a fresh session or lock the current workspace. Keep the passphrase separately. Existing JSON files and Excel exports stay unencrypted. See the [workspace guide](docs/encrypted-workspaces.md) for the review workflow and recovery limits.
+
 ### Comparing polls
 
 Save a poll before a cutover, then compare it with one taken afterwards.
