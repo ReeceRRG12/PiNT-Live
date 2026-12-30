@@ -117,6 +117,45 @@ def ordered_library(r):
     return expected
 
 
+# Raw file equality is measured separately from the evidence-preservation checks.
+# These controls come from both Intel receipts of run 52838524337.
+EPOCH = 1798649824
+CRYPTO_SOURCE = HOME.parent / "crypto-source"
+REFERENCE_GRAPH = "017cdab309a0cab665a09e8ab115868952294e4be5d26819cfcf86224bb15e77"
+REFERENCE_DOCUMENT = "de21ad0801cc6c95d47a42dc356e08c8faaf12199606a605bbb62c802800de39"
+
+
+def cyclonedx(r, stage):
+    evidence = r["fixed"]["cyclonedx"]
+    wheel = r["fixed"]["extensions"]["cryptography"]["sbom"]
+    members = r["dependencies"]["built_wheels"]["cryptography"]["members"]
+    doc, = [m for m in members if m["file"].endswith(".cyclonedx.json")]
+    require(r["source_date_epoch_set"] is False and evidence["baseline"] == 52838524337
+            and evidence["epoch"] == EPOCH
+            and evidence["extraction_sha256"] == digest(os.fsencode(CRYPTO_SOURCE)),
+            "Unexpected generator inputs")
+    require(evidence["sha256"] == wheel["sha256"] == doc["sha256"]
+            and evidence["size"] == doc["size"] and SHA.fullmatch(evidence["timestamp_sha256"]),
+            "Unlinked wheel SBOM")
+    require(evidence["comparison_sha256"] == REFERENCE_DOCUMENT
+            and evidence["graph_sha256"] == REFERENCE_GRAPH
+            and wheel["components"]["count"] == 40 and wheel["dependencies"]["count"] == 41
+            and [evidence[k] for k in ("declarations", "rows", "targets", "provided")] == [42, 41, 86, 0],
+            "Dependency evidence differs from the verified baseline")
+    if stage == "after":
+        delta = r["differences"]
+        app = delta["sbom"]
+        groups = app["groups"]
+        path = "Contents/Resources/" + doc["file"]
+        require(app["unresolved"] == 0 and app["graph_sha256"] == REFERENCE_GRAPH
+                and all(app[k] == v for k, v in wheel.items() if k != "native_hash_present")
+                and app["sha256"] == delta["staged"][path] == r["ordinary"]["inventory"]["files"][path]
+                and groups["timestamp"]["values_sha256"] == [evidence["timestamp_sha256"]]
+                and groups["serial"]["count"] == int(evidence["serial_present"]),
+                "Packaged SBOM differs from the measured wheel")
+    return evidence["sha256"]
+
+
 def compare(a, b, stage):
     require(stage in ("before", "after") and (a["label"], b["label"]) == ("A", "B"), "Wrong pair")
     require(a["product"] == PRODUCT and a["target"] == "macOS-Intel" and a["runner"] == "macos-15-intel",
@@ -136,6 +175,7 @@ def compare(a, b, stage):
     for r in (a, b):
         require(r["tests"]["result"] == "passed" and r["tests"]["count"] == 928 and
                 r["tests"]["ssh_loopback"] == 5 and r["dependencies"]["pip_check"], "Incomplete tests")
+        cyclonedx(r, stage)
     require(raw_hashes(a) == raw_hashes(b), "Raw native SHA-256 mismatch")
     if stage == "after":
         require(packaged_hashes(a) == packaged_hashes(b), "Packaged native SHA-256 mismatch")
@@ -205,6 +245,7 @@ def main(stage):
                 "Packaged results do not match the approved pair")
         print("Six launcher records verified", LAUNCHER_RECORDS_SHA256, flush=True)
         print("Sorted library verified", ordered_library(rows["A"]), flush=True)
+    print("CycloneDX SHA-256", stage, *(rows[k]["fixed"]["cyclonedx"]["sha256"] for k in "AB"), flush=True)
     print("Intel pair verified", stage, digest(data["A"]), digest(data["B"]), flush=True)
 
 

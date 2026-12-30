@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 from fixed_build import REFERENCE, installed, provision
-from fixed_gate import RUNTIME_SLOT, RUNTIME_ROOT_SHA256, packaged_hashes
+from fixed_gate import EPOCH, RUNTIME_SLOT, RUNTIME_ROOT_SHA256, packaged_hashes
 
 PRODUCT = "95c6fdce1f33978936f5edecbb7ee6feb1b3867c"
 BRANCH = "refs/heads/codex/live-native-evidence-213"
@@ -158,6 +158,8 @@ def main():
                    source_sha256={name: digest(root / name) for name in
                                   ("scripts/build-constraints.txt", "scripts/build_release.py",
                                    "scripts/desktop_entrypoint.py", "PiNT_Live.spec", "pyproject.toml")})
+    require(not receipt["source_date_epoch_set"] and git(root, "show", "-s", "--format=%ct", "HEAD") == str(EPOCH),
+            "Unexpected global build epoch or product commit time")
     output = root.parent / "evidence"
     if stage == "before":
         provision(receipt, root, base)

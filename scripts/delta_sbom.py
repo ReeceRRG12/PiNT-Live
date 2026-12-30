@@ -1,4 +1,4 @@
-"""Read the packaged Rust SBOM. Publish only fixed labels, counts and hashes."""
+"""Read wheel and packaged Rust SBOMs. Publish only fixed labels, counts and hashes."""
 
 from collections import Counter
 import hashlib
@@ -122,3 +122,55 @@ def collect(app: Path) -> dict:
                 cumulative_sha256=cumulative,
                 graph_sha256=_graph(doc, refs),
                 unresolved=sum(g["count"] - g["eligible"] for g in groups.values()))
+
+
+def generation(raw, source, epoch):
+    """Read-only evidence for the generator's output, never a replacement BOM."""
+    from datetime import datetime, timezone
+    if not 0 < len(raw) <= 4 * 1024**2:
+        raise ValueError("Unexpected SBOM length")
+    doc = json.loads(raw, object_pairs_hook=_unique)
+    if doc.get("bomFormat") != "CycloneDX" or doc.get("specVersion") != "1.5":
+        raise ValueError("Unexpected SBOM format")
+    timestamp = doc["metadata"]["timestamp"]
+    emitted = datetime.fromisoformat(timestamp)
+    if emitted.tzinfo is None:
+        raise ValueError("Unqualified SBOM time")
+    refs = _references(doc)
+    declarations = [row["bom-ref"] for row in _objects(doc) if "bom-ref" in row]
+    if len(declarations) != len(refs) or not all(isinstance(k, str) and k for k in declarations):
+        raise ValueError("Ambiguous SBOM declarations")
+    edges = doc["dependencies"]
+    targets = [ref for edge in edges for ref in edge.get("dependsOn", [])]
+    provided = [ref for edge in edges for ref in edge.get("provides", [])]
+    origins = [edge["ref"] for edge in edges]
+    if len(set(origins)) != len(origins) or not set(origins + targets + provided) <= refs.keys():
+        raise ValueError("Duplicate or unresolved SBOM relationships")
+
+    # The earlier comparison mask replaced an existing serial with null. Use the
+    # same shape on a comparison-only copy when the producer omits the serial.
+    # Preserve the actual field presence, timestamp and raw hash independently.
+    comparison = dict(doc, serialNumber=None)
+    masked, _ = _summary(_canonical(comparison), None)
+    prefix = str(source) + "/"
+    return dict(baseline=52838524337, sha256=_hash(raw), size=len(raw),
+                epoch=epoch, timestamp_sha256=_hash(timestamp.encode()),
+                epoch_matches=emitted == datetime.fromtimestamp(epoch, timezone.utc),
+                serial_present="serialNumber" in doc,
+                extraction_sha256=_hash(str(source).encode()),
+                source_declarations=sum(prefix in k for k in declarations),
+                source_origins=sum(prefix in k for k in origins),
+                source_targets=sum(prefix in k for k in targets),
+                declarations=len(refs), rows=len(origins), targets=len(targets),
+                provided=len(provided), graph_sha256=_graph(doc, refs),
+                comparison_sha256=masked["normalised_sha256"])
+
+
+def read_wheel(path, source, epoch):
+    import zipfile
+    # fixed_build.measure already validated the bounded wheel and its RECORD.
+    with zipfile.ZipFile(path) as z:
+        member, = [i for i in z.infolist() if i.filename.endswith(".cyclonedx.json")]
+        if member.file_size > 4 * 1024**2:
+            raise ValueError("Oversized SBOM")
+        return generation(z.read(member), source, epoch)

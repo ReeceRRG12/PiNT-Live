@@ -376,10 +376,28 @@ def install_and_capture(native_evidence):
             require(not target_dir.exists(), "Unexpected Cargo output directory")
             build_env["CARGO_TARGET_DIR"] = str(target_dir)
             path = wheels / row["file"]
-            built = wheel_build(path, wheels, row["name"], row["version"], isolated, built_wheels, build_env)
+            # Cargo uses package IDs in its references. Keep the local source location
+            # fixed across hosts, inside this job's fresh private build directory.
+            extraction = None
+            if row["name"] == "cryptography":
+                from fixed_gate import EPOCH, CRYPTO_SOURCE, HOME
+                require(Path(build_env["CARGO_HOME"]) == HOME and HOME.is_dir()
+                        and HOME.parent.resolve(strict=True) == HOME.parent
+                        and not CRYPTO_SOURCE.exists() and not CRYPTO_SOURCE.is_symlink(),
+                        "Unexpected cryptography workspace")
+                require(shutil.disk_usage(HOME.parent).free > 1024**3, "Insufficient scratch space")
+                extraction = CRYPTO_SOURCE
+                build_env["SOURCE_DATE_EPOCH"] = str(EPOCH)
+            built = wheel_build(path, wheels, row["name"], row["version"], isolated, built_wheels,
+                                build_env, extraction=extraction)
             from fixed_build import measure
             require(target_dir.is_dir() and not target_dir.is_symlink(), "Missing independent Cargo build")
             native_evidence["extensions"][row["name"]] = measure(wheels / built["file"], row["name"])
+            if extraction is not None:
+                from delta_sbom import read_wheel
+                require(extraction.resolve(strict=True) == extraction and "SOURCE_DATE_EPOCH" not in os.environ,
+                        "Changed extraction path or leaked epoch")
+                native_evidence["cyclonedx"] = read_wheel(wheels / built["file"], extraction, EPOCH)
             require(digest(path) == row["sha256"], "Changed source archive")
             built["source_sha256"] = row["sha256"]
             rows.append(built)
