@@ -1,5 +1,5 @@
-name: PiNT Live Intel Rust CycloneDX trial
-run-name: Investigate reproducible Rust CycloneDX generation for 95c6fdc, run ${{ github.run_number }}
+name: PiNT Live Intel disk image metadata trial
+run-name: Compare fixed modification times and repeat DMGs for 95c6fdc, run ${{ github.run_number }}
 
 on:
   workflow_dispatch:
@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           git -C trial diff --exit-code --quiet HEAD
           /usr/bin/python3 -BIS trial/scripts/fixed_gate.py before
-      - name: Build and smoke test with the library ordered before signing
+      - name: Build, smoke test and compare fresh staging images
         shell: bash
         run: |
           set -euo pipefail
@@ -106,7 +106,7 @@ jobs:
           path: evidence/after-${{ matrix.label }}.json
           if-no-files-found: error
           retention-days: 7
-      - name: Verify native extensions, launcher records, ordered library and Rust CycloneDX evidence
+      - name: Verify native extensions, launcher records, library, CycloneDX and DMG comparisons
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

@@ -156,6 +156,49 @@ def cyclonedx(r, stage):
     return evidence["sha256"]
 
 
+def image_evidence(r):
+    pkg = r["ordinary"]
+    inv = pkg["inventory"]
+    trial = r["differences"]["images"]
+    def canonical(v):
+        return digest(json.dumps(v, sort_keys=True, separators=(",", ":")).encode())
+    require(trial["baseline"] == 52842600073 and trial["epoch"] == EPOCH and trial["verified"] is True,
+            "Incomplete image trial")
+    require(canonical([inv["files"], inv["links"]]) ==
+            "f1ca0393dcd64518921d546365b33a071229051da4466eadb4812c9996d03cc4", "App inventory drift")
+    files = {k: v for k, v in inv["files"].items() if "!/" not in k}
+    content = canonical([files, inv["links"]])
+    for key in ("original", "control", "fixed"):
+        tree = trial[key]
+        times = tree["mtime"]
+        require(tree["content"] == content and tree["layout"] == trial["original"]["layout"]
+                and len(times["files"]) == len(files) and len(times["links"]) == len(inv["links"])
+                and all(len(times[k]) == 1 for k in ("stage_root", "app_root", "shortcut"))
+                and len(times["directories"]) > 0, "Staging data drift")
+    require(trial["fixed"]["modes"] == trial["control"]["modes"]
+            and all(t == EPOCH * 10**9 for group in trial["fixed"]["mtime"].values() for t in group),
+            "Staging timestamp or mode mismatch")
+    images = trial["images"]
+    require(set(images) == {"ordinary", "control", "fixed", "repeat"}, "Missing image")
+    original = images["ordinary"]
+    require(original["sha256"] == pkg["sha256"] and original["size"] == pkg["size"] and
+            all(original["parts"][k] == inv["parts"]["dmg/" + k] for k in ("before-plist", "plist", "trailer")),
+            "Original image mismatch")
+    for row in images.values():
+        require(SHA.fullmatch(row["sha256"]) and 512 < row["size"] <= 96 * 1024**2
+                and row["plist_start"] + row["plist_size"] + row["gap_size"] + 512 == row["size"]
+                and all(SHA.fullmatch(v) for v in row["fields"].values()), "Image evidence mismatch")
+        if "logical" in row:
+            raw = row["logical"]
+            require(raw["block_size"] == 524288 and 0 < raw["size"] <= 1024**3
+                    and len(raw["blocks"]) == (raw["size"] + 524287) // 524288
+                    and SHA.fullmatch(raw["sha256"]) and all(SHA.fullmatch(v) for v in raw["blocks"]),
+                    "Raw export evidence mismatch")
+        else:
+            require(row["logical_unavailable"], "Unknown raw export status")
+    return canonical(trial)
+
+
 def compare(a, b, stage):
     require(stage in ("before", "after") and (a["label"], b["label"]) == ("A", "B"), "Wrong pair")
     require(a["product"] == PRODUCT and a["target"] == "macOS-Intel" and a["runner"] == "macos-15-intel",
@@ -181,6 +224,8 @@ def compare(a, b, stage):
         require(packaged_hashes(a) == packaged_hashes(b), "Packaged native SHA-256 mismatch")
         require(launcher_records(a) == launcher_records(b), "Launcher RECORD mismatch")
         require(ordered_library(a) == ordered_library(b), "Sorted library mismatch")
+        for r in (a, b):
+            image_evidence(r)
 
 
 def api(route):
@@ -245,6 +290,7 @@ def main(stage):
                 "Packaged results do not match the approved pair")
         print("Six launcher records verified", LAUNCHER_RECORDS_SHA256, flush=True)
         print("Sorted library verified", ordered_library(rows["A"]), flush=True)
+        print("DMG analysis SHA-256", *(image_evidence(rows[k]) for k in "AB"), flush=True)
     print("CycloneDX SHA-256", stage, *(rows[k]["fixed"]["cyclonedx"]["sha256"] for k in "AB"), flush=True)
     print("Intel pair verified", stage, digest(data["A"]), digest(data["B"]), flush=True)
 

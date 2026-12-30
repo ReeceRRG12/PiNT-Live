@@ -184,6 +184,8 @@ def main():
         from delta_probe import capture
         receipt["differences"] = capture(root, label, receipt["ordinary"]["inventory"])
         receipt["differences"]["zip_input"] = json.loads((root / "build/zip-input.json").read_bytes())
+        from trial_dmg import capture as compare_images
+        receipt["differences"]["images"] = compare_images(root, receipt["ordinary"], EPOCH)
     receipt["stage"] = stage
     for name, sha in sorted(hashes.items()):
         print("Native SHA-256", stage, label, name, sha, flush=True)
