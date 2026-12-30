@@ -245,8 +245,10 @@ class ResultsPage(QWidget):
         self.addresses_button = Button("Address data", "addresses", on_click=addresses, tip_text="Match MACs to IPs and hostnames from ARP or DHCP exports")
         self.fold_button = Button(icon="collapse", kind="icon", on_click=self._fold, tip_text="Collapse all switches")
         self.fold_button.setFixedWidth(32)
+        self.find_button = Button("Find a device", on_click=self._find_device)
+        self.find_button.setAccessibleName("Find a device")
         self._tools = QWidget()
-        self._tools.setLayout(row(self.search, self.filter, self.addresses_button, self.fold_button, spacing=10))
+        self._tools.setLayout(row(self.search, self.filter, self.find_button, self.addresses_button, self.fold_button, spacing=10))
         self.search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         self.table = Table(COLUMNS, lambda port: port_cells(port, self._query), "Ports")
@@ -357,6 +359,28 @@ class ResultsPage(QWidget):
                         self.table.select(row)
                         return
 
+    def _find_device(self):
+        from pint_live.ui.find_device import FindDevice
+
+        query = ""
+        while True:
+            form = FindDevice(self.window(), self._space)
+            form.search.setText(query)
+            form.refresh()
+            chosen = form.run(form.search)
+            if not isinstance(chosen, tuple):
+                return
+            destination, sight = chosen
+            if destination == "addresses":
+                query = form.search.text()
+                self.window().address_data()
+                continue
+            if destination == "map":
+                self.window().show_map_port(sight.switch, sight.port)
+            else:
+                self.show_port(sight.switch, sight.port)
+            return
+
     def _show_suspects(self):
         form = SuspectPorts(self.window())
         form.run(form.table)
@@ -391,7 +415,11 @@ class ResultsPage(QWidget):
             short = "AV" if all_tools else "AV findings"
             self.av_button.setText(short if compact else full)
             self.av_button.set_tip(full if compact else "")
-        text = self.addresses_button.accessibleName() if self.width() >= 900 else ""
+        compact = self.width() < 900
+        self.search.setMinimumWidth(120 if compact else 180)
+        self.find_button.setText("Find" if compact else "Find a device")
+        self.find_button.set_tip("Find a device" if compact else "")
+        text = "" if compact else self.addresses_button.accessibleName()
         if text != self.addresses_button.text():
             self.addresses_button.setText(text)
             self.addresses_button.retheme()

@@ -2,6 +2,33 @@
 
 ---
 
+## v1.7.0 (Stable) · Find a device
+
+30 December 2026. [Download v1.7.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.7.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Using Find a device
+
+- In **Results**, choose **Find a device** or **Find** in a narrow window. Search a loaded poll by complete MAC, IP address or hostname without contacting any device.
+- See each switch, port, VLAN, MAC, switch poll time and available address evidence. Import ARP or DHCP data from the search and return to your query. Earlier matches remain visible when imports disagree. Saved polls keep their existing format and exclude imported addresses.
+- Inspect the evidence for a likely access port alongside bundles, uplinks and shared segments. Conflicting locations, duplicate names, incomplete data and old readings can prevent a suggestion. Saved polls are historical and failed switches are identified.
+- Select **Show port** or **Show on map** to inspect a resolved sighting. Try both examples in the [offline walkthrough](https://github.com/ReeceRRG12/PiNT-Live/blob/v1.7.0/README.md#find-a-device).
+
+A likely access port needs an active link with one dynamically learnt MAC. Live treats a switch sampled more than five minutes before the newest response as stale. Check the site and date of each import. Clear old imports before changing sites. Missing evidence cannot prove a device is absent.
+
+### What we tested
+
+All 763 eligible local offline tests passed, including synthetic ARP and DHCP data, multiple MAC formats, duplicate names, stale evidence, conflicting sites, failed switches, saved polls, Excel output and navigation in both themes.
+
+No physical switches, live DHCP servers or customer data were used for these checks.
+
+---
+
 ## v1.6.0 (Stable) · Fibre health
 
 30 December 2026. [Download v1.6.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.6.0) for Windows x64, Apple Silicon or Intel Mac.

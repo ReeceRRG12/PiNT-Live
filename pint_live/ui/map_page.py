@@ -253,6 +253,21 @@ class MapPage(QWidget):
             self.main.setCurrentRow(0 if self._shown else -1)
         self._inspect(self.main.currentRow())
 
+    def show_port(self, switch, port):
+        for node in self.graph.switches:
+            if node.record is not switch:
+                continue
+            self._pick(node)
+            for i in range(self.details.topLevelItemCount()):
+                root = self.details.topLevelItem(i)
+                for item in [root, *(root.child(j) for j in range(root.childCount()))]:
+                    if item.port and item.port.entry.port == port:
+                        root.setExpanded(True)
+                        self.details.setCurrentItem(item)
+                        self.details.scrollToItem(item)
+                        self.details.setFocus()
+                        return
+
     def _find(self):
         self._search(self.search.text().strip())
         self.main.setFocus()

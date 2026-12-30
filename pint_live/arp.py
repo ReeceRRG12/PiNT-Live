@@ -109,9 +109,11 @@ class ArpTable:
     entries: list[ArpEntry] = field(default_factory=list)
     _by_mac: dict[str, ArpEntry] = field(default_factory=dict, repr=False)
 
+    observations: list[ArpEntry] = field(default_factory=list, init=False, repr=False, compare=False)
     _assignment_reset: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        self.observations = list(self.entries)
         self._by_mac = {}
         self._merge_entries(self.entries)
         self.source_paths = list(dict.fromkeys(self.source_paths))
@@ -128,6 +130,7 @@ class ArpTable:
         earlier ones on MAC collision, but a blank hostname never overwrites
         a populated one. Assignment evidence is retained only for the same IP;
         a reservation takes precedence over an ordinary lease for that binding."""
+        self.observations.extend(other.observations)
         self._merge_entries(other.entries, other._assignment_reset)
         self.source_paths = list(dict.fromkeys(self.source_paths + other.source_paths))
 

@@ -246,6 +246,10 @@ class MainWindow(QWidget):
         # Onto the page's list, or the page itself. Otherwise Qt picks out its first button.
         (page.main if page.main.isVisibleTo(page) else page).setFocus()
 
+    def show_map_port(self, switch, port):
+        self.go(MAP)
+        self.map_page.show_port(switch, port)
+
     def _show_port(self, switch, port: str) -> None:
         self.go(RESULTS)
         self.results.show_port(switch, port)
