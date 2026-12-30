@@ -323,7 +323,7 @@ def verify_install(report, wheels, rows):
                 active=sorted(active, key=lambda r: (r["parent"], r["child"])), inactive_count=inactive)
 
 
-def install_and_capture():
+def install_and_capture(native_evidence):
     machine = platform.machine().lower()
     if sys.platform == "win32" and machine in {"amd64", "x86_64"}:
         target = "win"
@@ -352,7 +352,8 @@ def install_and_capture():
         env.update(MACOSX_DEPLOYMENT_TARGET="12.0", OPENSSL_STATIC="1", OPENSSL_DIR=openssl)
 
     with tempfile.TemporaryDirectory(prefix="pint-trial-") as temporary:
-        root = Path(temporary)
+        root = Path(temporary).resolve()
+        native_evidence["source_root_sha256"] = hashlib.sha256(os.fsencode(root)).hexdigest()
         wheels = root / "wheels"
         wheels.mkdir()
         lock = root / "pins.txt"
@@ -370,9 +371,15 @@ def install_and_capture():
             require(digest(path) == row["sha256"], "Downloaded hash mismatch")
             row["size"] = path.stat().st_size
         for row in [r for r in rows if r["kind"] == "sdist"]:
-            build_env = env if row["name"] == "cryptography" else None
+            build_env = (env if row["name"] == "cryptography" else os.environ).copy()
+            target_dir = root / ("target-" + row["name"])
+            require(not target_dir.exists(), "Unexpected Cargo output directory")
+            build_env["CARGO_TARGET_DIR"] = str(target_dir)
             path = wheels / row["file"]
             built = wheel_build(path, wheels, row["name"], row["version"], isolated, built_wheels, build_env)
+            from fixed_build import measure
+            require(target_dir.is_dir() and not target_dir.is_symlink(), "Missing independent Cargo build")
+            native_evidence["extensions"][row["name"]] = measure(wheels / built["file"], row["name"])
             require(digest(path) == row["sha256"], "Changed source archive")
             built["source_sha256"] = row["sha256"]
             rows.append(built)

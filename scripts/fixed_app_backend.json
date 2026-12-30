@@ -1,0 +1,42 @@
+{
+  "backend": "setuptools.build_meta",
+  "digest": "43a482c2d003c8f44f3c237d0706d7e6537600852841376d41f7cb75f943b571",
+  "dynamic": [],
+  "hook_available": true,
+  "inputs": [
+    {
+      "file": "packaging-26.4-py3-none-any.whl",
+      "kind": "wheel",
+      "name": "packaging",
+      "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+      "size": 140049,
+      "version": "26.4"
+    },
+    {
+      "file": "setuptools-84.2.1-py3-none-any.whl",
+      "kind": "wheel",
+      "name": "setuptools",
+      "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+      "size": 876263,
+      "version": "84.2.1"
+    },
+    {
+      "file": "wheel-0.48.0-py3-none-any.whl",
+      "kind": "wheel",
+      "name": "wheel",
+      "sha256": "3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab",
+      "size": 33320,
+      "version": "0.48.0"
+    }
+  ],
+  "installed": {
+    "packaging": "26.4",
+    "setuptools": "84.2.1",
+    "wheel": "0.48.0"
+  },
+  "pip_check": true,
+  "static": [
+    "setuptools>=68",
+    "wheel"
+  ]
+}

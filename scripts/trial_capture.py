@@ -1,4 +1,4 @@
-"""Run one of two independent builds of the same product on this host."""
+"""Run one Intel build on this host, with a mandatory cross-runner check before packaging."""
 import datetime
 import hashlib
 import json
@@ -8,7 +8,8 @@ import platform
 import re
 import subprocess
 import sys
-import tempfile
+from fixed_build import REFERENCE, installed, provision
+from fixed_gate import packaged_hashes
 
 PRODUCT = "95c6fdce1f33978936f5edecbb7ee6feb1b3867c"
 BRANCH = "refs/heads/codex/live-native-evidence-213"
@@ -64,7 +65,7 @@ def tests(root):
 
 def relevant(name):
     # Select the small set of Python, cryptography and OpenSSL native files.
-    return re.match(r"^(?:_ssl[.]|_hashlib[.]|_rust[.]|libpython3|python3(?:12)?[.]dll|"
+    return re.match(r"^(?:_ssl[.]|_hashlib[.]|_rust[.]|_bcrypt[.]|libpython3|python3(?:12)?[.]dll|"
                     r"lib(?:ssl|crypto)[._-])", name.lower())
 
 
@@ -113,17 +114,6 @@ def build(root, target):
     return info
 
 
-def isolated_install(target, path):
-    from trial_inputs import install_and_capture
-    if target == "macOS-Intel":
-        from trial_cargo import prepare, capture
-        os.environ["CARGO_HOME"] = str(path / "cargo")
-        prepare(path)
-    dependencies = install_and_capture()
-    rust = capture(path) if target == "macOS-Intel" else None
-    return dependencies, rust
-
-
 def main():
     env = os.environ
     root = Path.cwd()
@@ -134,7 +124,11 @@ def main():
             and env["GITHUB_REPOSITORY"].lower() == "reecerrg12/pint-live", "Wrong execution context")
     require(git(root, "rev-parse", "HEAD") == PRODUCT and git(trial, "rev-parse", "HEAD") == env["GITHUB_SHA"],
             "Unexpected checkout")
-    require(not git(root, "status", "--porcelain"), "Dirty product checkout")
+    stage = sys.argv[1]
+    require(stage in {"before", "after"} and target == "macOS-Intel", "Wrong stage")
+    if stage == "before":
+        require(not git(root, "status", "--porcelain"), "Dirty product checkout")
+    require(not git(root, "status", "--porcelain", "--untracked-files=no"), "Changed product files")
     require(platform.python_version() == "3.12.16" and platform.system() == system
             and platform.machine().lower() == arch, "Wrong host")
     label = env["REPRO_PASS"]
@@ -145,7 +139,7 @@ def main():
     require(Path(sys.executable).resolve().is_relative_to((base / label).resolve()), "Unexpected runtime")
     env["PYINSTALLER_CONFIG_DIR"] = str(base / label / "pyinstaller-cache")
     require(digest(archive) == env["TRIAL_SHA256"], "Interpreter hash mismatch")
-    receipt = dict(schema=2, label=label, started=now(),
+    receipt = dict(schema=3, label=label, started=now(),
                    source_date_epoch_set="SOURCE_DATE_EPOCH" in env,
                    hash_seed_set="PYTHONHASHSEED" in env, target=target, runner=runner, os_version=platform.release(),
                    image=env.get("ImageOS"), image_version=env.get("ImageVersion"),
@@ -156,32 +150,41 @@ def main():
                    source_sha256={name: digest(root / name) for name in
                                   ("scripts/build-constraints.txt", "scripts/build_release.py",
                                    "scripts/desktop_entrypoint.py", "PiNT_Live.spec", "pyproject.toml")})
-    print("Resolve selected inputs for", target, flush=True)
-    initial_cargo = env.get("CARGO_HOME")
-    try:
-        with tempfile.TemporaryDirectory(prefix="pint-rust-") as scratch:
-            receipt["dependencies"], receipt["rust"] = isolated_install(target, Path(scratch))
-    finally:
-        if initial_cargo is None:
-            env.pop("CARGO_HOME", None)
-        else:
-            env["CARGO_HOME"] = initial_cargo
-    from trial_native import observe, _toolchain
-    receipt["runtime"] = dict(installed=observe(), toolchain=_toolchain())
-    receipt["tests"] = tests(root)
-    receipt["ordinary"] = build(root, target)
+    output = root.parent / "evidence"
+    if stage == "before":
+        provision(receipt, root, base)
+        from trial_native import observe, _toolchain
+        receipt["runtime"] = dict(installed=observe(), toolchain=_toolchain())
+        require(receipt["runtime"]["toolchain"] == REFERENCE["toolchain"], "Toolchain drift")
+        receipt["tests"] = tests(root)
+        hashes = installed(receipt)
+    else:
+        earlier = output / f"before-{label}.json"
+        require(digest(earlier) == json.loads((output / f"passed-{label}").read_bytes())[label],
+                "Missing verified pair")
+        verified = json.loads(earlier.read_bytes())
+        require(verified["stage"] == "before" and all(verified[k] == v for k, v in receipt.items()
+                if k != "started"), "Changed job identity or checkout")
+        receipt = verified
+        installed(receipt)
+        receipt["before_sha256"] = digest(earlier)
+        receipt["ordinary"] = build(root, target)
+        installed(receipt)
+        hashes = packaged_hashes(receipt)
+    receipt["stage"] = stage
+    for name, sha in sorted(hashes.items()):
+        print("Native SHA-256", stage, label, name, sha, flush=True)
     require(not git(root, "status", "--porcelain", "--untracked-files=no"), "Tracked product changes")
     receipt["finished"] = now()
     text = json.dumps(receipt, indent=2, sort_keys=True, allow_nan=False) + "\n"
     require(len(text) < 3000000 and not re.search(
         r"(?i)(?:[/\\](?:users|home|private|var|tmp|runner|opt|usr|work)[/\\]|[a-z]:[/\\]|"
         r"(?:https?|file)://|github_pat_|gh[pousr]_|-----BEGIN )", text), "Non-portable receipt")
-    output = root.parent / "evidence"
     output.mkdir(exist_ok=True)
-    path = output / (target + "-" + label + ".json")
+    path = output / f"{stage}-{label}.json"
     require(not path.exists(), "Receipt already present")
     path.write_bytes(text.encode("utf-8"))
-    print("Verified", target, label, "evidence SHA-256", digest(path), flush=True)
+    print("Verified", stage, label, "evidence SHA-256", digest(path), flush=True)
 
 
 if __name__ == "__main__":
