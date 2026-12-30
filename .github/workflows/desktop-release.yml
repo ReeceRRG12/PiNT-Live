@@ -1,51 +1,33 @@
-name: Build Desktop Release
+name: PiNT Live native evidence trial
+run-name: Native evidence for 95c6fdc, attempt ${{ github.run_number }}
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to build
-        required: true
+        description: Fixed local package label
         default: v2.1.3
+        required: true
       ref:
-        description: Branch to build instead, to try the packages before tagging. Never published
-        required: false
+        description: Fixed product commit
+        default: '95c6fdce1f33978936f5edecbb7ee6feb1b3867c'
+        required: true
       publish:
-        description: Publish from this tag commit after all native builds pass (fresh dispatch only)
+        description: Must remain false. This workflow has no publisher.
         type: boolean
         default: false
-  push:
-    tags:
-      - "v*"
 
 permissions:
   contents: read
 
-concurrency:
-  group: desktop-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-  cancel-in-progress: false
-
-env:
-  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-  # If a trial fails on any platform, revert all three to 3.12.10 and retest before tagging.
-  BUILD_PYTHON: "3.12.16"
-
 jobs:
-  source:
-    runs-on: ubuntu-latest
-    outputs:
-      commit: ${{ steps.resolve.outputs.commit }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || format('refs/tags/{0}', env.RELEASE_TAG) }}
-          persist-credentials: false
-      - id: resolve
-        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-  build:
-    needs: source
-    name: Build ${{ matrix.target }}
+  capture:
+    if: >-
+      github.repository == 'ReeceRRG12/PiNT-Live' &&
+      github.ref == 'refs/heads/codex/live-native-evidence-213' &&
+      github.event_name == 'workflow_dispatch' && !inputs.publish &&
+      inputs.ref == '95c6fdce1f33978936f5edecbb7ee6feb1b3867c' && inputs.tag == 'v2.1.3'
+    name: Capture ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
@@ -63,38 +45,42 @@ jobs:
             archive: cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz
             sha256: b97d29d167d50b9e266b853edfcf8a2ff7923fb063cdf72c7e8f62e4ea9fc2f6
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 30
+    env:
+      TRIAL_TARGET: ${{ matrix.target }}
+      TRIAL_ARCHIVE: ${{ matrix.archive }}
+      TRIAL_SHA256: ${{ matrix.sha256 }}
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_NO_INPUT: "1"
     steps:
-      - name: Check out release tag
-        uses: actions/checkout@v4
+      - name: Check out the evidence scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ needs.source.outputs.commit }}
+          ref: ${{ github.sha }}
+          path: trial
+          persist-credentials: false
+      - name: Check out the unchanged product and release tests
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: '95c6fdce1f33978936f5edecbb7ee6feb1b3867c'
+          path: product
           persist-credentials: false
 
-      - name: Set up the previous Python if selected
-        if: env.BUILD_PYTHON == '3.12.10'
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.BUILD_PYTHON }}
-
-      - name: Verify and install Astral's standalone Python
-        if: env.BUILD_PYTHON == '3.12.16'
+      - name: Verify and install the pinned interpreter
         shell: bash
-        env:
-          ARCHIVE: ${{ matrix.archive }}
-          SHA256: ${{ matrix.sha256 }}
         run: |
           set -euo pipefail
-          # Pinned above from the 20261215 release's SHA256SUMS.
+          test "$(git -C trial rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C product rev-parse HEAD)" = "95c6fdce1f33978936f5edecbb7ee6feb1b3867c"
           cd "$RUNNER_TEMP"
           mkdir pint-runtime
           cd pint-runtime
           curl -fsSL --retry 3 -o runtime.tar.gz \
-            "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/$ARCHIVE"
+            "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/$TRIAL_ARCHIVE"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
-            echo "$SHA256  runtime.tar.gz" | sha256sum -c -
+            echo "$TRIAL_SHA256  runtime.tar.gz" | sha256sum -c -
           else
-            echo "$SHA256  runtime.tar.gz" | shasum -a 256 -c -
+            echo "$TRIAL_SHA256  runtime.tar.gz" | shasum -a 256 -c -
           fi
           tar -xzf runtime.tar.gz
           if [[ "$RUNNER_OS" == "Windows" ]]; then
@@ -106,96 +92,14 @@ jobs:
             echo "$PWD/python/bin" >> "$GITHUB_PATH"
           fi
 
-      - name: Install application and build tools
-        shell: bash
-        run: |
-          python - <<'PY'
-          import os, platform, sys
-          print(sys.executable, sys.version)
-          if platform.python_version() != os.environ["BUILD_PYTHON"]:
-              sys.exit("Unexpected build interpreter")
-          PY
-          if [[ "$RUNNER_OS" == "macOS" && "$RUNNER_ARCH" == "X64" ]]; then
-            # Current cryptography releases have no Intel macOS wheel. Its
-            # source build must not share Python's differently-versioned SSL.
-            MACOSX_DEPLOYMENT_TARGET=12.0 OPENSSL_STATIC=1 OPENSSL_DIR="$(brew --prefix openssl@3)" \
-              python -m pip install --force-reinstall --no-cache-dir \
-              --no-binary=cryptography -c scripts/build-constraints.txt cryptography
-          fi
-          python -m pip install -c scripts/build-constraints.txt . pyinstaller
-          python -m pip check
+      - name: Capture installation, tests, ordinary build and separate OpenSSL probe
+        working-directory: product
+        run: python ../trial/scripts/trial_capture.py
 
-      - name: Run automated tests
-        run: python -m unittest discover -s tests -v
-
-      - name: Build and verify native release package
-        shell: bash
-        run: python scripts/build_release.py --tag "$RELEASE_TAG"
-
-      - name: Upload release assets
-        uses: actions/upload-artifact@v4
+      - name: Upload only the evidence document
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: PiNT-Live-${{ env.RELEASE_TAG }}-${{ matrix.target }}
-          path: dist/release/*
+          name: evidence-${{ matrix.target }}
+          path: evidence/${{ matrix.target }}.json
           if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload frozen smoke report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoke-${{ matrix.target }}
-          path: build/*-smoke.json
-          if-no-files-found: ignore
-          retention-days: 14
-
-  publish:
-    name: Publish verified desktop release
-    needs: [source, build]
-    if: github.event_name == 'push' || (inputs.publish && !inputs.ref)
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      BUILD_COMMIT: ${{ needs.source.outputs.commit }}
-    steps:
-      - name: Require a fresh request for the tested commit
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$GITHUB_RUN_ATTEMPT" = 1
-          test "$BUILD_COMMIT" = "$GITHUB_SHA"
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.source.outputs.commit }}
-          persist-credentials: false
-      - name: Verify publisher checkout before using it
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$BUILD_COMMIT"
-          git diff --quiet HEAD -- scripts RELEASE_NOTES.md
-      - name: Download all native release assets
-        uses: actions/download-artifact@v4
-        with:
-          pattern: PiNT-Live-${{ env.RELEASE_TAG }}-*
-          path: release
-          merge-multiple: true
-
-      - name: Verify complete asset set and checksums
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd release
-          test -f "PiNT-Live-${RELEASE_TAG}-Windows-x64.exe"
-          test -f "PiNT-Live-${RELEASE_TAG}-macOS-Apple-Silicon.dmg"
-          test -f "PiNT-Live-${RELEASE_TAG}-macOS-Intel.dmg"
-          test "$(find . -name '*.sha256.txt' | wc -l)" -eq 3
-          sha256sum --check ./*.sha256.txt
-
-      - name: Publish GitHub Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: python3 -m scripts.publish_release "$RELEASE_TAG" "$BUILD_COMMIT"
+          retention-days: 7
