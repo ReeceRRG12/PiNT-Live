@@ -23,6 +23,8 @@ Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the 
 
 All 885 eligible offline tests passed, including 34 new discovery checks. The local run excluded five SSH loopback tests. We opened saved polls and checked Map and Results in both themes. All 26 earlier synthetic polls reopened. The maps, cell values and links across 178 Excel sheets matched v2.0.0.
 
+In the [three package trials](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52767816564), Windows x64, Apple Silicon and Intel Mac each passed 890 hosted tests, including five SSH loopback checks. All three packages opened in both themes and passed the simulated counter check. The Windows EXE also passed in a Windows 11 ARM virtual machine. The Apple Silicon app passed locally with no Qt errors, although macOS logged a sandbox warning on launch.
+
 Physical switches, restricted logins and live traffic remain untested.
 
 ---
