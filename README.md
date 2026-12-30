@@ -49,21 +49,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v2.1.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.0). No Python installation needed.
+[**Download PiNT Live v2.1.1 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.1). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v2.1.0-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v2.1.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v2.1.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v2.1.1-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v2.1.1-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v2.1.1-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v2.1.0 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v2.1.1 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -221,7 +221,11 @@ For a [synthetic walkthrough](docs/av.md#compare-two-av-polls), run `.venv/bin/p
 
 ### DHCP and ARP imports
 
-On **Results**, choose **Address data**. Load ARP workbooks, or choose whether the DHCP file contains **Leases** or **Reservations**, then click **Load DHCP exports…**. Multiple files can be combined before or after polling. The results view and Excel export use the same loaded data; **Clear all** removes both sources.
+On **Results**, choose **Address data**. Load ARP workbooks, or choose whether the DHCP file contains **Leases** or **Reservations**, then click **Load DHCP exports…**. Multiple files can be combined before or after polling. Results, Find a device and Excel use the same imports. Choose **Clear all** before loading another site’s files.
+
+**From v2.1.1.** If imports are loaded when you open a saved poll or replace a poll, Live offers **Clear imports** by default. This continues without the old address data and leaves your files on disk. Choose **Reuse imports** only if all the files belong to the same site and collection period. **Cancel** keeps the current poll and imports.
+
+A retry keeps imports for unchanged switch addresses and asks again if a retry target has changed. Live cannot detect a physical move behind the same address. Start a fresh poll or clear the imports when moving between sites. In v2.1.0 and earlier, always use **Address data → Clear all** before changing sites.
 
 - **Windows DHCP console**: select **Address Leases**, then **Export List**, and import the resulting delimited `.txt` or `.csv` file. This list includes reservations, with their MAC under **Unique ID**. Lists exported from the console's **Reservations** folder have been reported without MACs, so they cannot be matched to a port. Windows reservation markers such as `Reservation (active)`, `Reservation (inactive)`, `ActiveReservation` and `InactiveReservation` are recognised automatically.
 - **Windows PowerShell**: pipe `Get-DhcpServerv4Scope | Get-DhcpServerv4Lease` into `Export-Csv leases.csv` for every scope at once. Use `Get-DhcpServerv4Reservation` instead for a reservation-only list, and select **Reservations** in PiNT Live before loading it. Keep `IPAddress`, `ClientId`, `HostName` or `Name`, and `AddressState` where available. The full-server XML and native `netsh` configuration exports are not supported.
@@ -318,7 +322,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v2.1.0 is stable.** Inspect mixed CDP/FDP reports and LLDP-MED advertisements in Map and Results. See the [release notes](RELEASE_NOTES.md).
+**v2.1.1 is stable.** Choose whether to reuse [imported address data](#dhcp-and-arp-imports) when changing polls. See the [release notes](RELEASE_NOTES.md).
 
 Ruckus enable, HP/Aruba Operator and restricted Cisco logins still need field checks.
 

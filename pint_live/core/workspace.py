@@ -137,9 +137,23 @@ class Workspace(_LoginFields):
         """The rows that Retry polls again."""
         return {switch.row_id for switch in self.to_poll(retry=True)}
 
+    def needs_address_review(self, *, retry: bool, selected: set[str] | None = None) -> bool:
+        """A new poll can be at another site even if the same addresses are used."""
+        if self.addresses is None:
+            return False
+        if not retry:
+            # Allow deliberate imports before the first poll, including in non-Qt callers.
+            return self.opened or bool(self._order)
+        # Retry can target an edited row. Check only the failures being retried.
+        return any(
+            switch.host.casefold() != self._unpolled_by_row[switch.row_id].host.casefold()
+            for switch in self.to_poll(retry=True)
+            if selected is None or switch.row_id in selected
+        )
+
     def start(self, *, retry: bool = False, selected: set[str] | None = None,
               av_vlans: tuple[str, ...] = (), expect_querier: tuple[str, ...] = (),
-              power: bool = False, fibre: bool = False) -> list[dict]:
+              power: bool = False, fibre: bool = False, keep_addresses: bool = False) -> list[dict]:
         """Return a job for each switch, which later edits to the list do not change.
 
         A retry keeps the switches that worked. A new poll clears the last one.
@@ -172,6 +186,8 @@ class Workspace(_LoginFields):
             return []
         if self.stop_counter_check:
             self.stop_counter_check()
+        if not keep_addresses and self.needs_address_review(retry=retry, selected=selected):
+            self.addresses = None
         self._polled_hosts = {job["row_id"]: job["host"] for job in jobs}
         if not retry:
             self._show([], [], __version__)
@@ -246,10 +262,12 @@ class Workspace(_LoginFields):
     def poll(self) -> Poll:
         return Poll(self.results, self.unpolled, self.app_version, self.av_vlans, self.expect_querier)
 
-    def open(self, poll: Poll) -> None:
+    def open(self, poll: Poll, *, keep_addresses: bool = False) -> None:
         """Show a saved poll. The switch list belongs to the last one, so nothing can be retried."""
         if self.stop_counter_check:
             self.stop_counter_check()
+        if not keep_addresses:
+            self.addresses = None
         self._show(poll.switches, poll.unpolled, poll.app_version)
         self._power_targets.clear()
         self._fibre_targets.clear()

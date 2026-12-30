@@ -2,6 +2,31 @@
 
 ---
 
+## v2.1.1 (Stable) · Keep address imports with the right site
+
+30 December 2026. [Download v2.1.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.1) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Changing sites
+
+- When opening a saved poll or replacing a poll, review loaded ARP and DHCP files first. **Clear imports** is the default. It removes old address matches from Results, Find a device and Excel without deleting the original files.
+- Choose **Reuse imports** for the same site and collection period, or **Cancel** to keep the current session. A cancelled or unreadable Open leaves the previous poll and imports intact.
+- Retry keeps imports for the same targets and asks again for a changed switch address. If you move to another site using the same addresses, start a new poll or use **Address data → Clear all**. Comparing polls leaves the imports alone.
+- Saved polls still exclude address imports. Workbook columns and file formats are unchanged. See [DHCP and ARP imports](https://github.com/ReeceRRG12/PiNT-Live/blob/v2.1.1/README.md#dhcp-and-arp-imports).
+
+### What we tested
+
+All 895 eligible offline tests passed, including 10 new privacy tests. Five SSH loopback tests were excluded locally. We used two simulated sites with matching MAC addresses and checked all three choices in both themes. With the default choice, the first site’s imported IP addresses and hostnames stayed out of the second site’s Results, Find a device and Excel workbook.
+
+Physical switches, real customer data and live traffic remain untested.
+
+---
+
 ## v2.1.0 (Stable) · Neighbour evidence
 
 30 December 2026. [Download v2.1.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.0) for Windows x64, Apple Silicon or Intel Mac.

@@ -337,11 +337,13 @@ class MainWindow(QWidget):
         if self.polling or not due:
             return
         self._carry_on()
-        if not retry and all(map(self.space.has_login, due)) and not self._may_lose(
+        have_logins = all(map(self.space.has_login, due))
+        if not retry and have_logins and not self._may_lose(
             self._unkept(), "Poll again?", "Polling again clears them.", "Poll",
         ):
             return
-        self.go(SWITCHES)
+        if not have_logins:
+            self.go(SWITCHES)
         if not self.switches.ready_to_poll(retry=retry, selected=selected):
             return
         if av and not retry:
@@ -350,10 +352,19 @@ class MainWindow(QWidget):
             if not scope:
                 return
             vlans, expected = scope
+        keep_addresses = False
+        review = self.space.needs_address_review(retry=retry, selected=selected)
+        if review:
+            title = "Retry a changed switch address?" if retry else "Start a new poll?"
+            keep_addresses = self._review_addresses(title)
+            if keep_addresses is None:
+                return
         jobs = self.space.start(retry=retry, selected=selected, av_vlans=vlans, expect_querier=expected,
+                                keep_addresses=keep_addresses,
                                 power=self.switches.power.isChecked(), fibre=self.switches.fibre.isChecked())
         if not jobs:
             return
+        self.go(SWITCHES)
         if not retry:
             self.switches.power.setChecked(False)
             self.switches.fibre.setChecked(False)
@@ -362,10 +373,12 @@ class MainWindow(QWidget):
         self._done, self._read, self._due = 0, 0, len(jobs)
         self._changed_failure = False
         self.results.banner.hide()
-        if not retry:
-            self._file = ""
+        if not retry or (review and not keep_addresses):
+            # Previous successful rows remain visible during a retry. Drop old matches now.
             self.results.clear_filters()
             self.results.show_results(polling=True)
+        if not retry:
+            self._file = ""
             self.map_page.set_poll(self.space.poll)
             self.comparison.reset(False)
         self.switches.start([job["row_id"] for job in jobs], retry=retry)
@@ -493,15 +506,21 @@ class MainWindow(QWidget):
         """Show a saved poll in place of the results on screen."""
         if self.polling:
             return
+        previous_folder = self._folder
         chosen = self._choose_poll("Open a saved poll")
         if chosen is None:
             return
         # Only a saved poll can be opened again or compared, and Open is easily taken for Compare.
         what = self._unkept(exported_is_enough=False)
         if not self._may_lose(what, "Replace these results?", "Opening this poll replaces them.", "Replace"):
+            self._folder = previous_folder
+            return
+        keep_addresses = self._review_addresses("Open this saved poll?")
+        if keep_addresses is None:
+            self._folder = previous_folder
             return
         poll, self._file = chosen
-        self.space.open(poll)
+        self.space.open(poll, keep_addresses=keep_addresses)
         self.switches.forget_status()
         self.results.clear_filters()
         self.results.show_results()
@@ -516,12 +535,13 @@ class MainWindow(QWidget):
         path, _ = QFileDialog.getOpenFileName(self, title, str(self._folder), _POLLS)
         if not path:
             return None
-        self._folder = Path(path).parent
         try:
-            return load_poll(Path(path)), Path(path).name
+            poll = load_poll(Path(path))
         except SavedPollError as error:
             dialogs.tell(self, "This poll could not be opened", f"{Path(path).name}\n\n{error}")
             return None
+        self._folder = Path(path).parent
+        return poll, Path(path).name
 
     def save_poll(self) -> None:
         if self.polling or not self.space.results:
@@ -562,6 +582,12 @@ class MainWindow(QWidget):
         return path
 
     # ── Address files ──────────────────────────────────────────────────────
+
+    def _review_addresses(self, title: str) -> bool | None:
+        if self.space.addresses is None:
+            return False
+        form = dialogs.AddressReview(self, self.space.addresses, title)
+        return form.run(form.accept_button)
 
     def address_data(self) -> None:
         dialogs.AddressData(

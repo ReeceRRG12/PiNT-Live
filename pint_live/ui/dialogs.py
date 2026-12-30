@@ -7,11 +7,12 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractButton, QPlainTextEdit, QWidget
 
+from pint_live.arp import ArpTable
 from pint_live.core.host_keys import KeyReview
 from pint_live.core.workspace import Switch, Workspace, parse_hosts
 from pint_live.ui import theme
 from pint_live.ui.widgets import (
-    SEMIBOLD, Button, Field, IconLabel, Label, PasswordField, Segmented, Select, Sheet, Toggle,
+    SEMIBOLD, Button, ElidedLabel, Field, IconLabel, Label, PasswordField, Segmented, Select, Sheet, Toggle,
     column, row, rule, scrolling,
 )
 from pint_live.ui.wording import count, switches
@@ -29,14 +30,14 @@ class Form(Sheet):
         self.problem.hide()
         self.accept_button = Button(action, kind=kind, on_click=self.accept)
         self.accept_button.setMinimumWidth(92)
-        buttons = row(None, spacing=10)
+        self.buttons = row(None, spacing=10)
         if cancel:
             self.cancel_button = Button(cancel, on_click=self.close_with)
-            buttons.addWidget(self.cancel_button)
-        buttons.addWidget(self.accept_button)
+            self.buttons.addWidget(self.cancel_button)
+        self.buttons.addWidget(self.accept_button)
         self.panel.setLayout(column(
             Label(title, 17, SEMIBOLD, wrap=True), *([Label(text, tone="muted", wrap=True)] if text else []),
-            *([4] if content else []), *content, self.problem, 6, buttons, spacing=10, margins=(24, 22, 24, 20),
+            *([4] if content else []), *content, self.problem, 6, self.buttons, spacing=10, margins=(24, 22, 24, 20),
         ))
 
     def accept(self) -> None:
@@ -245,6 +246,32 @@ class Licences(Form):
     def resizeEvent(self, event):
         self.notices.setFixedHeight(min(560, self.height() - 230))
         super().resizeEvent(event)
+
+
+class AddressReview(Form):
+    """Return True for explicit reuse, False for clearing, or None to cancel."""
+
+    def __init__(self, window: QWidget, table: ArpTable, title: str):
+        summary = count(len(table), "address", "addresses")
+        if table.file_count:
+            summary += " from " + count(table.file_count, "file")
+        sources = [Path(path).name for path in table.source_paths[:3]]
+        if table.file_count > 3:
+            sources.append(f"and {table.file_count - 3} more")
+        super().__init__(
+            window, title,
+            "Imported ARP and DHCP data can add another site’s IP addresses and hostnames "
+            "to Results, Find a device and Excel. Reuse only if the site and dates match.",
+            Label(summary, 13, SEMIBOLD),
+            *([ElidedLabel("  ·  ".join(sources), tone="muted")] if sources else []),
+            rule(), Label("Clearing removes imports from Live. Your files stay on disk.", 12, tone="muted", wrap=True),
+            action="Clear imports", width=510,
+        )
+        self.reuse_button = Button("Reuse imports", on_click=lambda: self.close_with(True))
+        self.buttons.insertWidget(self.buttons.indexOf(self.accept_button), self.reuse_button)
+
+    def accept(self) -> None:
+        self.close_with(False)
 
 
 class AddressData(Form):
