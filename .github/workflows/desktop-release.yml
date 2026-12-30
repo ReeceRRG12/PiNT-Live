@@ -6,12 +6,12 @@ on:
       tag:
         description: Release tag to build
         required: true
-        default: v2.1.1
+        default: v2.1.2
       ref:
         description: Branch to build instead, to try the packages before tagging. Never published
         required: false
       publish:
-        description: Publish the release after all native builds pass
+        description: Publish from this tag commit after all native builds pass (fresh dispatch only)
         type: boolean
         default: false
   push:
@@ -156,10 +156,25 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      BUILD_COMMIT: ${{ needs.source.outputs.commit }}
     steps:
+      - name: Require a fresh request for the tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$BUILD_COMMIT" = "$GITHUB_SHA"
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
+      - name: Verify publisher checkout before using it
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BUILD_COMMIT"
+          git diff --quiet HEAD -- scripts RELEASE_NOTES.md
       - name: Download all native release assets
         uses: actions/download-artifact@v4
         with:
@@ -183,5 +198,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          BUILD_COMMIT: ${{ needs.source.outputs.commit }}
         run: python3 -m scripts.publish_release "$RELEASE_TAG" "$BUILD_COMMIT"

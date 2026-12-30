@@ -2,6 +2,29 @@
 
 ---
 
+## v2.1.2 (Stable) · Verify release files before publication
+
+30 December 2026. [Download v2.1.2](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.2) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Release verification
+
+- The publisher checks that the workflow request, tested commit, checkout and release tag agree. A rerun cannot reuse an earlier publication request. Package trials remain separate.
+- Before publishing, Live checks the draft title and notes against the tested source and verifies all three packages and their checksum files by name, upload state, size and SHA-256. A discrepancy stops publication and leaves the draft for review.
+
+### What we tested
+
+All 914 eligible offline tests passed, including 23 checks of the publisher and workflow. Mocked GitHub responses covered moved tags, stale requests, changed notes, missing files and replaced uploads. Five SSH loopback tests were excluded locally.
+
+Physical switches, real customer data and live traffic remain untested.
+
+---
+
 ## v2.1.1 (Stable) · Keep address imports with the right site
 
 30 December 2026. [Download v2.1.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.1) for Windows x64, Apple Silicon or Intel Mac.
