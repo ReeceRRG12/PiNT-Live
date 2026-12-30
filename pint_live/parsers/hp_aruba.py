@@ -104,7 +104,7 @@ def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
 
 def _split_mode(mode: str) -> tuple[str, str]:
     """Parse '1000FDx' → ('1G', 'Full'), '100HDx' → ('100M', 'Half'), '10GigFD' → ('10G', 'Full')."""
-    m = re.match(r"(\d+)(Gig)?(FD|HD)", mode, re.IGNORECASE)
+    m = re.fullmatch(r"([0-9]{1,7})(Gig)?(FD|HD)x?\*?", mode, re.IGNORECASE)
     if not m:
         return mode, ""
     speed_mbps = int(m.group(1)) * (1000 if m.group(2) else 1)

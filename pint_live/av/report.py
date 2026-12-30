@@ -120,13 +120,13 @@ def _fast_leave(report, vid, ends, local, defaults):
     for end in ends:
         if not end.up or not end.carries(vid):
             continue
-        ports = {port_key(r.entry.port) for r in end.rows} | {port_key(end.port)}
+        ports = {port_key(r.entry.port, end.switch) for r in end.rows} | {port_key(end.port, end.switch)}
         active = local.observed_fast_leave
         if not active and not local.fast_leave:
             active = defaults.observed_fast_leave
         setting = local.fast_leave or defaults.fast_leave
-        observed = ports.intersection(map(port_key, local.observed_fast_ports + defaults.observed_fast_ports))
-        configured = ports.intersection(map(port_key, local.fast_ports + defaults.fast_ports))
+        observed = ports.intersection(port_key(p, end.switch) for p in local.observed_fast_ports + defaults.observed_fast_ports)
+        configured = ports.intersection(port_key(p, end.switch) for p in local.fast_ports + defaults.fast_ports)
         if active == "Enabled" or observed:
             source = "Observed"
         elif active != "Disabled" and (setting == "Enabled" or configured):

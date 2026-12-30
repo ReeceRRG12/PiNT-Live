@@ -7,6 +7,7 @@ from typing import Optional
 
 from pint_live import __version__
 from pint_live.av.models import Evidence
+from pint_live.fibre import FibreData, Optic
 from pint_live.poe import PowerData, PowerPort
 from pint_live.port_history import CounterRun
 
@@ -76,6 +77,10 @@ class NeighborEntry:
     remote_port: str = ""
     platform: str = ""
     capabilities: str = ""
+    port_id: str = ""
+    port_source: str = ""
+    port_description: str = ""
+    issue: str = ""
 
 
 @dataclass
@@ -104,6 +109,21 @@ class ParsedSwitchData:
     power: PowerData = field(default_factory=PowerData)
     expectations: list[PortExpectation] = field(default_factory=list)
     counter_runs: list[CounterRun] = field(default_factory=list)
+    fibre: FibreData = field(default_factory=FibreData)
+
+    @cached_property
+    def fibre_ports(self) -> dict[str, list[Optic]]:
+        """Index module and lane evidence once for the map and Results."""
+        from collections import Counter, defaultdict
+        from pint_live.av.topology import port_key
+
+        counts = Counter(port_key(i.port, self) for i in self.interfaces)
+        readings = defaultdict(list)
+        for optic in self.fibre.optics:
+            key = port_key(optic.port, self)
+            if key and counts[key] == 1:
+                readings[key].append(optic)
+        return dict(readings)
 
     @cached_property
     def power_ports(self) -> dict[str, PowerPort]:
@@ -111,12 +131,12 @@ class ParsedSwitchData:
         from collections import Counter
         from pint_live.av.topology import port_key
 
-        keys = Counter(port_key(i.port) for i in self.interfaces)
+        keys = Counter(port_key(i.port, self) for i in self.interfaces)
         readings = {}
         for port in self.power.ports:
-            key = port_key(port.name)
+            key = port_key(port.name, self)
             readings[key] = port if key not in readings else None
-        return {i.port: p for i in self.interfaces if (key := port_key(i.port))
+        return {i.port: p for i in self.interfaces if (key := port_key(i.port, self))
                 and keys[key] == 1 and (p := readings.get(key)) is not None}
 
     @cached_property

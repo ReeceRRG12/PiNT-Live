@@ -347,11 +347,12 @@ class MainWindow(QWidget):
                 return
             vlans, expected = scope
         jobs = self.space.start(retry=retry, selected=selected, av_vlans=vlans, expect_querier=expected,
-                                power=self.switches.power.isChecked())
+                                power=self.switches.power.isChecked(), fibre=self.switches.fibre.isChecked())
         if not jobs:
             return
         if not retry:
             self.switches.power.setChecked(False)
+            self.switches.fibre.setChecked(False)
         self.polling = True
         self._stop.clear()
         self._done, self._read, self._due = 0, 0, len(jobs)
@@ -616,7 +617,9 @@ class MainWindow(QWidget):
         self._show_state()
         # Not a daemon: closing the app waits for a complete workbook.
         baseline = self.space.port_baseline
-        snapshot = self.space.poll if self.space.av_vlans or baseline else self.exporting
+        # Fibre needs failed switch identities too, to match the map's ambiguity checks.
+        use_poll = self.space.av_vlans or baseline or any(s.fibre.requested for s in self.exporting)
+        snapshot = self.space.poll if use_poll else self.exporting
         self._export_thread = threading.Thread(
             target=self._export_worker, args=(snapshot, path, addresses, raw, baseline), daemon=False)
         try:

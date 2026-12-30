@@ -40,6 +40,8 @@ def save_poll(poll: Poll, path: Path) -> Path:
                 del record[key]
         if not switch.power.requested:
             del record["power"]
+        if not switch.fibre.requested:
+            del record["fibre"]
         record["polled_at"] = switch.polled_at.astimezone().isoformat()
         switches.append(record)
     text = json.dumps({

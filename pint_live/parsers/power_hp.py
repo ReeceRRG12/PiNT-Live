@@ -73,6 +73,26 @@ def _port(match, scope):
                      denied=denied, note=" ".join(notes))
 
 
+def _match_pool(port, available, data):
+    """A shared port table may follow several member or module summaries."""
+    match = re.fullmatch(r"(?:(\d+)/)?([A-Z]?)\d+", port.name.upper())
+    if not match:
+        return
+    member, module = match.groups()
+    if not member and not module:
+        return
+    qualified = "/".join(filter(None, (member, module)))
+    candidates = {f"Module {qualified}", f"Slot {qualified}"}
+    if member:
+        candidates.add(f"Member {member}")
+    choices = candidates & available
+    if len(choices) == 1:
+        port.pool = choices.pop()
+    elif port.pool != "Chassis" or available - {"Chassis"}:
+        port.pool = ""
+        data.gap("Some ProCurve ports could not be assigned to a unique power pool.")
+
+
 def parse(data: PowerData, command: str, output: str) -> bool:
     """Prefer the detailed totals over a later brief snapshot of the same pool."""
     if command not in (_SHOW, _SHOW + " brief"):
@@ -130,7 +150,6 @@ def parse(data: PowerData, command: str, output: str) -> bool:
                     if values.setdefault(field, reading) != reading:
                         values[field] = None
 
-    data.ports.extend(port for port in ports.values() if port)
     if incomplete:
         data.gap("Some ProCurve power columns or port readings could not be identified.")
     if None in ports.values():
@@ -149,8 +168,18 @@ def parse(data: PowerData, command: str, output: str) -> bool:
         if failover and failover <= values.get("budget", 0):
             values["failover"] = failover
         if name in existing:
-            if any(getattr(existing[name], field) not in (None, value) for field, value in values.items()):
+            pool = existing[name]
+            if any(getattr(pool, field) not in (None, value) for field, value in values.items()):
                 data.gap(f"{name} power changed between readings. The detailed totals are shown.")
+            elif brief:
+                # Keep the original budget snapshot. A brief reading has its
+                # own timestamp in the command history and cannot prove a reservation.
+                for field in ("used", "free"):
+                    if field in values and getattr(pool, field) is None:
+                        setattr(pool, field, values[field])
+                        _, unit, tolerance = readings[field]
+                        source = f"{field.title()} from {command} ({unit}{' ' + tolerance if tolerance else ''})."
+                        pool.note = f"{pool.note} {source}".strip()
             continue
         unit = next(iter(readings.values()))[1]
         notes = []
@@ -160,6 +189,11 @@ def parse(data: PowerData, command: str, output: str) -> bool:
             if tolerance:
                 notes.append(f"{field.title()} {tolerance}.")
         data.pools.append(PowerPool(name, unit, **values, note=" ".join(notes)))
+    available = {pool.name for pool in data.pools}
+    for port in ports.values():
+        if port:
+            _match_pool(port, available, data)
+            data.ports.append(port)
     if brief and len(data.pools) > 1 and any(pool.name == "Chassis" for pool in data.pools):
         data.notes.append("Chassis and module budgets overlap. Do not add them together.")
     return bool(pools or ports)

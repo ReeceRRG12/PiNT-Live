@@ -161,4 +161,5 @@ snmp-server community "secret-name"
             self.assertTrue(any(gap.startswith(command + " ") for gap in switch.av.gaps), command)
         self.assertEqual(switch.av.igmp["110"].active, "")
         self.assertEqual(switch.av.igmp["110"].snooping, "")
-        self.assertFalse(switch.neighbors)
+        self.assertEqual([n.local_port for n in switch.neighbors], ["A1", "A2"])
+        self.assertTrue(all(n.issue and not n.device_id for n in switch.neighbors))

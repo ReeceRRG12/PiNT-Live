@@ -9,7 +9,7 @@ import unittest
 from openpyxl import load_workbook
 
 from pint_live.core.workspace import Workspace
-from pint_live.counters import CounterSample
+from pint_live.counters import CounterSample, parse_counters
 from pint_live.exporters.excel import export
 from pint_live.models import ParsedSwitchData
 from pint_live.port_history import CounterRun, MAX_RUNS, compare_sample, readings, trend
@@ -42,6 +42,32 @@ class CounterEvidence(unittest.TestCase):
         self.assertIsNone(reset.rate("output_errors"))
         self.assertEqual(reset.deltas, {})
         self.assertEqual(after.rate("crc"), 0.1)
+
+    def test_fall_across_a_missing_counter_invalidates_both_intervals_only_on_that_port(self):
+        other = reading(1, port="Gi1/0/2", command="show interfaces Gi1/0/2", crc=9)
+        points = list(readings(CounterRun([
+            reading(0, crc=40, output_errors=5), other,
+            reading(10, output_errors=6), reading(20, crc=1, output_errors=20),
+        ])))
+        self.assertEqual(points[1].change, "Totals only")
+        for point in points[2:]:
+            self.assertTrue(point.reset_across_gap)
+            self.assertEqual(point.change, "Reset or wrap")
+            self.assertFalse(point.deltas)
+            self.assertIsNone(point.seconds)
+            self.assertIsNone(point.rate("output_errors"))
+            self.assertIn("gap", point.comparison("output_errors"))
+        self.assertEqual(points[3].sample.output_errors, 20)
+        self.assertEqual(points[2].comparison("crc"), "Unavailable")
+
+    def test_clear_age_does_not_invalidate_a_later_comparable_pair(self):
+        _, reset, after = readings(CounterRun([
+            reading(0, crc=0), reading(10, crc=2, clear_age_seconds=1),
+            reading(20, crc=5, clear_age_seconds=11),
+        ]))
+        self.assertEqual(reset.change, "Reset or wrap")
+        self.assertEqual(after.deltas, {"crc": 3})
+        self.assertFalse(after.reset_across_gap)
 
     def test_only_comparable_adjacent_readings_in_one_run(self):
         first = reading(0, crc=1)
@@ -80,6 +106,26 @@ class Storage(unittest.TestCase):
         self.dir = Path(self.enterContext(TemporaryDirectory()))
         self.current, self.good = sample()
         self.path = save_poll(self.current, self.dir / "suspect.json")
+
+    def test_explicit_clear_preserves_higher_totals_but_no_rates_after_reopen(self):
+        samples = []
+        for sec, age, crc, errors in ((0, "never", 1, 2), (10, "00:00:02", 20, 20)):
+            reply = ('GigabitEthernet1/0/1 is up, line protocol is up (connected)\n'
+                     f'Last clearing of "show interface" counters {age}\n'
+                     f'{crc} input errors, {crc} CRC\n{errors} output errors')
+            samples.append(parse_counters("cisco_ios", "Gi1/0/1", reply, reading(sec).timestamp))
+        self.current.switches[0].counter_runs = [CounterRun(samples)]
+        restored = load_poll(save_poll(self.current, self.path))
+        first, second = readings(restored.switches[0].counter_runs[0])
+        self.assertEqual((first.sample.clear_age_seconds, second.sample.clear_age_seconds), ("never", 2))
+        self.assertEqual(second.change, "Reset or wrap")
+        self.assertFalse(second.deltas)
+        sheet = load_workbook(export(restored, self.dir / "cleared.xlsx"))["Port counters"]
+        rows = [r for r in list(sheet.values)[2:] if r[4] == second.sample.timestamp and r[10] is not None]
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            self.assertEqual(row[7], "Reset or wrap")
+            self.assertEqual(row[10:14], (20, None, None, None))
 
     def test_round_trip_and_old_poll(self):
         self.assertEqual(load_poll(self.path), self.current)
@@ -156,6 +202,41 @@ class CounterTargets(unittest.TestCase):
             setattr(item, attribute, before)
         self.space.remove([self.row])
         self.space.add(self.row.host, self.row.vendor)
+        self.assertIsNone(self.space.counter_target(self.result))
+
+    def _repoll(self):
+        self.space.start()
+        self.space.finish({self.row.row_id: (self.result, None)})
+        self.assertIsNotNone(self.space.counter_target(self.result))
+
+    def test_secret_edits_and_reversions_need_a_fresh_ssh_poll(self):
+        for source in (self.space, self.row):
+            for key in ("password", "enable_password"):
+                original = getattr(source, key)
+                setattr(source, key, "edited-secret")
+                self.assertIsNone(self.space.counter_target(self.result))
+                setattr(source, key, original)
+                self.assertIsNone(self.space.counter_target(self.result))
+                self._repoll()
+        self.assertNotIn("synthetic", repr(self.space._ssh_rows))
+        self.assertNotIn("edited-secret", repr(self.space._ssh_rows))
+
+    def test_only_rows_using_the_edited_shared_field_lose_eligibility(self):
+        self.row.password = "own"
+        self._repoll()
+        self.space.password = "changed"
+        self.row.password = "own"
+        self.assertIsNotNone(self.space.counter_target(self.result))
+        self.space.enable_password = "new"
+        self.assertIsNone(self.space.counter_target(self.result))
+        self._repoll()
+        self.row.password = ""
+        self.assertIsNone(self.space.counter_target(self.result))
+
+    def test_password_edit_during_poll_cannot_enable_the_new_login(self):
+        self.space.start()
+        self.space.password = "changed"
+        self.space.finish({self.row.row_id: (self.result, None)})
         self.assertIsNone(self.space.counter_target(self.result))
 
     def test_file_and_telnet_cannot_enable_ssh_even_after_settings_change(self):

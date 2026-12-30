@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
+from pint_live.parsers.common import read_refusal
+
 
 COUNTERS = {
     "crc": "CRC / FCS",
@@ -31,12 +33,17 @@ class CounterSample:
     output_discards: int | None = None
     transitions: int | None = None
     unit: str = "events"
+    clear_age_seconds: int | str | None = None  # IOS reports an elapsed time or "never".
 
     def __post_init__(self):
         if datetime.fromisoformat(self.timestamp).tzinfo is None:
             raise ValueError("Counter samples need a time zone")
         if self.unit != "events" or self.status not in ("ok", "refused", "unavailable", "error", "unsupported"):
             raise ValueError("Invalid counter unit or status")
+        age = self.clear_age_seconds
+        if age is not None and (self.status != "ok" or (age != "never" and
+                                (type(age) is not int or not 0 <= age <= 3_599_999_999))):
+            raise ValueError("Invalid age since counter clear")
         for field in COUNTERS:
             count = getattr(self, field)
             if count is not None and (type(count) is not int or not 0 <= count <= _MAX_COUNT or self.status != "ok"):
@@ -85,13 +92,7 @@ def counter_command(device_type: str, port: str) -> str | None:
     return f"show interfaces {port}"
 
 
-_REFUSED = re.compile(
-    r"^(?:% *)?(?:error: *)?(?:(?:command |aaa )?authori[sz]ation (?:failed|denied)|"
-    r"(?:access|permission) denied|insufficient privileges?|no access to this command|"
-    r"(?:you |user )?(?:are |is )?not (?:authori[sz]ed|permitted))\b", re.I)
-_UNSUPPORTED = re.compile(
-    r"^(?:% *)?(?:error: *)?(?:(?:invalid|unknown|ambiguous|incomplete|unrecogni[sz]ed) (?:command|input|port|interface)|"
-    r"(?:command )?not supported|unsupported command|command not found)\b", re.I)
+_CLEAR = re.compile(r'Last clearing of "show interface" counters (never|[0-9]{1,6}:[0-5][0-9]:[0-5][0-9])', re.I)
 _PAGER = re.compile(r"--\s*more\s*--|press (?:any key|space) to continue", re.I)
 _HEADER = re.compile(r"([0-9.A-Za-z]{1,25} ?[0-9/]{1,12}) is (?:administratively down|up|down|disabled|err-disabled), "
                      r"line protocol is (?:up|down)(?: \([^()]*\))?", re.I)
@@ -151,11 +152,9 @@ def parse_counters(device_type: str, port: str, reply: str, timestamp: str) -> C
     lines = reply.splitlines()
     if len(lines) > 512 or any(len(line) > 2048 for line in lines):
         return missing()
+    if refusal := read_refusal(reply):
+        return missing("refused" if refusal == "Access refused" else "unsupported")
     lines = [" ".join(line.split()) for line in lines if line.strip()]
-    if any(_REFUSED.match(line) for line in lines):
-        return missing("refused")
-    if any(_UNSUPPORTED.match(line) for line in lines):
-        return missing("unsupported")
     if not lines or _PAGER.search(reply):
         return missing()
 
@@ -167,7 +166,16 @@ def parse_counters(device_type: str, port: str, reply: str, timestamp: str) -> C
     hp = driver == "hp_procurve"
     rows = _HP_ROWS if hp else _IOS_ROWS if driver in _IOS else _ERRORS
     seen = {}
+    age = None
     for line in lines[1:]:
+        if driver in _IOS and (clear := _CLEAR.fullmatch(line)):
+            if age is not None:
+                return missing()
+            age = clear[1].lower()
+            if age != "never":
+                hours, minutes, seconds = map(int, age.split(":"))
+                age = hours * 3600 + minutes * 60 + seconds
+            continue
         if "line protocol is " in line.lower() or "port counters for port " in line.lower():
             return missing()
         for pattern in rows:
@@ -177,4 +185,4 @@ def parse_counters(device_type: str, port: str, reply: str, timestamp: str) -> C
                         seen.setdefault(field, set()).add(_value(token, hp))
                 break
     values = {key: next(iter(counts)) for key, counts in seen.items() if len(counts) == 1 and None not in counts}
-    return CounterSample(port, timestamp, command, **values) if values else missing()
+    return CounterSample(port, timestamp, command, clear_age_seconds=age, **values) if values else missing()

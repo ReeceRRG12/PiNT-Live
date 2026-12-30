@@ -144,3 +144,21 @@ class ProCurvePowerTests(unittest.TestCase):
         self.assertFalse(self.data.pools)
         self.assertEqual([p.name for p in self.data.ports], ["A1"])
         self.assertTrue(self.data.notes)
+
+    def test_shared_port_table_matches_qualified_members_only(self):
+        headers = """Member 1 Power
+                     Available: 150 W Used: 100 W Remaining: 50 W
+                     Member 2 Power
+                     Available: 300 W Used: 150 W Remaining: 150 W"""
+        rows = [f"{i}/2 Yes high on usage usage 8 W 7 W Delivering 3 2" for i in (1, 2, 3)]
+        parse(self.data, BRIEF, "\n".join([headers, BT, *rows]))
+        self.assertEqual([port.pool for port in self.data.ports], ["Member 1", "Member 2", ""])
+        self.assertTrue(self.data.partial)
+
+    def test_matching_brief_supplies_missing_used_and_free_only(self):
+        parse(self.data, SHOW, "Total Available Power : 370 W\nTotal Power Drawn : 210 W")
+        parse(self.data, BRIEF, "Available: 370 W Used: 280 W Remaining: 90 W")
+        pool, = self.data.pools
+        self.assertEqual((pool.draw, pool.used, pool.allocated, pool.free), (210000, 280000, None, 90000))
+        self.assertIn("Free from " + BRIEF, pool.note)
+        self.assertIn("Used from " + BRIEF, pool.note)

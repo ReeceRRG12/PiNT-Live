@@ -2,6 +2,44 @@
 
 ---
 
+## v1.6.0 (Stable) · Fibre health
+
+30 December 2026. [Download v1.6.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.6.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Using Fibre health
+
+Turn on **Fibre** before an ordinary or AV poll. Live can request digital optical monitoring on supported Ruckus FastIron, Cisco IOS and IOS XE, and HP/Aruba ProCurve switches. It uses the existing session and sends at most two read-only commands per switch. The option resets on a new poll. Retry keeps the selection for the same target and vendor.
+
+- Open **Results → Fibre health**. Search by switch, port or model and filter by state. Select a row for the sample time, command, module type or product ID when available, signed Tx and Rx in dBm, temperature, laser bias and voltage. Numbered lanes stay separate.
+- Inspect the module flags and reported high and low warning and alarm limits. An ungraded reading remains visible. Live separates absent modules, non-optical media, unsupported diagnostics, stale readings, denied commands and incomplete evidence. A low signal alone cannot establish the cause.
+- Compare each measured direction on unambiguous, reciprocal physical links in Map. Live avoids guessing bundle members or lane alignment. It withholds stale comparisons and readings more than five minutes apart. Jump to either port in Results. The compact layout keeps all four tools available beside port details.
+- Save and reopen the evidence or follow the **Fibre health** link from Excel Summary. The new sheet includes numeric values, units, limits, times, sources, comparison directions and gaps. Polls without optical data omit the new sheet. Optical command replies and inventory serials are excluded.
+- A clearly unsupported PoE command allows the separately selected optical read to proceed. A refused or interrupted PoE read stops it. Timeouts leave the ordinary inventory available.
+
+### Diagnostic corrections
+
+- Map checks qualified names, explicit port identifiers, descriptions and incomplete neighbour reports. Conflicting claims and duplicate inventory rows no longer select an arbitrary connection or Results row. Older FastIron reports without reliable port attribution remain visible with a warning.
+- Power planning withholds unreliable FastIron subtotals. ProCurve checks stack membership and keeps compatible brief free-power readings. Cisco joins case variants and shows port state changes alongside earlier denials.
+- Suspect ports recognises Cisco Ethernet aliases and rejects ambiguous ProCurve speed modes. A changed effective login requires a fresh poll. A refusal ends a counter check even alongside valid data. Device descriptions containing refusal words no longer invalidate a power table. Counter clears and possible resets across gaps suppress unreliable changes and rates.
+- Fibre health retains explicit alarms from truncated rows and unnumbered module alerts. Incomplete lane evidence prevents ambiguous comparisons. Saved readings and model sources are checked against their command outcomes and times. Stop preserves completed inventory when optional checks are interrupted.
+- The release workflow pins all three builds to one commit and checks the tag, new draft and asset list before publication. Existing releases and drafts stop the workflow.
+
+See the [offline example and vendor support](docs/fibre.md). The candidate includes the optical collector, saved evidence, workbook and Qt views, a [synthetic example](scripts/fibre_example.py), regression tests and updated desktop builds.
+
+### What we tested
+
+All 751 eligible local offline checks passed. Five SSH loopback cases were reserved for the native build jobs. Both new examples opened in v1.5.0. Of 55 older workbook sheets, 53 retained their values. IGMP and QoS now withhold ambiguous links between switches with repeated names. With unique names all 12 sheets in that workbook matched v1.5.0.
+
+Physical optics, restricted switch accounts, live AV networks and hardware-specific output remain untested.
+
+---
+
 ## v1.5.0 (Stable) · Suspect ports
 
 29 December 2026. [Download v1.5.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.5.0) for Windows x64, Apple Silicon or Intel Mac.

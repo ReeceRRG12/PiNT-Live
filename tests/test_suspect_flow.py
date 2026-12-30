@@ -185,9 +185,17 @@ class SuspectFlow(WindowCase):
         self.window.space.username = "different"
         wait_until(lambda: not form.watch)
         self.assert_no_watch(form)
-        self.window.space.username = "synthetic"
+        space = self.window.space
+        space.username = "synthetic"
         form._start(False)
-        self.window.space.open(self.baseline)
+        self.assertEqual(self.watch.call_count, 1)
+        job, = space.start()
+        space.finish({job["row_id"]: (self.current.switches[0], None)})
+        form = SuspectPorts(self.window)
+        self.addCleanup(form.stop_watch)
+        form.start.click()
+        self.assertTrue(form.watch)
+        space.open(self.baseline)
         self.assert_no_watch(form)
         self.assertEqual(self.window.space.results[0].counter_runs, [])
         self.assertFalse(self.window.space.unsaved)

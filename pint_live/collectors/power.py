@@ -1,4 +1,4 @@
-"""Optional PoE reads, always last on the existing session. No raw replies retained."""
+"""Optional PoE reads, after inventory on the existing session. No raw replies retained."""
 
 import re
 from datetime import datetime
@@ -7,6 +7,7 @@ from netmiko.exceptions import ReadTimeout
 
 from pint_live.core.polling import PollCancelled, collection_warnings
 from pint_live.parsers import power_cisco, power_hp, power_ruckus
+from pint_live.parsers.common import paged, read_refusal
 from pint_live.poe import PowerData, PowerSample
 
 
@@ -22,14 +23,16 @@ _REFUSED = re.compile(
 )
 
 
-def collect_power(vendor, connection, stop_requested) -> PowerData:
-    data = PowerData()
+def collect_power(vendor, connection, stop_requested, *, data=None) -> PowerData:
+    if data is None:
+        data = PowerData()
     if vendor not in _READS:
         data.notes.append("Unsupported platform. PoE unknown.")
         return data
     driver, commands = _READS[vendor]
     for command in commands:
         if stop_requested():
+            data.gap("PoE collection cancelled.")
             raise PollCancelled()
         try:
             # One bounded read per command. A missing FastIron prompt must
@@ -44,11 +47,14 @@ def collect_power(vendor, connection, stop_requested) -> PowerData:
             else:
                 reply = connection.send_command(command, read_timeout=30)
             if stop_requested():
+                data.gap("PoE collection cancelled.")
                 raise PollCancelled()
             if not reply.strip():
                 outcome = "Empty reply"
             elif len(reply) > 1_000_000 or any(len(line) > 4096 for line in reply.splitlines()):
                 outcome = "Reply exceeded the PoE read limit"
+            elif (refusal := read_refusal(reply)) and not paged(reply):
+                outcome = refusal
             elif _REFUSED.search(reply) or collection_warnings({command: reply}):
                 outcome = "Refused, unsupported or incomplete"
             else:

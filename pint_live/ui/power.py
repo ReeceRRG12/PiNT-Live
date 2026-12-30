@@ -20,7 +20,7 @@ def port_power(row):
     if not port:
         return [("PoE", "Unknown")]
     return [
-        ("PoE", "Power denied" if port.denied else port.status),
+        ("PoE", port.display_status),
         ("Pool", port.pool), ("Draw", watts(port.draw)), ("Allocated", watts(port.allocated)),
         ("Port limit", watts(port.limit) if port.limit is not None else ""),
         ("Evidence", port.note),

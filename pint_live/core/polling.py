@@ -14,7 +14,7 @@ from pint_live.core.enable import EnableError
 from pint_live.core.host_keys import HostKeyError, KeyReview
 from pint_live.core.session import SwitchTarget
 from pint_live.models import ParsedSwitchData
-from pint_live.parsers.common import paged
+from pint_live.parsers.common import paged, read_refusal
 
 
 class PollCancelled(Exception):
@@ -39,8 +39,7 @@ def friendly_poll_error(exc: Exception) -> str:
 
 _REFUSED_RE = re.compile(
     r"^%\s*(invalid|incomplete|ambiguous|unknown|unrecognized|bad|authorization|permission)\b"
-    r"|^(invalid|incomplete|ambiguous)\s+(input|command)\b"
-    r"|\bauthorization failed\b|\bnot authorized\b|\bpermission denied\b",
+    r"|^(invalid|incomplete|ambiguous)\s+(input|command)\b",
     re.IGNORECASE,
 )
 
@@ -56,7 +55,7 @@ def collection_warnings(raw_outputs: dict[str, str]) -> list[str]:
         lines = [line.strip() for line in output.splitlines() if line.strip()]
         if paged(output):
             warnings.append(f"{command} stopped at a page break")
-        elif len(lines) <= 6 and any(_REFUSED_RE.search(line) for line in lines):
+        elif len(lines) <= 6 and any(_REFUSED_RE.match(line) or read_refusal(line) for line in lines):
             warnings.append(f"{command} was refused")
         elif not lines and command in {
             "show running-config", "show version", "show system", "show vlan brief",
@@ -68,6 +67,31 @@ def collection_warnings(raw_outputs: dict[str, str]) -> list[str]:
             # Cisco and Ruckus begin with that heading and finish with "end".
             warnings.append(f"{command} was cut short")
     return warnings
+
+
+def _collect_optional(parsed, job, connection, stop_requested):
+    if job.get("av"):
+        from pint_live.av.collect import collect_av
+        try:
+            collect_av(parsed, job["vendor"], connection, stop_requested)
+        except PollCancelled:
+            parsed.av.gaps.append("AV collection cancelled.")
+            raise
+    av_interrupted = any(gap.endswith((" timed out", " failed", " not read")) for gap in parsed.av.gaps)
+    if job.get("power"):
+        from pint_live.collectors.power import collect_power
+        if av_interrupted:
+            parsed.power.notes.append("PoE skipped after an interrupted AV read.")
+        else:
+            collect_power(job["vendor"], connection, stop_requested, data=parsed.power)
+    if job.get("fibre"):
+        from pint_live.collectors.fibre import collect_fibre, skipped
+        if av_interrupted:
+            parsed.fibre = skipped("Skipped after interrupted AV read")
+        elif any(s.outcome not in ("Read", "Unsupported") for s in parsed.power.samples):
+            parsed.fibre = skipped("Skipped after incomplete PoE read")
+        else:
+            collect_fibre(job["vendor"], connection, stop_requested, data=parsed.fibre)
 
 
 def run_poll(
@@ -133,15 +157,18 @@ def run_poll(
                     parsed.warnings.append(warning)
                 if not parsed.interfaces:
                     raise ValueError("No interfaces were recognised in the switch output")
-                if job.get("av"):
-                    from pint_live.av.collect import collect_av
-                    collect_av(parsed, job["vendor"], connection, stop_requested)
-                if job.get("power"):
-                    from pint_live.collectors.power import collect_power
-                    if any(gap.endswith((" timed out", " failed", " not read")) for gap in parsed.av.gaps):
-                        parsed.power.notes.append("PoE skipped after an interrupted AV read.")
-                    else:
-                        parsed.power = collect_power(job["vendor"], connection, stop_requested)
+                try:
+                    _collect_optional(parsed, job, connection, stop_requested)
+                except PollCancelled:
+                    # Keep completed inventory and earlier optional samples. Finalise
+                    # normally so AV redaction and per-row progress still apply.
+                    cancelled.set()
+                    parsed.warnings.append("Optional collection cancelled.")
+                    if job.get("power") and not parsed.power.requested:
+                        parsed.power.gap("PoE collection cancelled.")
+                    if job.get("fibre") and not parsed.fibre.requested:
+                        from pint_live.collectors.fibre import skipped
+                        parsed.fibre = skipped("Cancelled")
                 parsed.polled_at = datetime.now().astimezone()
                 parsed.warnings = collection_warnings(parsed.raw_outputs) + parsed.warnings
                 if job.get("av"):
@@ -153,7 +180,9 @@ def run_poll(
                     found.append("AV evidence incomplete. See AV findings.")
                 if parsed.power.incomplete:
                     found.append("PoE evidence incomplete. See PoE headroom.")
-                incomplete = parsed.warnings or parsed.av.gaps or parsed.power.incomplete
+                if parsed.fibre.incomplete:
+                    found.append("Optical evidence incomplete. See Fibre health.")
+                incomplete = parsed.warnings or parsed.av.gaps or parsed.power.incomplete or parsed.fibre.incomplete
                 stage = Stage.INCOMPLETE if incomplete else Stage.COLLECTED
                 notify(on_stage, row_id, stage, " · ".join(filter(None, found)))
                 return parsed, None

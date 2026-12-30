@@ -182,3 +182,53 @@ class PowerTests(unittest.TestCase):
         self.assertEqual(data.denied, "Gi1/0/1")
         self.assertIn("Second read power-deny", data.ports[0].note)
         self.assertTrue(data.incomplete)
+
+    def test_unproven_fastiron_subtotal_cannot_drive_reopened_or_exported_headroom(self):
+        from tests.test_power_ruckus import _CAPACITY, _TABLE, _read
+
+        core = self.poll.switches[0]
+        reading = _read(_CAPACITY, _TABLE, "1/1/1 On On 12000 15000", "Total 12000 15000", _TABLE)
+        reading.samples = core.power.samples
+        core.power = reading
+        path = save_poll(self.poll, self.folder / "partial.json")
+        opened = load_poll(path)
+        self.assertIsNone(headroom(opened.switches[0].power.pools[0])[0])
+        sheet = load_workbook(export(opened, self.folder / "partial.xlsx"))["PoE"]
+        self.assertEqual((sheet["D3"].value, sheet["G3"].value, sheet["H3"].value), (370, 90, None))
+
+        # An older file could contain the subtotal with no trace of the second heading.
+        payload = json.loads(path.read_text())
+        power = payload["switches"][0]["power"]
+        pool = power["pools"][0]
+        del pool["planning_blocked"]
+        pool["allocated"] = 15000
+        power.update(notes=[], partial=False)
+        path.write_text(json.dumps(payload))
+        old = load_poll(path).switches[0].power
+        self.assertTrue(old.partial)
+        self.assertIsNone(headroom(old.pools[0])[0])
+
+    def test_reopened_procurve_brief_source_and_cisco_transition_export(self):
+        from tests.test_power_cisco import PORTS, POLICE
+        from pint_live.poe import PowerSample
+
+        stage, booth = self.poll.switches[1:3]
+        device = Mock()
+        device.send_command.side_effect = [PORTS + "Gi1/0/4 auto power-deny 0 n/a n/a 30",
+                                           POLICE + "gi1/0/4 auto on none n/a n/a 7.5"]
+        stage.power = collect_power("Cisco IOS", device, lambda: False)
+        device.send_command.side_effect = ["Total Available Power : 370 W\nTotal Power Drawn : 210 W",
+                                           "Available: 370 W Used: 280 W Remaining: 90 W"]
+        booth.power = collect_power("HP/Aruba", device, lambda: False)
+        stamp = "2026-12-29T11:45:23+00:00"
+        brief = "show power-over-ethernet brief"
+        booth.power.samples[1] = PowerSample(brief, stamp, "Read")
+        opened = load_poll(save_poll(self.poll, self.folder / "second.json"))
+        book = load_workbook(export(opened, self.folder / "second.xlsx"))
+        row, = [row for row in book["Stage"].iter_rows(min_row=5) if row[0].value == "Gi1/0/4"]
+        self.assertEqual(row[-7].value, "State changed")
+        self.assertIn("First read power-deny", row[-1].value)
+        sheet = book["PoE"]
+        self.assertEqual([sheet[f"{col}5"].value for col in "EFGHL"], [210, None, 90, 90, 280])
+        self.assertIn(brief + " · Read · " + stamp, sheet["N5"].value)
+        self.assertIn("Free from " + brief, sheet["O5"].value)

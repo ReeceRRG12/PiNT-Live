@@ -60,9 +60,10 @@ def _unique(records, data: PowerData):
     unique = {}
     conflicts = set()
     for record in records:
-        if record.name in unique and unique[record.name] != record:
-            conflicts.add(record.name)
-        unique[record.name] = record
+        key = record.name.casefold()
+        if key in unique and unique[key] != record:
+            conflicts.add(key)
+        unique[key] = record
     if conflicts:
         data.gap("Conflicting Cisco PoE rows were omitted.")
     return {key: value for key, value in unique.items() if key not in conflicts}
@@ -118,23 +119,23 @@ def parse(data: PowerData, command: str, output: str) -> bool:
     readings = _unique(ports, data)
     if not data.pools:
         data.pools.extend(budgets.values())
-    existing = {pool.name: pool for pool in data.pools}
+    existing = {pool.name.casefold(): pool for pool in data.pools}
     if budgets and existing != budgets:
         data.gap("Cisco PoE budgets differed between readings. The first budget is shown.")
 
-    by_name = {port.name: port for port in data.ports}
+    by_name = {port.name.casefold(): port for port in data.ports}
     changed = False
-    pool_names = set(existing)
-    for port in readings.values():
+    pool_names = {pool.name for pool in data.pools}
+    for key, port in readings.items():
         port.pool = _pool_name(port.name, pool_names)
-        if port.name not in by_name:
+        first = by_name.get(key)
+        if first is None:
             data.ports.append(port)
-        elif police and by_name[port.name].status == port.status:
-            by_name[port.name].draw = port.draw
-            by_name[port.name].pool = port.pool
+        elif police and first.status == port.status:
+            first.draw = port.draw
+            first.pool = port.pool
         else:
             changed = True
-            first = by_name[port.name]
             first.note = f"First read {first.status}. Second read {port.status}. Allocation is from the first read."
             first.status = "State changed"
             first.denied |= port.denied

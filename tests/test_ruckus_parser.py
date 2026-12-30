@@ -65,8 +65,10 @@ Local port: 1/1/20
   + Chassis ID (locally assigned): "core-2"
   + Port ID (interface name): "Gi1/0/2"
 """), [
-            NeighborEntry("LLDP", "1/1/1", "0200.0000.0001", remote_port="0200.0000.0002"),
-            NeighborEntry("LLDP", "1/1/20", "core-2", remote_port="Gi1/0/2"),
+            NeighborEntry("LLDP", "1/1/1", "0200.0000.0001", remote_port="0200.0000.0002",
+                          port_id="0200.0000.0002", port_source="Port ID (MAC address)"),
+            NeighborEntry("LLDP", "1/1/20", "core-2", remote_port="Gi1/0/2",
+                          port_id="Gi1/0/2", port_source="Port ID (interface name)"),
         ])
 
     def test_neighbours_sharing_a_local_port_keep_their_own_details(self):
@@ -84,8 +86,11 @@ Local port: 1/1/1
   + Port ID (MAC address): 0200.0000.0004
   + System description: "workstation"
 """), [
-            NeighborEntry("LLDP", "1/1/1", "phone", "192.0.2.10", "uplink", capabilities="Telephone"),
+            NeighborEntry("LLDP", "1/1/1", "phone", "192.0.2.10", "uplink", capabilities="Telephone",
+                          port_id="0200.0000.0002", port_source="Port ID (MAC address)",
+                          port_description="uplink", issue="Unverified port description"),
             NeighborEntry("LLDP", "1/1/1", "0200.0000.0003", remote_port="0200.0000.0004",
+                          port_id="0200.0000.0004", port_source="Port ID (MAC address)",
                           platform="workstation"),
         ])
 
@@ -101,8 +106,10 @@ Local port: 1/1/1
   System name: TWO
   Port ID (MAC address): 0200.0000.0012
 """), [
-                    NeighborEntry("LLDP", "1/1/1", "ONE", remote_port="0200.0000.0011"),
-                    NeighborEntry("LLDP", "1/1/1", "TWO", remote_port="0200.0000.0012"),
+                    NeighborEntry("LLDP", "1/1/1", "ONE", remote_port="0200.0000.0011",
+                                  port_id="0200.0000.0011", port_source="Port ID (MAC address)"),
+                    NeighborEntry("LLDP", "1/1/1", "TWO", remote_port="0200.0000.0012",
+                                  port_id="0200.0000.0012", port_source="Port ID (MAC address)"),
                 ])
 
     def test_blank_line_before_management_address_does_not_create_a_neighbour(self):
@@ -130,7 +137,7 @@ Local port: 1/1/21
 """), [
             NeighborEntry("LLDP", "1/1/1", "first"),
             NeighborEntry("LLDP", "1/1/1", "second"),
-            NeighborEntry("LLDP", "1/1/21", "third", remote_port="eth0"),
+            NeighborEntry("LLDP", "1/1/21", "third", remote_port="eth0", port_source="Remote port"),
         ])
 
     def test_fields_without_a_valid_local_port_are_not_assigned_to_the_next_port(self):

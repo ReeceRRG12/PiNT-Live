@@ -185,16 +185,24 @@ def port_rows(switch: ParsedSwitchData, addresses: ArpTable | None = None) -> li
     macs: dict[str, list[MacEntry]] = {}
     for mac in switch.mac_table:
         macs.setdefault(mac.port, []).append(mac)
+    # Import here because topology builds its endpoints from these rows.
+    from collections import Counter
+    from pint_live.av.topology import port_key
+
     neighbours: dict[str, list[NeighborEntry]] = {}
+    entries = switch.ports_and_lags
+    keys = Counter(port_key(entry.port, switch) for entry in entries)
     for neighbour in switch.neighbors:
-        neighbours.setdefault(neighbour.local_port, []).append(neighbour)
+        key = port_key(neighbour.local_port, switch)
+        if key and keys[key] == 1:
+            neighbours.setdefault(key, []).append(neighbour)
     member_of = {port: lag for lag in switch.lags for port in lag.members}
     ports = len(switch.interfaces)
     by_interface = {lag.interface: lag for lag in switch.lags if lag.interface}
     return [
         PortRow(
-            switch, entry, macs.get(entry.port, []), neighbours.get(entry.port, []),
+            switch, entry, macs.get(entry.port, []), neighbours.get(port_key(entry.port, switch), []),
             member_of.get(entry.port), by_interface.get(entry.port) if index >= ports else None, addresses,
         )
-        for index, entry in enumerate(switch.ports_and_lags)
+        for index, entry in enumerate(entries)
     ]

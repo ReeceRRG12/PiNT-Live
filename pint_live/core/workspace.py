@@ -20,8 +20,24 @@ MOST_AT_ONCE = 20
 _STOPPED = "The poll was stopped first"
 
 
+_LOGIN_FIELDS = ("username", "password", "enable_password")
+
+
+class _LoginFields:
+    """Mark edits at the source, including changes later undone before a read."""
+
+    def __setattr__(self, name, value):
+        if name in _LOGIN_FIELDS and value != getattr(self, name, ""):
+            # The revision is unrelated to the field value. Never retain an old password.
+            self.__dict__.setdefault("_revisions", {})[name] = object()
+        super().__setattr__(name, value)
+
+    def _revision(self, name):
+        return getattr(self, "_revisions", {}).get(name)
+
+
 @dataclass
-class Switch:
+class Switch(_LoginFields):
     """A switch to poll. Each blank login field uses the shared value."""
     host: str
     vendor: str = DEFAULT_VENDOR
@@ -42,7 +58,7 @@ def parse_hosts(text: str, existing=()) -> list[str]:
     return hosts
 
 
-class Workspace:
+class Workspace(_LoginFields):
     """What the user has set up, and the poll being shown. Used on one thread only.
 
     Results are kept by row rather than by address, so an address polled twice
@@ -63,8 +79,9 @@ class Workspace:
         self.results: list[ParsedSwitchData] = []
         self.unpolled: list[UnpolledSwitch] = []    # failed or never reached
         self.app_version = __version__              # a saved poll keeps its own
-        self._ssh_rows: dict[str, tuple[str, str, str]] = {}
+        self._ssh_rows: dict[str, tuple] = {}
         self._power_targets: set[tuple[str, str, str]] = set()
+        self._fibre_targets: set[tuple[str, str, str]] = set()
         self.av_vlans: list[str] = []
         self.expect_querier: list[str] = []
         self.opened = False                         # the results came from a file
@@ -122,7 +139,7 @@ class Workspace:
 
     def start(self, *, retry: bool = False, selected: set[str] | None = None,
               av_vlans: tuple[str, ...] = (), expect_querier: tuple[str, ...] = (),
-              power: bool = False) -> list[dict]:
+              power: bool = False, fibre: bool = False) -> list[dict]:
         """Return a job for each switch, which later edits to the list do not change.
 
         A retry keeps the switches that worked. A new poll clears the last one.
@@ -132,16 +149,20 @@ class Workspace:
         if av_vlans and not selected:
             return []  # AV commands require an explicit selection, even outside Qt.
         jobs = []
+        ssh_rows = {}
         for switch in self.to_poll(retry=retry):
             if selected is not None and switch.row_id not in selected:
                 continue
             vendor = VENDORS[switch.vendor]
+            if self.protocol == "SSH":
+                ssh_rows[switch.row_id] = self._ssh_identity(switch)
             jobs.append({
                 "row_id": switch.row_id,
                 "host": switch.host,
                 "vendor": switch.vendor,
                 "av": bool(av_vlans),
                 "power": (switch.row_id, switch.host, switch.vendor) in self._power_targets if retry else power,
+                "fibre": (switch.row_id, switch.host, switch.vendor) in self._fibre_targets if retry else fibre,
                 "device_type": vendor[f"device_type_{self.protocol.lower()}"],
                 "collector": vendor["collector"],
                 "parser": vendor["parser"],
@@ -157,6 +178,9 @@ class Workspace:
             self._power_targets = {
                 (job["row_id"], job["host"], job["vendor"]) for job in jobs if job["power"]
             }
+            self._fibre_targets = {
+                (job["row_id"], job["host"], job["vendor"]) for job in jobs if job["fibre"]
+            }
             self.av_vlans = list(av_vlans)
             self.expect_querier = list(expect_querier)
             self._order = list(self._polled_hosts)
@@ -164,13 +188,16 @@ class Workspace:
             self._unpolled_by_row = {
                 row_id: UnpolledSwitch(host, _STOPPED) for row_id, host in self._polled_hosts.items()
             }
-        for job in jobs:
-            row_id = job["row_id"]
-            if self.protocol == "SSH":
-                self._ssh_rows[row_id] = job["host"], job["vendor"], job["credentials"].username
-            else:
-                self._ssh_rows.pop(row_id, None)
+        for row_id in self._polled_hosts:
+            self._ssh_rows.pop(row_id, None)
+        self._ssh_rows.update(ssh_rows)
         return jobs
+
+    def _ssh_identity(self, row: Switch) -> tuple:
+        # A shared edit only affects rows that use that particular fallback.
+        revisions = tuple((row._revision(key), None if getattr(row, key) else self._revision(key))
+                          for key in _LOGIN_FIELDS)
+        return row.host, row.vendor, revisions
 
     def counter_target(self, result: ParsedSwitchData) -> tuple[SwitchTarget, str] | None:
         """Only reconnect to the matching live SSH row, never to an address from a file."""
@@ -182,7 +209,7 @@ class Workspace:
         row = matches[0]
         login = self.login(row)
         if (self._by_row.get(row.row_id) is not result or not login.username or not login.password
-                or self._ssh_rows.get(row.row_id) != (row.host, row.vendor, login.username)):
+                or self._ssh_rows.get(row.row_id) != self._ssh_identity(row)):
             return None
         return SwitchTarget(row.host, login), VENDORS[row.vendor]["device_type_ssh"]
 
@@ -225,6 +252,7 @@ class Workspace:
             self.stop_counter_check()
         self._show(poll.switches, poll.unpolled, poll.app_version)
         self._power_targets.clear()
+        self._fibre_targets.clear()
         self.av_vlans = poll.av_vlans
         self.expect_querier = poll.expect_querier
         self.opened = True

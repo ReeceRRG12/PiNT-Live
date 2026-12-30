@@ -11,6 +11,8 @@ from openpyxl.utils import get_column_letter
 
 from pint_live.arp    import ArpTable
 from pint_live.counters import COUNTERS
+from pint_live.fibre import NAMES
+from pint_live.fibre_report import fibre_rows
 from pint_live.port_history import readings
 from pint_live.suspect import assess_ports
 from pint_live.av.report import FAULT, OBS, UNKNOWN, analyse
@@ -434,7 +436,7 @@ def _power_columns(data, port_name):
     port = data.power_ports.get(port_name)
     if not port:
         return ["Unknown", None, None, None, None, None, None]
-    return ["Power denied" if port.denied else port.status, port.pool, _in_watts(port.draw),
+    return [port.display_status, port.pool, _in_watts(port.draw),
             _in_watts(port.allocated), _in_watts(port.limit), port.unit, port.note]
 
 
@@ -498,6 +500,52 @@ def _write_diagnostic_sheets(wb, poll, baseline):
                     history.row_dimensions[row].height = 34
     history.auto_filter.ref = f"A2:O{history.max_row}"
     return [ports.title, history.title]
+
+
+def _write_fibre_sheet(wb, poll):
+    ws = wb.create_sheet("Fibre health")
+    _add_summary_link(ws)
+    ws.merge_cells("C1:O1")
+    ws["C1"] = "Blank readings are unknown. Limits use the reading unit. Only reciprocal physical ports are compared."
+    ws["C1"].font = Font(bold=True, color=COLOUR_HEADER)
+    headers = ["Switch", "Address", "Port", "Lane", "Evidence", "Model / type", "Sampled at", "Command",
+               "Metric", "Value", "Unit", "Low alarm", "Low warning", "High warning", "High alarm",
+               "Module flag", "Limit check", "Assessment at sample", "Peer", "Peer address", "Peer port",
+               "Peer time", "Local Tx to peer Rx", "Peer Tx to local Rx", "Pairing", "Model command",
+               "Model sampled at", "Notes"]
+    _set_col_widths(ws, [20, 20, 17, 9, 22, 22, 32, 38, 16, 14, 10, 13, 15, 16, 14, 15, 20,
+                         23, 21, 20, 16, 32, 39, 39, 44, 28, 32, 62])
+    for col, heading in enumerate(headers, 1):
+        _header_style(ws.cell(2, col), heading)
+    ws.freeze_panes = "E3"
+    style = _style(ws, border=BORDER, font=Font(size=10), alignment=Alignment(wrap_text=True, vertical="center"))
+    for item in fibre_rows(poll):
+        o, peer = item.optic, item.peer
+        source = o or item.gap
+        for key, metric in (o.readings.items() if o and o.readings else [("", None)]):
+            check = None
+            if metric:
+                if not metric.comparable:
+                    check = "Calibration differs"
+                elif not metric.ordered:
+                    check = "Inconsistent"
+                else:
+                    check = "Partial" if None in metric.limits else "Complete"
+                    if all(limit is None for limit in metric.limits):
+                        check = "No limits"
+            row = _append_literal_row(ws, [
+                item.switch.hostname, item.switch.host, o.port if o else "", o.lane if o else "",
+                item.state, o.model if o else "", source.timestamp, source.command, NAMES.get(key, ""),
+                metric.value if metric else None, metric.unit if metric else None,
+                *(metric.limits if metric else [None] * 4), metric.indicator if metric else None, check,
+                metric.assessment if metric else None, peer.switch.hostname if peer else "",
+                peer.switch.host if peer else "", peer.port if peer else "", peer.optic.timestamp if peer else "",
+                item.direction(), item.direction(True), item.pairing, o.model_command if o else "",
+                o.model_time if o else "", o.note if o else item.gap.outcome,
+            ], style)
+            ws.row_dimensions[row].height = 48
+    ws.auto_filter.ref = f"A2:AB{ws.max_row}"
+    return ws.title
 
 
 def _write_power_sheet(wb, switches):
@@ -614,6 +662,8 @@ def export(
     if has_power:
         _write_power_sheet(wb, all_data)
     diagnostics = _write_diagnostic_sheets(wb, poll or Poll(all_data), port_baseline)
+    if any(s.fibre.requested for s in all_data):
+        diagnostics.append(_write_fibre_sheet(wb, poll or Poll(all_data)))
     sheet_links: list[dict[str, str | None]] = []
     for data in all_data:
         main_sheet = _write_interfaces_sheet(wb, data, arp_table=arp_table)

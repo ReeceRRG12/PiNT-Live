@@ -6,7 +6,7 @@ on:
       tag:
         description: Release tag to build
         required: true
-        default: v1.5.0
+        default: v1.6.0
       ref:
         description: Branch to build instead, to try the packages before tagging. Never published
         required: false
@@ -31,7 +31,20 @@ env:
   BUILD_PYTHON: "3.12.16"
 
 jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || format('refs/tags/{0}', env.RELEASE_TAG) }}
+          persist-credentials: false
+      - id: resolve
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: source
     name: Build ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -55,7 +68,7 @@ jobs:
       - name: Check out release tag
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || env.RELEASE_TAG }}
+          ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
 
       - name: Set up the previous Python if selected
@@ -138,12 +151,15 @@ jobs:
 
   publish:
     name: Publish verified desktop release
-    needs: build
+    needs: [source, build]
     if: github.event_name == 'push' || (inputs.publish && !inputs.ref)
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Download all native release assets
         uses: actions/download-artifact@v4
         with:
@@ -167,23 +183,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            flags=()
-            if [[ "$RELEASE_TAG" == *-* ]]; then
-              flags+=(--prerelease --latest=false)
-            else
-              flags+=(--prerelease=false --latest=true)
-            fi
-            gh release create "$RELEASE_TAG" --verify-tag --draft \
-              --title "PiNT Live $RELEASE_TAG" --generate-notes "${flags[@]}"
-          fi
-          gh release upload "$RELEASE_TAG" release/* --clobber
-          flags=()
-          if [[ "$RELEASE_TAG" == *-* ]]; then
-            flags+=(--prerelease --latest=false)
-          else
-            flags+=(--prerelease=false --latest=true)
-          fi
-          gh release edit "$RELEASE_TAG" --draft=false "${flags[@]}"
+          BUILD_COMMIT: ${{ needs.source.outputs.commit }}
+        run: python3 -m scripts.publish_release "$RELEASE_TAG" "$BUILD_COMMIT"

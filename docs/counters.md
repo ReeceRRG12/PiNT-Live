@@ -8,7 +8,7 @@ Use **Set expectation** to specify a whole number of Mb/s, a duplex mode or both
 
 ## Read one port or watch a small group
 
-Counter reads are optional. Start from a fresh SSH poll and select one to four physical ports on the same switch. Saved polls are for offline review only.
+Counter reads are optional. Start from a fresh SSH poll and select one to four physical ports on the same switch. Changing the effective username, password or enable password requires a fresh SSH poll before another check on that switch. Saved polls are for offline review only.
 
 - **Read once** collects one set of totals.
 - **Watch 30 s** attempts up to three reads per port, with at least ten seconds between requests for the same port. The 30-second limit includes connection time. A slow response can leave fewer samples.
@@ -22,7 +22,7 @@ Use Shift or Command on Mac, or Shift or Ctrl on Windows, to select several rows
 
 Totals can include events since boot or the last counter clear. A historic CRC count of 24 followed by 24 shows no increase during that interval. A rise from 24 to 29 in ten seconds gives five additional events, or 0.5 events/s. CRC errors can also contribute to input errors. Do not add the two counts.
 
-Only compare consecutive readings for the same port within one run. A falling total could indicate a reset or wrap. PiNT Live withholds the changes and rates for that interval. Missing fields remain unknown. **Port counters** in Excel keeps totals, changes and rates separate. Blank readings mean unknown.
+Only compare consecutive readings for the same port within one run. A falling total could indicate a reset or wrap. Live also checks a reported IOS counter clear time. If a counter disappears between two readings and then falls, the reset could belong to either interval. Live withholds both rates unless another reading establishes which interval changed. PiNT Live withholds the changes and rates for that interval. Missing fields remain unknown. **Port counters** in Excel keeps totals, changes and rates separate. Blank readings mean unknown.
 
 The **Review** filter keeps a rise or reset in the latest check for each port even if the last interval was quiet. The detail panel shows the individual intervals. The **Suspect ports** sheet uses the selected baseline and port expectations at export time. Excel includes the **Port counters** sheet when samples are available. Older releases can open the poll but omit these additions when saving again.
 

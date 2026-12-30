@@ -139,6 +139,19 @@ class HpPortRangeTests(unittest.TestCase):
 
 
 class HpParserTests(unittest.TestCase):
+    def test_ambiguous_mode_does_not_imply_a_regression(self):
+        from pint_live.suspect import assess_ports
+
+        raw = _raw(["A1"], "")
+        baseline = Poll([parse(raw)])
+        for mode in ("100FDx/1000FDx", "100HDx?", "10GigFDunknown"):
+            with self.subTest(mode=mode):
+                self.assertEqual(_split_mode(mode), (mode, ""))
+                sample = _raw(["A1"], "")
+                sample.interfaces_output = sample.interfaces_output.replace("1000FDx", mode)
+                assessment, = assess_ports(Poll([parse(sample)]), baseline)
+                self.assertEqual(assessment.state, "Unmeasured")
+
     def test_multigigabit_speeds_are_not_rounded_down(self):
         for mode, speed in [
             ("100FDx", "100M"), ("1000FDx", "1G"), ("2500FDx", "2.5G"),

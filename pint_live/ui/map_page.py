@@ -13,6 +13,7 @@ from pint_live.models import Poll
 from pint_live.switch_map import Link, Switch, build_map
 from pint_live.ui import icons, theme
 from pint_live.ui.map_canvas import MapCanvas
+from pint_live.ui.fibre import port_fibre
 from pint_live.ui.power import port_power
 from pint_live.ui.widgets import (
     SEMIBOLD, Button, Card, ElidedLabel, EmptyState, Label, SearchField, column, row, rule, tip,
@@ -28,7 +29,7 @@ def _summary(item):
     switch = item.record
     return item.title, "  ·  ".join(filter(None, (
         switch.model, count(len(switch.interfaces), "port") if switch.interfaces else "No port data",
-        "Incomplete" if switch.warnings or switch.av.gaps or switch.power.incomplete else "",
+        "Incomplete" if switch.warnings or switch.av.gaps or switch.power.incomplete or switch.fibre.incomplete else "",
     )))
 
 
@@ -40,7 +41,8 @@ def _search_text(item):
             if node:
                 yield node.title
         for _, report in item.reports:
-            yield from (report.device_id, report.management_ip, report.local_port, report.remote_port)
+            yield from (report.device_id, report.management_ip, report.local_port, report.remote_port,
+                        report.platform, report.capabilities, report.port_id, report.port_description, report.issue)
     else:
         ends = item.ends
     for end in ends:
@@ -60,7 +62,9 @@ def _row(parent, text, data=None):
     return item
 
 
-def _power_detail(item, port):
+def _port_detail(item, port):
+    for label, evidence in port_fibre(port):
+        _row(item, f"{label}  ·  {evidence}", port)
     readings = dict(port_power(port))
     if not readings:
         return
@@ -72,6 +76,14 @@ def _power_detail(item, port):
 
 def _add_end(tree, node: Switch, end: End):
     """Use actual reported state. The inventory may derive a LAG link from its members."""
+    _, issue = node.lookup(end.port)
+    if issue:
+        root = _row(tree, f"{node.label}  /  {end.port}  ·  {issue}")
+        for entry in node.record.ports_and_lags:
+            if node.key(entry.port) == node.key(end.port):
+                _row(root, f"{entry.port}  ·  {entry.link or 'Unknown'}")
+        root.setExpanded(True)
+        return root
     lag = end.rows[0].lag or end.rows[0].member_of
     parent = end.logical if lag else end.rows[0]
     state = lag.link if lag else parent.entry.link
@@ -82,19 +94,23 @@ def _add_end(tree, node: Switch, end: End):
         label += f"  ·  {parent.entry.speed}"
     root = _row(tree, label, parent)
     if lag:
-        ports = {p.entry.port: p for p in end.rows if not p.lag}
+        ports = {node.key(p.entry.port): p for p in end.rows if not p.lag}
         for member in lag.members:
-            port = ports.get(member)
+            _, issue = node.lookup(member)
+            if issue:
+                _row(root, f"{member}  ·  {issue}")
+                continue
+            port = ports.get(node.key(member))
             link = port.entry.link if port else ""
             reported = lag.member_states.get(member)
             detail = link or reported or "Unknown"
             if link and reported and reported != link:
                 detail += f"  ·  LAG reports {reported}"
             child = _row(root, f"{member}  ·  {detail}", port)
-            _power_detail(child, port)
+            _port_detail(child, port)
         root.setExpanded(True)
     else:
-        _power_detail(root, parent)
+        _port_detail(root, parent)
     return root
 
 
@@ -265,8 +281,12 @@ class MapPage(QWidget):
                 _row(self.details, f"Unknown · {choice.record.reason}")
             elif not choice.ends:
                 _row(self.details, "No port inventory available")
+            shown = set()
             for end in choice.ends:
-                _add_end(self.details, choice, end)
+                key = choice.key(end.port)
+                if key not in shown:
+                    _add_end(self.details, choice, end)
+                    shown.add(key)
         else:
             for node, end in ((choice.source, choice.local), (choice.target, choice.remote)):
                 if end:
@@ -278,8 +298,12 @@ class MapPage(QWidget):
             evidence = _row(self.details, count(len(choice.reports), "neighbour report"))
             for sender, report in choice.reports:
                 peer = " ".join(filter(None, (report.device_id, report.management_ip))) or "Unknown"
-                _row(evidence, f"{report.protocol} · {sender.label} {report.local_port or '?'}"
-                               f" → {peer} {report.remote_port or '?'}")
+                details = " · ".join(filter(None, (
+                    report.port_source, f"ID {report.port_id}" if report.port_id else "",
+                    f"Description {report.port_description}" if report.port_description else "",
+                    report.platform, report.capabilities, report.issue)))
+                summary = f"{report.protocol} · {sender.label} {report.local_port or '?'} → {peer} {report.remote_port or '?'}"
+                _row(evidence, f"{summary} · {details}" if details else summary)
             evidence.setExpanded(True)
         # Cocoa accessibility queries the visible row count on selection.
         # Finish Qt's pending tree layout before announcing the first row.

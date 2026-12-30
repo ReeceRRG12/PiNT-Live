@@ -170,6 +170,22 @@ class MapTests(WindowCase):
         self.assertFalse(link.target.unknown)
         self.assertEqual(len(self.canvas.scene().items()), 3)
 
+    def test_conflicting_inventory_shows_both_states_without_navigation(self):
+        booth = sample().switches[2]
+        booth.interfaces[1].port = "A1"
+        booth.interfaces[1].link = "Down"
+        self.show_map(booth)
+        top = self.page.details.topLevelItem(0)
+        self.assertIn("Ambiguous port", top.text(0))
+        self.assertIn("Up", top.child(0).text(0))
+        self.assertIn("Down", top.child(1).text(0))
+        for item in (top, top.child(0), top.child(1)):
+            self.page.details.setCurrentItem(item)
+            self.assertFalse(self.page.results_button.isEnabled())
+        with patch.object(self.window.results.table, "select") as select:
+            self.window.results.show_port(booth, "A1")
+            select.assert_not_called()
+
     def test_ambiguous_name_no_line_and_ports_still_accessible(self):
         self.show_map(parsed(neighbors=[NeighborEntry("LLDP", "1/1/1", "Edge", "", "2")]),
                       parsed("192.0.2.2", "Edge", ports=("2",)), parsed("192.0.2.3", "Edge", ports=("2",)))

@@ -63,6 +63,7 @@ class CounterWatchTests(unittest.TestCase):
     def test_one_approved_session_and_no_more_reads_on_refusal_or_timeout(self):
         for reply, status in [
             ("% Authorization failed", "refused"),
+            (_SAMPLE.replace("1/0/1", "1/0/2") + "\nCommand not permitted", "refused"),
             ("--More--", "unavailable"),
             ("Invalid command", "unsupported"),
             (TimeoutError("private-login"), "error"),

@@ -33,12 +33,15 @@ class Reading:
     deltas: dict[str, int] = field(default_factory=dict)
 
     run_number: int = 1
+    reset_across_gap: bool = False
 
     def comparison(self, key: str) -> str:
         if self.sample.status != "ok":
             return self.change
         if getattr(self.sample, key) is None:
             return "Unavailable"
+        if self.reset_across_gap:
+            return "Reset or wrap across a gap"
         if key in self.deltas:
             return "Increasing" if self.deltas[key] else "No increase"
         return "Totals only" if self.deltas else self.change
@@ -47,6 +50,17 @@ class Reading:
         if self.seconds and key in self.deltas:
             return self.deltas[key] / self.seconds
         return None
+
+
+def _discontinuity(previous, current, seconds):
+    """Use clear evidence even if busy counters already exceed the earlier totals."""
+    old, new = previous.clear_age_seconds, current.clear_age_seconds
+    if isinstance(new, int) and (new < seconds or old == "never" or (isinstance(old, int) and new < old)):
+        return True
+    if new == "never" and isinstance(old, int):
+        return True
+    return any(getattr(previous, key) is not None and getattr(current, key) is not None
+               and getattr(current, key) < getattr(previous, key) for key in COUNTERS)
 
 
 def compare_sample(previous: CounterSample | None, current: CounterSample) -> Reading:
@@ -65,13 +79,13 @@ def compare_sample(previous: CounterSample | None, current: CounterSample) -> Re
     seconds = (now - then).total_seconds()
     if not 0 < seconds <= 30:
         return Reading(current, "Check times")
+    if _discontinuity(previous, current, seconds):
+        return Reading(current, "Reset or wrap")
     deltas = {}
     for key in COUNTERS:
         old, new = getattr(previous, key), getattr(current, key)
         if old is None or new is None:
             continue
-        if new < old:
-            return Reading(current, "Reset or wrap")
         deltas[key] = new - old
     if not deltas:
         return Reading(current, "Not comparable")
@@ -80,12 +94,37 @@ def compare_sample(previous: CounterSample | None, current: CounterSample) -> Re
 
 def readings(run: CounterRun, number: int = 1):
     """Never bridge missing values, a refusal, a different port or another watch."""
-    previous = {}
+    points = []
+    ports = {}
     for sample in run.samples:
-        point = compare_sample(previous.get(sample.port), sample)
+        prior = ports.setdefault(sample.port, [])
+        point = compare_sample(prior[-1].sample if prior else None, sample)
         point.run_number = number
-        yield point
-        previous[sample.port] = sample
+        # At most three samples per port. If a field vanished in the middle,
+        # a later decrease can invalidate either interval. Withhold both rates
+        # unless an adjacent pair already locates the reset.
+        if len(prior) == 2:
+            first, middle = prior
+            if _gap_reset(first.sample, middle, point):
+                for affected in (middle, point):
+                    affected.change = "Reset or wrap"
+                    affected.reset_across_gap = True
+                    affected.seconds = None
+                    affected.deltas.clear()
+        points.append(point)
+        prior.append(point)
+    yield from points
+
+
+def _gap_reset(first, middle, last):
+    if "Reset or wrap" in (middle.change, last.change):
+        return False
+    second, third = middle.sample, last.sample
+    if any(s.status != "ok" or s.command != first.command or s.unit != first.unit for s in (first, second, third)):
+        return False
+    a, b, c = (datetime.fromisoformat(s.timestamp) for s in (first, second, third))
+    seconds = (c - a).total_seconds()
+    return a < b < c and seconds <= 30 and _discontinuity(first, third, seconds)
 
 
 def latest_changes(history: list[Reading]) -> set[str]:

@@ -290,9 +290,12 @@ def _lldp(data: ParsedSwitchData, output: str, ports: dict[str, str], evidence: 
                 continue
             if (not port or "..." in remote or "..." in device or
                     not re.fullmatch(r"[\w./:-]{1,64}", remote) or not re.fullmatch(r"[\w.-][\w. -]{0,127}", device)):
+                if port:
+                    data.neighbors.append(NeighborEntry("LLDP", port, issue="Incomplete neighbour report"))
                 unread = True
                 continue
-            data.neighbors.append(NeighborEntry("LLDP", port, device_id=device, remote_port=remote))
+            data.neighbors.append(NeighborEntry("LLDP", port, device_id=device, remote_port=remote,
+                                                port_source="Port ID"))
     if output and (not columns or unread):
         evidence.gaps.append("show lldp info remote-device has unreadable or incomplete neighbours")
 

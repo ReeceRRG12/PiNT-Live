@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from pint_live.av.topology import DeviceIndex, End, grouped_ports, name, port_key
+from pint_live.av.topology import DeviceIndex, End, grouped_ports, name, port_index, port_key
 from pint_live.models import NeighborEntry, ParsedSwitchData, Poll, UnpolledSwitch
 
 
@@ -20,23 +21,13 @@ class Switch:
         if isinstance(self.record, UnpolledSwitch):
             return
         self.ends = grouped_ports(self.record)
-        for end in self.ends:
-            # A bundled port may appear only in the membership list. Keep it
-            # with the bundle without manufacturing an interface status row.
-            lag = end.rows[0].lag or end.rows[0].member_of
-            members = lag.members if lag else []
-            for port in [end.port, *(r.entry.port for r in end.rows), *members]:
-                key = port_key(port)
-                if key and self._ports.setdefault(key, end) is not end:
-                    self._ports[key] = None
+        self._ports = port_index(self.record, self.ends)
 
-        # Conflicting exact rows can also be present in older poll files.
-        for key, total in Counter(port_key(p.port) for p in self.record.interfaces).items():
-            if total > 1:
-                self._ports[key] = None
+    def key(self, port: str) -> str:
+        return port_key(port, None if self.unknown else self.record)
 
     def lookup(self, port: str) -> tuple[End | None, str]:
-        key = port_key(port)
+        key = self.key(port)
         if not key or key not in self._ports:
             return None, "Unknown port"
         end = self._ports[key]
@@ -68,6 +59,7 @@ class Link:
     remote: End | None
     issue: str
     reports: list[tuple[Switch, NeighborEntry]] = field(default_factory=list)
+    shared: bool = False
 
     @property
     def drawable(self):
@@ -79,9 +71,13 @@ class Link:
     def status(self):
         if self.issue:
             return self.issue
+        if self.shared:
+            return "Shared port · conflicting reports"
         # Two members advertised in opposite directions do not validate
         # each other. A port-channel report can only confirm the parent.
-        pairs = {(sender, port_key(n.local_port), port_key(n.remote_port)) for sender, n in self.reports}
+        pairs = {(sender, sender.key(n.local_port),
+                  (self.target if sender is self.source else self.source).key(n.remote_port))
+                 for sender, n in self.reports}
         paired = [
             (self.target if sender is self.source else self.source, far, near) in pairs
             for sender, near, far in pairs
@@ -119,6 +115,9 @@ def build_map(poll: Poll) -> SwitchMap:
     links = {}
     seen = set()
     destinations = defaultdict(set)
+    outgoing = defaultdict(set)
+    unresolved = set()
+    legacy = re.match(r"^1\.[0-5]\.", poll.app_version)
     for index, record in enumerate(poll.switches):
         source = switches[index]
         for report in record.neighbors:
@@ -126,36 +125,54 @@ def build_map(poll: Poll) -> SwitchMap:
             matches, issue = devices.resolve(report)
             target = switches[next(iter(matches))] if len(matches) == 1 else None
             remote = None
-            if target is source:
+            if report.issue:
+                issue = report.issue
+            elif target is source:
                 target, issue = None, "Self report"
             elif target and target.unknown:
                 issue = "One-sided · peer unknown"
             elif target:
                 remote, issue = target.lookup(report.remote_port)
             issue = issue or local_issue
+            far = target.key(report.remote_port) if target else port_key(report.remote_port)
             if local and remote:
                 key = frozenset((local, remote))
             else:
                 identity = target or (report.device_id.casefold(), report.management_ip.casefold())
-                key = (source, local or port_key(report.local_port), identity, port_key(report.remote_port))
+                key = (source, local or source.key(report.local_port), identity, far, issue)
             if key not in links:
                 links[key] = Link(source, local, target, remote, issue)
             link = links[key]
-            physical = (source, port_key(report.local_port))
-            signature = (link, physical, port_key(report.remote_port), report.protocol.casefold(),
-                         report.device_id.casefold(), report.management_ip.casefold())
-            if signature not in seen:
-                link.reports.append((source, report))
-                seen.add(signature)
-                if local and remote:
-                    destinations[physical].add(link)
-                    destinations[target, port_key(report.remote_port)].add(link)
+            physical = source, source.key(report.local_port)
+            signature = (link, physical, far, report.protocol.casefold(), report.device_id.casefold(),
+                         report.management_ip.casefold(), report.platform, report.capabilities,
+                         report.port_id, report.port_source, report.port_description, report.issue)
+            if signature in seen:
+                continue
+            link.reports.append((source, report))
+            seen.add(signature)
+            if local and remote:
+                if (legacy and not report.port_source and report.protocol == "LLDP"
+                        and re.fullmatch(r"[0-9]+/[0-9]+(?:/[0-9]+)?", report.local_port)):
+                    # Older FastIron reports may have substituted a description
+                    # for a port ID. Keep the sighting visible with a warning.
+                    link.issue = "Unverified legacy port source"
+                opposite = target, far
+                destinations[physical].add(link)
+                destinations[opposite].add(link)
+                outgoing[physical].add(opposite)
+            elif report.issue:
+                unresolved.add(physical)
 
-    # Several neighbours can advertise on a shared port. Do not present
-    # competing one-sided claims as separate confirmed point-to-point cables.
-    for claims in destinations.values():
-        if len(claims) > 1:
-            for link in claims:
+    # Do not treat two physical claims on the same socket as two confirmed
+    # cables. Count the advertised members separately inside a logical LAG.
+    for port, links_at_port in destinations.items():
+        reciprocal = {peer for peer in outgoing[port] if port in outgoing.get(peer, ())}
+        if len(reciprocal) > 1 or port in unresolved:
+            for link in links_at_port:
+                link.shared = True
+        elif len(links_at_port) > 1:
+            for link in links_at_port:
                 if link.status == "One-sided":
                     link.issue = "Shared port · one-sided"
     return SwitchMap(switches, sorted(links.values(), key=lambda link: (

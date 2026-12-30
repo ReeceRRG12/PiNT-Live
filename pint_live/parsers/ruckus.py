@@ -382,16 +382,17 @@ def _neighbor_key(label: str) -> Optional[str]:
         return "neighbor"
     if key == "system name":
         return "system_name"
-    # A typed ID such as "Port ID (MAC address)" fills a gap when the
-    # neighbour has not advertised a more useful name or description.
+    # An interface ID and a configurable description are distinct evidence.
     if key == "chassis id" or (key.startswith("chassis id ") and "(" in label):
         return "chassis_id"
+    if key == "port description":
+        return "port_description"
     if key.startswith("port id ") and "(" in label:
         return "port_id"
     if key in {"device id", "device identifier"}:
         return "device_id"
     if key in {
-        "port id", "port identifier", "port description", "remote port",
+        "port id", "port identifier", "remote port",
         "remote interface", "interface",
     }:
         return "remote_port"
@@ -428,12 +429,28 @@ def _parse_neighbors(output: str, protocol: str, data: ParsedSwitchData) -> None
     def flush() -> None:
         if not current:
             return
+        typed = current.get("port_id", "")
+        description = current.get("port_description", "")
+        source = current.get("port_source", "")
+        explicit = current.get("remote_port", "")
+        # A MAC or local ID is not an interface name. Keep its descriptive
+        # label visible without letting it establish a physical connection.
+        if source == "Port ID (interface name)":
+            remote, issue = typed, ""
+        elif explicit:
+            remote, source, issue = explicit, "Remote port", ""
+        else:
+            remote = description or typed
+            issue = "Unverified port description" if description else ""
+            if description and not typed:
+                source = "Port description"
         data.neighbors.append(NeighborEntry(
             protocol=protocol,
             local_port=local_port,
             device_id=current.get("system_name") or current.get("device_id") or current.get("chassis_id", ""),
             management_ip=_clean_neighbor_ip(current.get("management_ip", "")),
-            remote_port=current.get("remote_port") or current.get("port_id", ""),
+            remote_port=remote,
+            port_id=typed, port_source=source, port_description=description, issue=issue,
             platform=current.get("platform", ""),
             capabilities=current.get("capabilities", ""),
         ))
@@ -462,6 +479,11 @@ def _parse_neighbors(output: str, protocol: str, data: ParsedSwitchData) -> None
             # where an IPv4 value should replace an earlier subtype line.
             if key not in current or key == "management_ip":
                 current[key] = value
+                if key == "port_id":
+                    kind = re.sub(r"[^a-z0-9]+", " ", label.lower()).strip()
+                    current["port_source"] = ("Port ID (interface name)" if kind == "port id interface name"
+                                              else "Port ID (MAC address)" if kind == "port id mac address"
+                                              else "Other port ID")
     flush()
 
 

@@ -127,3 +127,18 @@ Totals: 4.9""")
         self.assertIsNone(data.pools[0].draw)
         self.assertEqual(data.ports[0].draw, 8200)
         self.assertTrue(data.notes)
+
+    def test_case_only_changes_preserve_one_port_and_state_transition(self):
+        data = _read(PORTS + "Gi1/0/1 auto on 15 Phone 3 30\nGi1/0/2 auto power-deny 0 n/a n/a 30",
+                     POLICE + "gi1/0/1 auto on none n/a n/a 8.2\ngi1/0/2 auto on none n/a n/a 7")
+        first, second = data.ports
+        self.assertEqual((first.name, first.allocated, first.draw), ("Gi1/0/1", 15000, 8200))
+        self.assertEqual(second.display_status, "State changed")
+        self.assertIn("First read power-deny. Second read on.", second.note)
+        self.assertIn("Gi1/0/2", data.denied)
+        self.assertTrue(data.partial)
+
+    def test_conflicting_case_variants_in_one_table_stay_unresolved(self):
+        data = _read(PORTS + "Gi1/0/1 auto on 15 Phone 3 30\ngi1/0/1 auto off 0 n/a n/a 30")
+        self.assertFalse(data.ports)
+        self.assertTrue(data.partial)

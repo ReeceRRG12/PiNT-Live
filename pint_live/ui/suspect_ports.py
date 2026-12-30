@@ -33,8 +33,8 @@ class Expectation(Form):
         self.speed.setMaxLength(10)
         self.duplex = Select(["Any", "Full", "Half"], "Any", "Expected duplex")
         switch = item.switch
-        self.key = port_key(item.interface.port)
-        old = [e for e in switch.expectations if port_key(e.port) == self.key]
+        self.key = port_key(item.interface.port, item.switch)
+        old = [e for e in switch.expectations if port_key(e.port, switch) == self.key]
         if len(old) == 1:
             if old[0].speed_mbps:
                 self.speed.setText(str(old[0].speed_mbps))
@@ -78,6 +78,9 @@ def _detail(item, history):
         sample = point.sample
         when = sample.timestamp.replace("T", " ")
         evidence = [("Command", sample.command), ("Time", when)]
+        if sample.clear_age_seconds is not None:
+            age = sample.clear_age_seconds
+            evidence.append(("Last clear", "Never" if age == "never" else f"{age:,} s ago"))
         if point.seconds:
             evidence.append(("Interval", f"{point.seconds:g} s"))
         for key, label in COUNTERS.items():
@@ -91,7 +94,9 @@ def _detail(item, history):
         missing = [label for key, label in COUNTERS.items() if getattr(sample, key) is None]
         if missing:
             evidence.append(("Unavailable", ", ".join(missing)))
-        if point.change == "Reset or wrap":
+        if point.reset_across_gap:
+            evidence.append(("Check", "A counter fell across a gap. The reset interval is uncertain."))
+        elif point.change == "Reset or wrap":
             evidence.append(("Check", "Look for a restart or counter clear. No change calculated."))
         elif point.change == "Increasing":
             evidence.append(("Check", "Compare both ends and check cabling and queue load."))
@@ -158,7 +163,7 @@ class SuspectPorts(Form):
 
     def _assess(self):
         self.items = assess_ports(self.space.poll, self.space.port_baseline)
-        self.unique = Counter((id(i.switch), port_key(i.interface.port)) for i in self.items)
+        self.unique = Counter((id(i.switch), port_key(i.interface.port, i.switch)) for i in self.items)
         self.clear.setVisible(self.space.port_baseline is not None)
         self._refresh()
 
@@ -167,16 +172,16 @@ class SuspectPorts(Form):
         for switch in self.site:
             for number, run in enumerate(switch.counter_runs, 1):
                 for point in readings(run, number):
-                    self.history.setdefault((id(switch), point.sample.port), []).append(point)
+                    self.history.setdefault((id(switch), port_key(point.sample.port, switch)), []).append(point)
         self._filter()
 
     def _history(self, item):
         if not self._unique(item):
             return []
-        return self.history.get((id(item.switch), item.interface.port), [])
+        return self.history.get((id(item.switch), port_key(item.interface.port, item.switch)), [])
 
     def _unique(self, item):
-        key = port_key(item.interface.port)
+        key = port_key(item.interface.port, item.switch)
         return bool(key and self.unique[id(item.switch), key] == 1)
 
     def _cells(self, item):
@@ -253,7 +258,7 @@ class SuspectPorts(Form):
         form = Expectation(self.window(), item)
         replacement = form.run(form.speed)
         if replacement is not None and self.site is self.space.results:
-            keep = [e for e in item.switch.expectations if port_key(e.port) != form.key]
+            keep = [e for e in item.switch.expectations if port_key(e.port, item.switch) != form.key]
             item.switch.expectations = keep + replacement
             self.space.unsaved = self.space.at_risk = True
             self._assess()

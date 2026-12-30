@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from ipaddress import ip_address
@@ -20,9 +20,21 @@ def name(switch: ParsedSwitchData) -> str:
     return switch.host
 
 
-def port_key(port: str) -> str:
+def port_key(port: str, switch: ParsedSwitchData | None = None) -> str:
+    """Use the target's naming convention, including on received reports."""
     port = re.sub(r"\s+", "", port)
-    port = re.sub(r"^(?:ethernet|ethe|eth|e)(?=\d+/\d+(?:/\d+)?$)", "", port, flags=re.I)
+    if match := re.fullmatch(r"(ethernet|ethe|eth|et|e)(\d+/\d+(?:/\d+)?)", port, re.I):
+        prefix, number = match[1].lower(), match[2]
+        if prefix == "et":
+            return "et" + number
+        if prefix == "ethernet":
+            # A FastIron Ethernet 1/1/1 is numbered 1/1/1, while IOS uses
+            # Et1/1/1. Ordinary polls may have no recorded AV vendor.
+            vendor = switch.av.vendor if switch else ""
+            if vendor == "Cisco IOS" or (not vendor and (not switch or any(
+                    re.match(r"(?i)^et(?:hernet)?\d", row.port) for row in switch.interfaces))):
+                return "et" + number
+        return number
     return _normalize_port(port).casefold()
 
 
@@ -158,6 +170,7 @@ class DeviceIndex:
     def __init__(self, switches: list[ParsedSwitchData], unpolled: Sequence[UnpolledSwitch] = ()):
         self.devices = defaultdict(set)
         self.short_names = defaultdict(set)
+        self.qualified = defaultdict(set)
         self.hosts = []
         for index, switch in enumerate([*switches, *unpolled]):
             self.hosts.append(switch.host)
@@ -165,7 +178,10 @@ class DeviceIndex:
                 if value:
                     self.devices[_identity(value)].add(index)
                     if not _is_address(value):
-                        self.short_names[_identity(value).partition(".")[0]].add(index)
+                        short, dot, _ = _identity(value).partition(".")
+                        self.short_names[short].add(index)
+                        if dot:
+                            self.qualified[short].add(index)
 
     def resolve(self, neighbour: NeighborEntry) -> tuple[set[int], str]:
         device = _identity(neighbour.device_id)
@@ -175,7 +191,12 @@ class DeviceIndex:
             if "." not in device:
                 names = self.short_names.get(device, set())
             elif not names:
-                names = self.devices.get(device.partition(".")[0], set())
+                short = device.partition(".")[0]
+                names = self.devices.get(short, set())
+                if names and self.qualified.get(short):
+                    # An advertised FQDN cannot fall back to an alias of a
+                    # different qualified switch, even if it has a short name.
+                    return set(), "Conflicting identity"
         address = _identity(neighbour.management_ip)
         addresses = self.devices.get(address, set())
         matches = names & addresses if names and addresses else names or addresses
@@ -201,32 +222,62 @@ def grouped_ports(switch: ParsedSwitchData) -> list[End]:
     return list(bundles.values())
 
 
+def port_index(switch: ParsedSwitchData, ends: list[End]) -> dict[str, End | None]:
+    """A shared ambiguity check for inventory rows, aliases and LAG members."""
+    ports = {}
+    for end in ends:
+        lag = end.rows[0].lag or end.rows[0].member_of
+        members = lag.members if lag else []
+        for port in [end.port, *(r.entry.port for r in end.rows), *members]:
+            key = port_key(port, switch)
+            if key and ports.setdefault(key, end) is not end:
+                ports[key] = None
+    for key, total in Counter(port_key(p.port, switch) for p in switch.ports_and_lags).items():
+        if total > 1:
+            ports[key] = None
+    return ports
+
+
 def topology(switches: list[ParsedSwitchData]) -> list[End]:
     devices = DeviceIndex(switches)
     ends = []
-    ports = {}
-    for index, switch in enumerate(switches):
-        for end in grouped_ports(switch):
-            ends.append(end)
-            for row in end.rows:
-                ports[index, port_key(row.entry.port)] = end
-            ports[index, port_key(end.port)] = end
+    ports = []
+    for switch in switches:
+        grouped = grouped_ports(switch)
+        ends.extend(grouped)
+        ports.append(port_index(switch, grouped))
 
+    claims = defaultdict(set)
+    candidates = []
     for index, switch in enumerate(switches):
         for neighbour in switch.neighbors:
-            local = ports.get((index, port_key(neighbour.local_port)))
+            near = index, port_key(neighbour.local_port, switch)
+            local = ports[index].get(near[1])
             if not local:
                 continue
             matches, _ = devices.resolve(neighbour)
             if re.search(r"\b(?:bridge|switch|router|[BSR])\b", neighbour.capabilities, re.I) or matches:
                 local.bridge = True
                 local.protocols.add(neighbour.protocol)
-            if len(matches) != 1 or index in matches:
+            if neighbour.issue or len(matches) != 1 or index in matches:
+                claims[near].add(None)
                 continue
-            other = ports.get((next(iter(matches)), port_key(neighbour.remote_port)))
-            if other is not None:
-                local.peers.add(other)
-                other.peers.add(local)
-                other.protocols.add(neighbour.protocol)
+            target = next(iter(matches))
+            far = target, port_key(neighbour.remote_port, switches[target])
+            other = ports[target].get(far[1])
+            if other is None:
+                claims[near].add(None)
+                continue
+            claims[near].add(far)
+            claims[far].add(near)
+            candidates.append((near, far, local, other, neighbour.protocol))
+
+    # Preserve the bridge observation but withhold a particular peer when
+    # reports disagree about a physical socket. LAG members remain distinct.
+    for near, far, local, other, protocol in candidates:
+        if len(claims[near]) == len(claims[far]) == 1:
+            local.peers.add(other)
+            other.peers.add(local)
+            other.protocols.add(protocol)
 
     return ends

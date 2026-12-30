@@ -43,6 +43,7 @@ class PowerPool:
     used: int | None = None
     failover: int | None = None
     note: str = ""
+    planning_blocked: bool = False
 
     def __post_init__(self):
         _check_numbers(self.budget, self.allocated, self.draw, self.free, self.used, self.failover)
@@ -62,6 +63,12 @@ class PowerPort:
 
     def __post_init__(self):
         _check_numbers(self.allocated, self.draw, self.limit)
+
+    @property
+    def display_status(self) -> str:
+        if self.denied and self.status != "State changed":
+            return "Power denied"
+        return self.status
 
 
 @dataclass
@@ -87,6 +94,16 @@ class PowerData:
     def __post_init__(self):
         if self.storage_unit != "mW":
             raise ValueError("Unsupported PoE storage unit")
+        # Older polls retained a FastIron module subtotal without its table headings.
+        if any(sample.command == "show inline power" for sample in self.samples):
+            for pool in self.pools:
+                self.check_fastiron_balance(pool)
+
+    def check_fastiron_balance(self, pool: PowerPool) -> None:
+        if (pool.budget is not None and pool.allocated is not None and pool.free is not None
+                and pool.budget - pool.allocated > pool.free):
+            pool.planning_blocked = True
+            self.gap(f"{pool.name} allocation leaves more than FastIron reports free. Check the power scope.")
 
     def gap(self, message: str) -> None:
         self.partial = True
@@ -116,6 +133,8 @@ class PowerData:
 
 def headroom(pool: PowerPool, loss: bool = False) -> tuple[int | None, str]:
     """Use one reported pool. Draw is never a reservation or an extra deduction."""
+    if pool.planning_blocked:
+        return None, "Power readings conflict or the allocation scope is incomplete."
     if loss:
         if (not pool.failover or not pool.budget or pool.failover > pool.budget
                 or pool.allocated is None):

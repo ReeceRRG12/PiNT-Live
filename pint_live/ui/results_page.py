@@ -10,9 +10,11 @@ from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QWidget
 from pint_live.arp import normalise_mac
 from pint_live.av.report import FAULT, analyse
 from pint_live.ui.av import AvFindings
+from pint_live.ui.fibre import FibreHealth, port_fibre
 from pint_live.ui.power import PowerPlan, port_power
 from pint_live.models import LagEntry, ParsedSwitchData
 from pint_live.port_rows import DISABLED, DOWN, UP, PortRow, link_state, port_rows
+from pint_live.switch_map import Switch
 from pint_live.ui import theme
 from pint_live.ui.suspect_ports import SuspectPorts
 from pint_live.ui.table import Cell, Column, Group, Table
@@ -155,6 +157,8 @@ def port_details(port: PortRow, query: str, most: int = 200) -> list:
     ])]
     if power := port_power(port):
         parts.append(section("Power over Ethernet", facts(power)))
+    if fibre := port_fibre(port):
+        parts.append(section("Fibre health", facts(fibre)))
     lag = port.lag or port.member_of
     if lag is not None:
         members = [f"{name} ({lag.member_states[name]})" if name in lag.member_states else name for name in lag.members]
@@ -168,7 +172,9 @@ def port_details(port: PortRow, query: str, most: int = 200) -> list:
         parts.append(section(f"Neighbour, from {neighbour.protocol}", facts([
             ("Device", neighbour.device_id), ("Address", neighbour.management_ip),
             ("Its port", neighbour.remote_port), ("Platform", neighbour.platform),
-            ("Role", neighbour.capabilities),
+            ("Role", neighbour.capabilities), ("Port source", neighbour.port_source),
+            ("Port ID", neighbour.port_id), ("Port description", neighbour.port_description),
+            ("Evidence", neighbour.issue),
         ])))
     if port.macs:
         devices = column(spacing=10)
@@ -258,7 +264,10 @@ class ResultsPage(QWidget):
         self.av_button = Button("AV findings", on_click=self._show_av)
         self.power_button = Button("PoE headroom", on_click=self._show_power)
         self.suspect_button = Button("Suspect ports", on_click=self._show_suspects)
-        footer = row(self._shown, self.suspect_button, self.power_button, self.av_button, margins=(14, 7, 14, 8))
+        self.fibre_button = Button("Fibre health", on_click=self._show_fibre)
+        self.fibre_button.setAccessibleName("Fibre health")
+        footer = row(self._shown, self.suspect_button, self.fibre_button, self.power_button, self.av_button,
+                     margins=(14, 7, 14, 8))
         footer.setStretch(0, 1)
         frame = Card(column(self._stack, rule(), footer, spacing=0, margins=(1, 1, 1, 0)))
         body = row(frame, self.details, spacing=12)
@@ -299,7 +308,8 @@ class ResultsPage(QWidget):
         states = [link_state(entry.link) for entry in ports]
         up, down, disabled = (states.count(state) for state in (UP, DOWN, DISABLED))
         self.stats["switches"].number.setText(f"{len(switches):,}")
-        incomplete = sum(bool(switch.warnings or switch.av.gaps or switch.power.incomplete) for switch in switches)
+        incomplete = sum(bool(switch.warnings or switch.av.gaps or switch.power.incomplete or switch.fibre.incomplete)
+                         for switch in switches)
         self.stats["switches"].note.setText(f"{incomplete} incomplete" if incomplete else "")
         self.stats["switches"].note.set_tone("warning")
         self.stats["ports"].number.setText(f"{len(ports):,}")
@@ -317,6 +327,7 @@ class ResultsPage(QWidget):
         self.table.keep_closed(id(switch) for switch in switches)
         self.addresses_button.setAccessibleName(
             "Address data" if space.addresses is None else count(len(space.addresses), "address", "addresses"))
+        self.fibre_button.setVisible(any(s.fibre.requested for s in switches))
         self.power_button.setVisible(any(s.power.requested for s in switches))
         self.av_button.setVisible(bool(switches and space.av_vlans))
         self.findings = []
@@ -332,13 +343,17 @@ class ResultsPage(QWidget):
 
     def show_port(self, switch: ParsedSwitchData, port: str) -> None:
         """Open the actual Results row, even after a filter, collapse or address import."""
+        node = Switch(switch)
+        _, issue = node.lookup(port)
+        if issue:
+            return
         self.clear_filters()
         for group in self.table.groups:
             if group.item is switch:
                 if not self.table.is_open(group):
                     self.table.toggle(group)
                 for row in group.rows:
-                    if row.entry.port == port:
+                    if node.key(row.entry.port) == node.key(port):
                         self.table.select(row)
                         return
 
@@ -346,6 +361,12 @@ class ResultsPage(QWidget):
         form = SuspectPorts(self.window())
         form.run(form.table)
         self.window()._show_state()
+
+    def _show_fibre(self):
+        form = FibreHealth(self.window(), self._space.poll)
+        chosen = form.run(form.table)
+        if chosen and chosen is not True:
+            self.show_port(chosen.switch, chosen.port)
 
     def _show_power(self):
         form = PowerPlan(self.window(), self._space.results)
@@ -357,13 +378,18 @@ class ResultsPage(QWidget):
 
     def _fit_tools(self) -> None:
         """Keep actions readable beside the port panel in a narrow window."""
-        tight = self.width() < 1000 and not self.details.isHidden() and not self.av_button.isHidden()
+        narrow = self.width() < 1100 and not self.details.isHidden()
+        tight = narrow and (not self.av_button.isHidden() or not self.fibre_button.isHidden())
+        self.fibre_button.setText("Fibre" if tight else "Fibre health")
+        self.fibre_button.set_tip("Fibre health" if tight else "")
         self.power_button.setText("PoE" if tight else "PoE headroom")
         self.power_button.set_tip("PoE headroom" if tight else "")
         full = self.av_button.accessibleName()
         if full:
-            compact = self.width() < 1000 and not self.details.isHidden() and not self.power_button.isHidden()
-            self.av_button.setText("AV findings" if compact else full)
+            compact = narrow and (not self.power_button.isHidden() or not self.fibre_button.isHidden())
+            all_tools = not self.power_button.isHidden() and not self.fibre_button.isHidden()
+            short = "AV" if all_tools else "AV findings"
+            self.av_button.setText(short if compact else full)
             self.av_button.set_tip(full if compact else "")
         text = self.addresses_button.accessibleName() if self.width() >= 900 else ""
         if text != self.addresses_button.text():

@@ -52,10 +52,16 @@ def _section(data: PowerData, lines: list[str], stacked: bool):
     totals, grand = [], []
     header = unit = ""
     incomplete = False
+    tables = 0
+    start = 0
     for line in lines[1:]:
         if module := re.match(r"([0-9]{1,3}/[0-9]{1,3})/", line):
             modules.add(module[1])
         if line.lower().startswith("port admin"):
+            if tables and len(ports) == start:
+                incomplete = True
+            tables += 1
+            start = len(ports)
             match = _TABLE.match(line)
             header = _unit(match[1]) if match else ""
             unit = ""
@@ -77,6 +83,8 @@ def _section(data: PowerData, lines: list[str], stacked: bool):
                 grand.append((None, None, unit))
             elif line.lower().startswith("total"):
                 totals.append((None, None, unit))
+    if tables and len(ports) == start:
+        incomplete = True
     if incomplete:
         data.gap("Some FastIron power rows or column headings could not be read.")
 
@@ -85,15 +93,19 @@ def _section(data: PowerData, lines: list[str], stacked: bool):
     # When capacities repeat, never apply a device-wide total to the last unit.
     device_total = bool(grand) and not stacked
     summary = grand if device_total else totals
-    if len(summary) == 1 and (device_total or len(modules) <= 1):
+    single_module = tables == 1 and len(modules) == 1 and not incomplete
+    valid_aggregate = device_total and (not incomplete or grand[0][1] is not None)
+    if len(summary) == 1 and (valid_aggregate or single_module):
         draw, allocated, unit = summary[0]
         if draw is not None or allocated is not None:
             pool = pool or PowerPool("Switch", unit)
             pool.draw, pool.allocated = draw, allocated
             if unit != pool.unit:
                 pool.note = f"{pool.note} Totals reported in {unit}.".strip()
-    elif summary:
-        data.gap("FastIron module totals could not be attributed to a single pool.")
+    elif summary or (tables and incomplete):
+        if pool:
+            pool.planning_blocked = True
+        data.gap("FastIron allocation scope is incomplete or conflicting. Reported free power is shown only.")
     if pool and stacked:
         if len(members) == 1:
             pool.name = f"Member {members.pop()}"
@@ -129,6 +141,7 @@ def parse(data: PowerData, command: str, output: str) -> bool:
     for pool, ports in results:
         known = pool and names[pool.name] == 1
         if known:
+            data.check_fastiron_balance(pool)
             data.pools.append(pool)
         for port in ports:
             if counts[port.name] == 1:

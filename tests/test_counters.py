@@ -2,8 +2,10 @@
 
 import unittest
 from dataclasses import asdict
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from pint_live.collectors.fibre import _problem
+from pint_live.collectors.power import collect_power
 from pint_live.counters import COUNTERS, CounterSample, counter_command, counter_identity, parse_counters
 
 STAMP = "2026-12-29T10:11:12.345+01:00"
@@ -117,6 +119,39 @@ class CounterTests(unittest.TestCase):
         for reply in ("", "   ", IOS, f"{IOS}\n{INPUT}\n--More--", f"{IOS}\n{INPUT}\nPress any key to continue"):
             self.assert_missing(parse_counters("cisco_ios", "Gi2/0/7", reply, STAMP))
 
+    def test_denial_wins_over_numbers_and_unsupported_messages(self):
+        for denial in ("Command not permitted", "% Command not authorized", "Access is denied",
+                       "Privilege level too low", "No access to this command", "Error: Permission denied"):
+            with self.subTest(denial=denial):
+                self.assert_missing(parse_counters("cisco_ios", "Gi2/0/7", denial, STAMP), "refused")
+                self.assert_missing(ios(INPUT, denial), "refused")
+                self.assert_missing(ios(INPUT, "Invalid command", denial), "refused")
+                self.assertEqual(_problem("show optic", "Partial data\r" + denial), "Access refused")
+
+    def test_names_and_descriptions_cannot_refuse_a_read(self):
+        for name in ("Not Permitted", "Permission denied", "Not authorized", "Authorization failed"):
+            with self.subTest(name=name):
+                self.assertEqual(ios("Description: " + name, INPUT).crc, 12)
+                self.assertEqual(_problem("show optic", "Description: " + name), "")
+                switch = Mock()
+                switch.send_command.side_effect = [
+                    "Available:370.0(w) Used:166.2(w) Remaining:203.8(w)\n"
+                    "Interface Admin Oper Power Device Class Max\n"
+                    "                     (Watts)\n"
+                    "--------- ------ ----------- ------- ------------------- ----- ----\n"
+                    f"Gi1/0/1 auto on 15.4 {name} 3 30.0", "Invalid command"]
+                power = collect_power("Cisco IOS", switch, lambda: False)
+                self.assertEqual(power.samples[0].outcome, "Read")
+                self.assertEqual(power.pools[0].budget, 370000)
+
+    def test_only_recognised_ios_clear_ages_are_retained(self):
+        label = 'Last clearing of "show interface" counters '
+        for text, age in (("never", "never"), ("00:00:00", 0), ("01:02:03", 3723),
+                          ("00:60:00", None), ("unavailable", None)):
+            self.assertEqual(ios(label + text, INPUT).clear_age_seconds, age)
+        self.assert_missing(ios(label + "never", label + "00:00:01", INPUT))
+        self.assertIsNone(ios("Description: " + label + "00:00:01", INPUT).clear_age_seconds)
+
     def test_truncated_conflicting_or_unusable_counts_do_not_become_zero(self):
         self.assert_missing(ios("0 input errors, 1 C", "0 output errors,"))
         self.assert_missing(ios("Description: 12 input errors, 8 CRC", "1 CRC", "0 collisions"))
@@ -135,7 +170,8 @@ class CounterTests(unittest.TestCase):
     def test_storage_requires_an_aware_time_and_valid_event_counts(self):
         with self.assertRaises(ValueError):
             CounterSample("B9", "2026-12-29T10:11:12", "show interfaces B9")
-        for invalid in ({"crc": True}, {"crc": -1}, {"input_errors": 3.2}, {"transitions": 1 << 64},
+        for invalid in ({"clear_age_seconds": -1}, {"clear_age_seconds": True}, {"clear_age_seconds": "private"},
+                        {"crc": True}, {"crc": -1}, {"input_errors": 3.2}, {"transitions": 1 << 64},
                         {"unit": "bytes"}, {"status": "unknown"}, {"status": "refused", "output_errors": 0}):
             with self.assertRaises(ValueError):
                 CounterSample("B9", STAMP, "show interfaces B9", **invalid)

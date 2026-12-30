@@ -88,7 +88,11 @@ class SwitchesPage(QWidget):
         self.add_button.setEnabled(False)
         self.power = Toggle("Include PoE in the next poll")
         self.power.setToolTip("Include up to two read-only power commands per switch in the next poll and its retries.")
+        self.fibre = Toggle("Include Fibre health in the next poll")
+        self.fibre.setToolTip("Read optical diagnostics and module types in the next poll and its retries. "
+                              "Up to two read-only commands per switch.")
         adding = row(self.entry, self.vendor, self.add_button, 8, Label("Include PoE"), self.power,
+                     Label("Fibre"), self.fibre,
                      spacing=10, margins=(14, 14, 14, 14))
         adding.setStretch(0, 1)
 
@@ -260,6 +264,7 @@ class SwitchesPage(QWidget):
         self.poll_button.setVisible(not self._polling)
         self.stop_button.setVisible(self._polling)
         self.power.setEnabled(not self._polling)
+        self.fibre.setEnabled(not self._polling)
         self._show_selection()
         self.changed.emit()
 

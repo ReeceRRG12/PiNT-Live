@@ -25,6 +25,7 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 - **Collection notes** flag detected refusals, incomplete replies and limited Cisco privileges in Results and on the Excel Summary.
 - **Live progress**: watch each switch connect, be read and finish, with the reason beside any that fail
 - **Everything about a port in one place**: select it to see its VLANs, LAG, neighbour and every device on it
+- **[Fibre health](#fibre-health)** shows signed optical readings, module limits and both directions of confirmed physical links.
 - **[Suspect ports](#suspect-ports)** compares link modes and offers short, read-only SSH counter checks.
 - **[Switch map](#switch-map)** shows reported connections, parallel links and expandable bundles in fresh or reopened polls.
 - **Before and after comparison**: save a poll, reopen it and see what changed after a cutover. Ports where only MAC addresses differ are listed separately, and a switch that failed to poll shows as Unknown, not removed.
@@ -44,21 +45,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v1.5.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.5.0). No Python installation needed.
+[**Download PiNT Live v1.6.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.6.0). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.5.0-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.5.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v1.5.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.6.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.6.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v1.6.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.5.0 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.6.0 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -119,6 +120,12 @@ Open **Results → Suspect ports** and choose a known-good poll, or set a speed 
 Try it offline with `.venv/bin/python -m scripts.suspect_example .local/suspect-150`. Open `suspect-ports.json` as the current poll and select `known-good.json` inside Suspect ports. The camera has fallen from 1 Gb/s to 100 Mb/s. The printer is meant to run at 100 Mb/s.
 
 The [counter guide](docs/counters.md) explains **Read once**, **Watch 30 s**, the supported switch outputs and the difference between totals and increases. Saved polls never start a watch.
+
+### Fibre health
+
+Turn on **Fibre** for the next ordinary or AV poll. Open **Results → Fibre health** to inspect the optics, compare both directions of a confirmed link and jump to either port. Readings without limits stay ungraded unless the module provides an explicit warning or alarm.
+
+Try it offline with `.venv/bin/python -m scripts.fibre_example .local/fibre-160`. Open `fibre-example.json` and choose **Alarm** to inspect the one-way low reading on Stage. See the [Fibre health guide](docs/fibre.md) for the example, supported commands, timing and Excel evidence.
 
 ### SSH host keys and enable mode
 
@@ -254,7 +261,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v1.5.0 is stable.** Compare port speeds and duplex settings, then watch selected counters for up to 30 seconds. See the [release notes](RELEASE_NOTES.md).
+**v1.6.0 is stable.** Check signed optical levels, module alarms and both directions of a confirmed physical link. See the [release notes](RELEASE_NOTES.md).
 
 Ruckus enable, HP/Aruba Operator and restricted Cisco logins still need field checks.
 

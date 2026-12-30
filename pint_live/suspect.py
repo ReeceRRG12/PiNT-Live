@@ -189,8 +189,8 @@ def assess_ports(poll: Poll, baseline: Poll | None = None) -> list[Assessment]:
     previous = _Switches(baseline) if baseline else None
     rows = []
     for switch in poll.switches:
-        ports = _index(switch.interfaces, lambda row: port_key(row.port))
-        expectations = _index(switch.expectations, lambda row: port_key(row.port))
+        ports = _index(switch.interfaces, lambda row: port_key(row.port, switch))
+        expectations = _index(switch.expectations, lambda row: port_key(row.port, switch))
         source, problem, old_ports = "None", "", None
         if previous:
             source = "Known-good poll"
@@ -199,9 +199,9 @@ def assess_ports(poll: Poll, baseline: Poll | None = None) -> list[Assessment]:
                 source += f" · {match.host}"
                 if match.polled_at:
                     source += f" · {match.polled_at.isoformat(timespec='seconds')}"
-                old_ports = _index(match.interfaces, lambda row: port_key(row.port))
+                old_ports = _index(match.interfaces, lambda row: port_key(row.port, match))
         for port in switch.interfaces:
-            key = port_key(port.port)
+            key = port_key(port.port, switch)
             if _LOGICAL.fullmatch(key):
                 continue
             target = _target(key, ports, expectations, old_ports, source, problem)

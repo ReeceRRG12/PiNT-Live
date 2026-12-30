@@ -3,7 +3,7 @@
 import unittest
 
 from pint_live.parsers.power_ruckus import parse
-from pint_live.poe import PowerData
+from pint_live.poe import PowerData, headroom, remaining
 
 
 _CAPACITY = "Power Capacity: Total is 370000 mWatts. Current Free is 90000 mWatts."
@@ -115,3 +115,25 @@ class FastIronPowerTests(unittest.TestCase):
         self.assertFalse(data.ports)
         self.assertTrue(data.notes)
         self.assertNotIn("private-marker", repr(data))
+
+    def test_subtotal_needs_one_complete_table_and_identifiable_module(self):
+        for rows in [
+            [_TABLE, "Total 12000 15000"],
+            [_TABLE, "1/1/1 On On 12000 15000", "Total 12000 15000", _TABLE, "Grand Total 210000"],
+            [_TABLE, "1/1/1 On On 12000 15000", "Total 12000 15000", _TABLE],
+            [_TABLE, _TABLE, "1/1/1 On On 12000 15000", "Total 12000 15000"],
+            [_TABLE, "1/1/1 On On 12000 15000", "Total 12000 15000", "Port Admin Oper"],
+        ]:
+            with self.subTest(rows=rows):
+                data = _read(_CAPACITY, *rows)
+                pool, = data.pools
+                self.assertEqual((pool.budget, pool.free, pool.allocated), (370000, 90000, None))
+                self.assertTrue(data.partial)
+                self.assertIsNone(headroom(pool)[0])
+                self.assertIsNone(remaining(pool, 6, 15000))
+
+    def test_valid_grand_total_resolves_incomplete_module_coverage(self):
+        data = _read(_CAPACITY, _TABLE, "1/1/1 On On 12000 15000", "Total 12000 15000",
+                     _TABLE, "Grand Total 210000 280000")
+        self.assertTrue(data.partial)
+        self.assertEqual(headroom(data.pools[0])[0], 90000)

@@ -48,7 +48,7 @@ def _join(*parts: str) -> str:
 def _neighbours(data: ParsedSwitchData, output: str, cdp: bool) -> bool:
     output = "\n".join(output.splitlines())
     start = r"Device ID" if cdp else r"Local (?:Intf|Interface)"
-    found = False
+    found = incomplete = False
     for block in re.split(rf"(?im)^(?=[ \t]*{start}[ \t]*:)", output):
         def field(key, pattern):
             match = re.search(rf"(?im)^[ \t]*(?:{key})[ \t]*:[ \t]*({pattern})[ \t]*$", block)
@@ -61,6 +61,10 @@ def _neighbours(data: ParsedSwitchData, output: str, cdp: bool) -> bool:
                 platform = model[1].strip().strip('"')
             ports = re.search(rf"(?im)^[ \t]*Interface:[ \t]*({_PORT}(?::\d{{1,4}})?),\s*Port ID \(outgoing port\):[ \t]*([\w.:/ -]{{1,128}}?)[ \t]*$", block)
             if not ports:
+                if partial := re.search(rf"(?im)^[ \t]*Interface:[ \t]*({_PORT})(?:,|[ \t]*$)", block):
+                    data.neighbors.append(NeighborEntry("CDP", _normalize_port(partial[1]),
+                                                        issue="Incomplete neighbour report"))
+                    incomplete = True
                 continue
             local, remote = ports.groups()
             name = field("Device ID", r"[\w.():-]{1,128}")
@@ -73,13 +77,16 @@ def _neighbours(data: ParsedSwitchData, output: str, cdp: bool) -> bool:
                 name = ""
             capabilities = field("Enabled Capabilities", r"[A-Z, ]+")
         address = _ip(field(r"IP(?:v4)?(?: address)?", r"[\d.]+"))
-        if local and (name or address or remote):
+        if local:
+            issue = "" if remote and (name or address) else "Incomplete neighbour report"
+            incomplete |= bool(issue)
             data.neighbors.append(NeighborEntry(
                 "CDP" if cdp else "LLDP", _normalize_port(local), name, address,
                 _normalize_port(remote), platform=platform, capabilities=capabilities,
+                port_source="Port ID" if remote else "", issue=issue,
             ))
             found = True
-    return found or bool(re.search(r"(?i)total .*entries.*:\s*0\b", output))
+    return not incomplete and (found or bool(re.search(r"(?i)total .*entries.*:\s*0\b", output)))
 
 
 def _bundles(data: ParsedSwitchData, output: str, config: str, trunks: set[str]) -> bool:
