@@ -27,6 +27,10 @@ All 977 eligible offline checks passed, including 54 workspace checks. Five SSH 
 
 The [separate synthetic interoperability trial](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52856539510) exchanged poll-only, switch-list-only and combined files between Windows x64, Apple Silicon and Intel Mac. All 18 cross-platform reads and nine same-platform reads passed. All 54 attempts using a wrong passphrase or an altered file were rejected. The trial used an automated test entry point that is excluded from the release builds.
 
+The [production package trial](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52860634320) passed on Windows Server 2022 x64 and macOS 15 on Apple Silicon and Intel. Both Mac runners passed all 982 tests. Windows passed 981 and skipped the filesystem link and pipe test because creating symlinks can require extra privileges. The hosted runs included five simulated SSH tests.
+
+All three packaged apps passed the standard startup checks. We verified their checksums, the Windows executable type, both Mac signatures and the declared macOS minimum. Inspection confirmed the workspace and encryption modules were present and the trial module and option were absent. The Apple Silicon app also passed from the mounted DMG. macOS printed a sandbox extension warning during that check. Some simulated SSH checks logged connection resets and GitHub warned about the JavaScript runtime used by build actions. These checks passed.
+
 Physical switches, customer files, manual file-picker interactions and power loss remain untested.
 
 ---
