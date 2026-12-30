@@ -19,7 +19,7 @@ from pint_live.av.report import FAULT, OBS, UNKNOWN, analyse
 from pint_live.models import MacEntry, ParsedSwitchData, Poll
 from pint_live.output import pending_output
 from pint_live.poe import PowerPool, headroom
-from pint_live.port_rows import DISABLED, DOWN, UP, link_state
+from pint_live.port_rows import DISABLED, DOWN, UNKNOWN_LINK, UP, link_state
 
 
 # ---------------------------------------------------------------------------
@@ -100,7 +100,9 @@ def _link_fill(state: str) -> PatternFill:
         return PatternFill("solid", fgColor=COLOUR_UP)
     if state == DISABLED:
         return PatternFill("solid", fgColor=COLOUR_DISABLED)
-    return PatternFill("solid", fgColor=COLOUR_DOWN)
+    if state == DOWN:
+        return PatternFill("solid", fgColor=COLOUR_DOWN)
+    return PatternFill("solid", fgColor=COLOUR_WARNING)
 
 
 def _set_col_widths(ws, widths: list[int]) -> None:
@@ -232,7 +234,7 @@ def _write_interfaces_sheet(
         for *addresses, vlans in _split_to_fit(*address_columns, mac_vlans):
             _append_literal_row(ws, [
                 intf.port,
-                intf.link,
+                intf.link if intf.link.strip() else "Unknown",
                 intf.state,
                 intf.duplex,
                 intf.speed,
@@ -359,6 +361,9 @@ def _write_summary_sheet(
     style = _style(ws, border=BORDER, alignment=Alignment(vertical="center"), font=Font(size=10))
     for row_idx, (data, links) in enumerate(zip(all_data, sheet_links), start=2):
         counts = Counter(link_state(i.link) for i in data.interfaces)
+        notes = list(data.warnings)
+        if unknown := counts[UNKNOWN_LINK]:
+            notes.append(f"Unknown link state on {unknown} {'port' if unknown == 1 else 'ports'}")
         _append_literal_row(ws, [
             data.hostname or data.host,
             data.host,
@@ -371,7 +376,7 @@ def _write_summary_sheet(
             "",
             "",
             "",
-            f"Incomplete: {'; '.join(data.warnings)}" if data.warnings else "",
+            f"Incomplete: {'; '.join(notes)}" if notes else "",
         ], style)
         _add_sheet_link(ws.cell(row=row_idx, column=9), links["main"])
         _add_sheet_link(ws.cell(row=row_idx, column=10), links["raw"])

@@ -132,6 +132,29 @@ class ExcelExportTests(unittest.TestCase):
             finally:
                 workbook.close()
 
+    def test_unrecognised_links_retain_evidence_and_collection_notes(self):
+        links = ["Up", "Down", "ERR-DIS", "", "Unknown", "Testing", "  "]
+        switch = ParsedSwitchData(
+            host="192.0.2.1", hostname="Edge", warnings=["show running-config was refused"],
+            interfaces=[_interface(port=str(i), link=link) for i, link in enumerate(links, 1)],
+            lags=[LagEntry("7", interface="lg7", members=["4"])],
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            workbook = load_workbook(export([switch], Path(folder) / "mixed.xlsx"))
+            try:
+                summary = workbook["Summary"]
+                self.assertEqual([c.value for c in summary[2][4:8]], [7, 1, 1, 1])
+                self.assertEqual(summary["L2"].value,
+                                 "Incomplete: show running-config was refused; Unknown link state on 4 ports")
+                cells = _linked_sheet(workbook, summary["I2"])["B"][4:]
+                self.assertEqual([c.value for c in cells], links[:3] + ["Unknown", "Unknown", "Testing", "Unknown", "Unknown"])
+                self.assertEqual(len({c.fill.fgColor.rgb for c in cells}), 4)
+                self.assertTrue(all(c.fill.fgColor.rgb == cells[3].fill.fgColor.rgb
+                                    for c in cells[3:]))
+                self.assertEqual(switch.warnings, ["show running-config was refused"])
+            finally:
+                workbook.close()
+
     def test_macs_learned_on_a_lag_are_exported_against_the_lag(self):
         device = ParsedSwitchData(
             host="10.0.0.1", hostname="SW-01", interfaces=[_interface(), _interface(port="1/1/2")],

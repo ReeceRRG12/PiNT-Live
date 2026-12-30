@@ -28,6 +28,7 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 - **[Find a device](#find-a-device)** traces MAC, IP and hostname evidence offline.
 - **[Fibre health](#fibre-health)** shows signed optical readings, module limits and both directions of confirmed physical links.
 - **[Suspect ports](#suspect-ports)** compares link modes and offers short, read-only SSH counter checks.
+- **[Multicast groups](#multicast-groups)** shows IGMP membership and coverage by VLAN.
 - **[Trace a VLAN](#trace-a-vlan)** inspects candidate paths between two ports.
 - **[Switch map](#switch-map)** shows reported connections, parallel links and expandable bundles in fresh or reopened polls.
 - **Before and after comparison**: save a poll, reopen it and see what changed after a cutover. Ports where only MAC addresses differ are listed separately, and a switch that failed to poll shows as Unknown, not removed.
@@ -47,21 +48,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v1.8.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.8.0). No Python installation needed.
+[**Download PiNT Live v1.9.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.9.0). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.8.0-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.8.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v1.8.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.9.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.9.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v1.9.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.8.0 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.9.0 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -110,6 +111,18 @@ Open **Map** after polling or opening a saved poll. Drag to pan, scroll or use *
 - The map only uses this poll. Ordinary FastIron polls can include neighbours. Cisco IOS/IOS-XE and HP/Aruba ProCurve collect neighbour evidence in AV polls. Switches remain browsable even when no neighbours were collected. The map adds no switch commands, DNS lookups or background monitoring.
 
 For an offline example from the source folder, run `.venv/bin/python -m scripts.map_example map-example.json`. Open that file in PiNT Live and choose **Map**. Compare the two-member **lg6** to **Po2** bundle with the separate **1/1/22** to **Gi1/0/3** link. Only Stage reports Booth. The fourth address did not answer.
+
+### Multicast groups
+
+Open a fresh or saved AV poll and choose **Map → Multicast groups**. Search by VLAN, group or source, then select a switch row. **Show port** or Return opens the reported port on the map. Choose **Show in Results** to inspect it. If the report has no unique port match, **Show switch** opens the switch without selecting a port.
+
+- A **Member** row records one switch port for that VLAN and group. Repeated reports on an uplink appear once. Two downstream ports can share it. A **Router** row describes the VLAN’s observed router evidence, separately from group membership. One port can have both roles.
+- The source column keeps explicit source addresses, wildcard `*` and exclusions distinct. **Unspecified** means the poll has no source for that observation. The detail shows the switch poll time, operational snooping and active querier, with configuration labelled separately. The time applies to the switch poll as a whole.
+- Select **Coverage** to distinguish an explicit empty table from a missing VLAN, incomplete read or unsupported platform. Some older polls combine refusal and unsupported output into a single warning. **Unclassified** keeps evidence Live could not safely interpret. Groups outside the selected AV checks are labelled. An ordinary poll supplies no membership evidence.
+
+The view uses the existing IGMP strings and [AV reads](docs/av.md). It adds no commands or workbook tabs. A group list can expand to 4,096 ports, with a shared limit of 65,536 observations across the view. Oversized lists remain unclassified and the view flags an incomplete index. Membership is a snapshot. It cannot tell you how many listeners were downstream or whether they received a usable stream.
+
+Generate offline examples with `.venv/bin/python -m scripts.multicast_example .local/multicast-190`. Open `shared.json` and compare **239.20.0.1** on VLANs 20 and 30. VLAN 20 shows Core Po7 once, Hall Gi1/0/8 and Gi1/0/9, and the router ports separately. VLAN 30 shows Hall Gi1/0/10 with source 192.0.2.7, an empty table on Core and an unavailable read on Stage. Try `legacy.json` and `ordinary.json` for incomplete and absent AV evidence.
 
 ### Trace a VLAN
 
@@ -292,7 +305,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v1.8.0 is stable.** Trace a VLAN between two ports and inspect the first supported inconsistency along each candidate path. See the [release notes](RELEASE_NOTES.md).
+**v1.9.0 is stable.** Explore multicast membership by VLAN and group in Map. Results and Excel now distinguish unknown links from ports reported down. See the [release notes](RELEASE_NOTES.md).
 
 Ruckus enable, HP/Aruba Operator and restricted Cisco logins still need field checks.
 

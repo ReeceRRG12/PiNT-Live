@@ -61,12 +61,21 @@ def _igmp_config(output: str, evidence: Evidence) -> None:
 
 def _igmp_status(output: str, evidence: Evidence) -> None:
     igmp = None
-    groups = False
-    read = False
-    for line in output.splitlines():
-        line = line.strip()
-        if match := re.fullmatch(r"VLAN ID\s*:\s*(\d{1,4})", line, re.I):
-            igmp = evidence.igmp.setdefault(match[1], Igmp()) if 1 <= int(match[1]) <= 4094 else None
+    groups = port_column = False
+    read = incomplete = False
+    lines = output.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index].strip()
+        index += 1
+        if re.match(r"VLAN(?:\s+ID\b|\s*\d|\s*:)", line, re.I):
+            # A damaged or unfamiliar heading still ends the preceding scope.
+            match = re.fullmatch(r"VLAN ID\s*:\s*(\d{1,4})", line, re.I)
+            if match and 1 <= int(match[1]) <= 4094:
+                igmp = evidence.igmp.setdefault(match[1], Igmp())
+            else:
+                igmp = None
+                incomplete = True
             groups = False
         elif igmp is None:
             continue
@@ -85,21 +94,46 @@ def _igmp_status(output: str, evidence: Evidence) -> None:
             igmp.observed = "Enabled"
         elif match := re.fullmatch(rf"Ports with multicast routers\s*:\s*({_PORT_LIST}|None)", line, re.I):
             igmp.observed_routers = match[1]
+        elif re.fullmatch(r"Active Group Addresses\s*:\s*(?:None|0)", line, re.I):
+            igmp.groups.append("None")
+            groups = False
         elif line.lower().startswith("active group addresses"):
             groups = True
+            port_column = bool(re.search(r"\bPorts\s+Reports\s+Queries\s*$", line, re.I))
+        elif groups and line.lower() in {"none", "no active groups"}:
+            igmp.groups.append("None")
+            groups = False
         elif groups and (fields := line.split()) and fields[0].count(".") == 3:
             try:
                 address = IPv4Address(fields[0])
             except ValueError:
+                incomplete = True
                 continue
-            if address.is_multicast:
-                # IGMPv3 can show the group without its port list.
-                group = str(address)
-                if len(fields) >= 6 and fields[1].lower() in {"filter", "standard", "static"}:
-                    ports = re.sub(r", +", ",", line).split()[-3]
-                    if re.fullmatch(_PORT_LIST, ports, re.I):
-                        group += f" on {ports}"
-                igmp.groups.append(group)
+            if not address.is_multicast:
+                incomplete = True
+                continue
+            # A tracking-only table reports no ports. Never read an expiry,
+            # report count or query count as a numeric interface.
+            group = str(address)
+            if port_column and len(fields) > 1 and fields[1].lower() in {"filter", "standard", "static"}:
+                parts = [line]
+                while parts[-1].endswith(",") and index < len(lines):
+                    more = lines[index].strip()
+                    if not re.fullmatch(rf"{_PORT_LIST}(?:,|\s+\d+\s+\d+)?", more, re.I):
+                        break
+                    parts.append(more)
+                    index += 1
+                row = re.sub(r",\s+", ",", " ".join(parts)).split()
+                if (len(row) >= 6 and row[-1].isdigit() and row[-2].isdigit()
+                        and re.fullmatch(_PORT_LIST, row[-3], re.I)):
+                    group += f" on {row[-3]}"
+                else:
+                    incomplete = True
+            igmp.groups.append(group)
+        elif groups and line and not re.fullmatch(r"[-\s=]+", line):
+            groups = False
+    if incomplete:
+        evidence.gaps.append("show ip igmp group table incomplete or unrecognised")
     if output and not read and not re.search(r"Total VLANs with IGMP enabled\s*:\s*0\b", output, re.I):
         evidence.gaps.append("show ip igmp missing a recognised querier status")
 

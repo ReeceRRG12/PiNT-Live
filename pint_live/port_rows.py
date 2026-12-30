@@ -9,7 +9,7 @@ from functools import cached_property
 from pint_live.arp import ArpEntry, ArpTable
 from pint_live.models import InterfaceEntry, LagEntry, MacEntry, NeighborEntry, ParsedSwitchData
 
-UP, DOWN, DISABLED = "up", "down", "disabled"
+UP, DOWN, DISABLED, UNKNOWN_LINK = "up", "down", "disabled", "unknown"
 
 _MAC_SEPARATORS = str.maketrans("", "", ":.-")
 _VLAN_ID = re.compile(r"[0-9]{1,4}(?= \(|,|$)")
@@ -44,9 +44,15 @@ def vlan_labels(text: str, names: dict[str, str]) -> dict[str, str]:
 
 
 def link_state(link: str) -> str:
-    """Sort a link into one of three states. FastIron also says 'Disable' and 'ERR-DIS'."""
-    text = link.casefold()
-    return UP if text == "up" else DISABLED if "dis" in text else DOWN
+    """Classify only recognised link readings, independently of forwarding state."""
+    text = link.strip().casefold()
+    if text == "up":
+        return UP
+    if text in {"down", "notconnect", "inactive", "suspended"}:
+        return DOWN
+    if text in {"disabled", "disable", "err-dis", "err-disabled"}:
+        return DISABLED
+    return UNKNOWN_LINK
 
 
 @dataclass
@@ -90,6 +96,8 @@ class PortRow:
             switch.hostname, switch.host, switch.model, switch.firmware,
             entry.port, entry.link, entry.speed, entry.duplex, entry.description,
         ]
+        if self.state == UNKNOWN_LINK:
+            parts.append("Unknown")
         parts += map(self._about, self.devices)
         for lag in filter(None, (self.lag, self.member_of)):
             parts += [f"LAG {lag.lag_id}", lag.name]

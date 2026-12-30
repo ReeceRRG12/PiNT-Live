@@ -22,6 +22,26 @@ class ExportFlowTests(WindowCase):
         self.choose_file(self.path)
         self.polled(parsed(macs=[(MAC, "1/1/1")], raw_outputs={"show version": "ICX7150"}))
 
+    def test_reopening_a_blank_link_keeps_it_out_of_down_in_results_and_excel(self):
+        path = self.folder / "legacy.json"
+        save_poll(Poll([parsed(link="")], app_version="1.8.0"), path)
+        self.choose_file(path)
+        self.window.open_poll()
+        results = self.window.results
+        self.assertEqual(results.filter._buttons["down"].text(), "Down  0")
+        self.assertEqual(results.filter._buttons["unknown"].text(), "Unknown  1")
+        results.filter._buttons["down"].click()
+        self.assertFalse(results.table.groups)
+        self.choose_file(self.path)
+        self.window.export(False)
+        self.finish_export()
+        workbook = load_workbook(self.path)
+        self.addCleanup(workbook.close)
+        self.assertEqual([c.value for c in workbook["Summary"][2][4:8]], [1, 0, 0, 0])
+        self.assertIn("Unknown link state on 1 port", workbook["Summary"]["L2"].value)
+        self.assertEqual(workbook["SW-01"]["B5"].value, "Unknown")
+        self.assertEqual(load_poll(path).switches[0].interfaces[0].link, "")
+
     def finish_export(self):
         wait_until(lambda: not self.window.exporting)
 

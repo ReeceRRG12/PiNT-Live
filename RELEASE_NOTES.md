@@ -2,6 +2,32 @@
 
 ---
 
+## v1.9.0 (Stable) · Multicast groups
+
+30 December 2026. [Download v1.9.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.9.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Using Multicast groups
+
+- Open **Map → Multicast groups** with a fresh or reopened AV poll. Search by VLAN, group or source. Inspect reported member ports, router ports, active querier, snooping and switch poll times. Return to a unique port or inspect the reporting switch when the port is unknown or ambiguous.
+- Keep shared uplinks, bundles and individual member ports distinct. Combine repeated port sightings within a switch, VLAN and group. Show explicit sources, wildcard and exclusion evidence separately. Membership does not establish successful stream delivery.
+- Recognise wrapped group rows in selected Cisco IOS, FastIron and HP/Aruba ProCurve formats. Keep empty results, gaps, unsupported reads and unclassified legacy evidence visible. Limit expansion of port ranges and flag an incomplete index. Ordinary polls remain usable without inferred membership.
+- Results now separates unknown link states from Down in the filter, totals and port colours. Missing bundle readings stay unknown when member evidence is insufficient. Excel flags unknown links separately and records the number of physical ports with unknown states in Summary → Collection notes without moving any columns.
+- Added [three synthetic examples](scripts/multicast_example.py) and [instructions](https://github.com/ReeceRRG12/PiNT-Live/blob/v1.9.0/README.md#multicast-groups). Existing read-only commands, saved poll format and Excel layout are unchanged.
+
+### What we tested
+
+All 817 eligible offline checks passed locally. The five SSH loopback tests were excluded. We checked Map, Results and Excel using synthetic polls and both themes. We compared 154 worksheets from 22 reopened polls against v1.8.0. Only nine cell values changed, all for the unknown link correction. All 364 hyperlinks matched.
+
+Physical switches, restricted logins and live traffic remain untested.
+
+---
+
 ## v1.8.0 (Stable) · Trace a VLAN
 
 30 December 2026. [Download v1.8.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.8.0) for Windows x64, Apple Silicon or Intel Mac.

@@ -8,6 +8,7 @@ import re
 from ipaddress import IPv4Address
 from itertools import groupby
 
+from pint_live.av.group_strings import valid_source
 from pint_live.av.models import Evidence, Igmp, Qos
 from pint_live.models import InterfaceEntry, LagEntry, NeighborEntry, ParsedSwitchData
 from pint_live.parsers.cisco_ios import _normalize_port, _parse_running_config, privilege_level
@@ -149,7 +150,74 @@ def _igmp_config(ev: Evidence, line: str) -> None:
             igmp.routers = _join(igmp.routers, _normalize_port(m[1]))
 
 
+def _group_ports(text: str) -> tuple[list[str], bool]:
+    """Do not keep arbitrary column text or mistake a version for a port."""
+    ports = []
+    complete = True
+    for token in re.split(r"[,\s]+", text.strip(" ,")):
+        port = _normalize_port(token)
+        if re.fullmatch(r"(?:Gi|Te|Fa|Fo|Hu|Tw|Twe|Fi|Ap|Po|Eth?|Ethernet)"
+                        r"\d{1,5}(?:/\d{1,5}){0,3}(?:\.\d{1,4})?", port, re.I):
+            ports.append(port)
+        else:
+            complete = False
+    return ports, complete
+
+
+def _groups(ev: Evidence, output: str) -> bool:
+    """A group row owns only the contiguous port column wrapped beneath it."""
+    lines = output.splitlines()
+    index = 0
+    found = incomplete = False
+    while index < len(lines):
+        line = lines[index].strip()
+        index += 1
+        if empty := re.fullmatch(r"Vlan\s*(\d{1,4})\s*:\s*(?:0 groups?|no groups?)", line, re.I):
+            if 1 <= int(empty[1]) <= 4094:
+                ev.igmp.setdefault(empty[1], Igmp()).groups.append("None")
+                found = True
+            else:
+                incomplete = True
+            continue
+        # The source must be explicit. Never infer one from a router or querier.
+        row = re.fullmatch(
+            r"(\d{1,4})\s+(?:\(([\d.]+|\*)\s*,\s*([\d.]+)\)|([\d.]+))\s+"
+            r"(?:igmp|static|user|I|S)(?:\s+v[123])?(?:\s+(.+))?", line, re.I)
+        if not row:
+            if re.match(r"(?:\d|Vlan\s*\d)", line, re.I):
+                incomplete = True
+            continue
+        vlan, source, pair_group, simple_group, column = row.groups()
+        group = _ip(pair_group or simple_group, group=True)
+        if not 1 <= int(vlan) <= 4094 or not group or (source and source != "*" and not valid_source(source)):
+            incomplete = True
+            continue
+        ports, recognised = _group_ports(column) if column else ([], True)
+        pending = not column or column.endswith(",")
+        while recognised and index < len(lines):
+            next_line = lines[index]
+            if not next_line.strip() or not (pending or next_line[0].isspace()):
+                break
+            more, valid = _group_ports(next_line.strip())
+            if not valid:
+                break
+            ports.extend(more)
+            pending = next_line.rstrip().endswith(",")
+            index += 1
+        incomplete |= pending or not recognised
+        members = _join(*dict.fromkeys(ports))
+        if source:
+            entry = f"({source}, {group})" + (f" on {members}" if members else "")
+        else:
+            entry = f"{group} ({members or 'ports unknown'})"
+        ev.igmp.setdefault(vlan, Igmp()).groups.append(entry)
+        found = True
+    return found and not incomplete
+
+
 def _igmp(ev: Evidence, command: str, output: str) -> bool:
+    if command == _GROUPS:
+        return _groups(ev, output)
     vlan, found = "*", False
     for line in map(str.strip, output.splitlines()):
         if m := re.fullmatch(r"Vlan\s*(\d{1,4})(?::(?:\s*IGMP switch querier status)?)?", line, re.I):
@@ -197,13 +265,6 @@ def _igmp(ev: Evidence, command: str, output: str) -> bool:
                 continue
             item = ev.igmp.setdefault(m[1], Igmp())
             item.observed_routers = _join(item.observed_routers, *map(_normalize_port, ports))
-        elif command == _GROUPS and (m := re.fullmatch(
-                r"(\d{1,4})\s+([\d.]+)\s+(?:igmp|static|user|I|S)(?:\s+v[123])?\s+(.+)", line, re.I)):
-            if not _ip(m[2], group=True):
-                continue
-            ports = [_normalize_port(p) for p in re.split(r"[,\s]+", m[3]) if re.fullmatch(_PORT, p)]
-            ev.igmp.setdefault(m[1], Igmp()).groups.append(
-                f"{m[2]} ({_join(*ports) or 'ports unknown'})")
         else:
             continue
         found = True

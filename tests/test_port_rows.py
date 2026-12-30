@@ -4,7 +4,7 @@ import unittest
 
 from pint_live.arp import ArpEntry, ArpTable
 from pint_live.models import InterfaceEntry, LagEntry, MacEntry, NeighborEntry, ParsedSwitchData
-from pint_live.port_rows import DISABLED, DOWN, UP, has_mac, link_state, port_rows
+from pint_live.port_rows import DISABLED, DOWN, UNKNOWN_LINK, UP, has_mac, link_state, port_rows
 
 
 def _port(name, link="Up", **changes):
@@ -31,13 +31,30 @@ class PortRowTests(unittest.TestCase):
         self.assertEqual((lag.entry.port, lag.lag.name, lag.member_of), ("lg1", "UPLINK", None))
         self.assertEqual([mac.mac for mac in lag.macs], ["0011.2233.4466"])
 
-    def test_every_wording_of_a_link_falls_into_one_of_three_states(self):
+    def test_only_explicit_link_readings_establish_a_known_state(self):
         for link, expected in [
-            ("Up", UP), ("Down", DOWN), ("", DOWN), ("Disabled", DISABLED), ("Disable", DISABLED),
+            ("Up", UP), ("Down", DOWN), ("Disabled", DISABLED), ("Disable", DISABLED),
             ("ERR-DIS", DISABLED), ("err-disabled", DISABLED), ("notconnect", DOWN),
+            ("  UP ", UP), (" Inactive ", DOWN), ("Suspended", DOWN), ("", UNKNOWN_LINK),
+            ("   ", UNKNOWN_LINK), ("Unknown", UNKNOWN_LINK), ("N/A", UNKNOWN_LINK),
+            ("Discovering", UNKNOWN_LINK), ("Testing", UNKNOWN_LINK),
         ]:
             with self.subTest(link=link):
                 self.assertEqual(link_state(link), expected)
+
+    def test_missing_bundle_status_needs_sufficient_member_evidence(self):
+        switch = _switch()
+        lag, = switch.lags
+        for members, expected in [
+            ([], UNKNOWN_LINK), (["missing"], UNKNOWN_LINK), (["1/1/2", "missing"], UNKNOWN_LINK),
+            (["1/1/2", "1/2/1"], UNKNOWN_LINK), (["1/1/2"], DOWN), (["1/1/1", "missing"], UP),
+        ]:
+            with self.subTest(members=members):
+                switch.interfaces[-1].link = "Unknown"
+                lag.members = members
+                self.assertEqual(port_rows(switch)[-1].state, expected)
+        lag.link = "Down"
+        self.assertEqual(port_rows(switch)[-1].state, DOWN)
 
 
 class SearchTests(unittest.TestCase):

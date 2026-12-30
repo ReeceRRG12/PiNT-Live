@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from pint_live.av.topology import port_key
 from pint_live.models import InterfaceEntry, ParsedSwitchData, Poll, UnpolledSwitch
+from pint_live.port_rows import DISABLED, DOWN, UP, link_state
 
 
 MAX_MBPS = 1_600_000
@@ -122,7 +123,7 @@ def _target(key, ports, expectations, old_ports, source, problem):
     port = old_ports.get(key)
     if not port:
         return source, None, "", "The known-good port is absent or ambiguous."
-    if port.link.strip().lower() != "up":
+    if link_state(port.link) != UP:
         return source, None, "", "The known-good poll did not report this link up."
     speed, duplex = _reading(port)
     # A single trustworthy reading can establish a difference but cannot
@@ -132,8 +133,8 @@ def _target(key, ports, expectations, old_ports, source, problem):
 
 
 def _assess(switch, port, source, target, mode, problem):
-    link = port.link.strip().lower()
-    speed, duplex = _reading(port) if link == "up" else (None, "")
+    link = link_state(port.link)
+    speed, duplex = _reading(port) if link == UP else (None, "")
     expected = _describe(target, mode) or "Unknown"
     observed = _describe(speed, duplex) or "Unmeasured"
     if speed and not duplex:
@@ -144,14 +145,14 @@ def _assess(switch, port, source, target, mode, problem):
     def result(state, evidence, action):
         return Assessment(switch, port, state, source, expected, observed, evidence, action)
 
-    if link in {"disabled", "disable", "err-dis", "err-disabled"}:
+    if link == DISABLED:
         observed = "Disabled"
         return result("Disabled", "The switch reports the port disabled.", "Check the disable reason and intended use.")
-    if link in {"down", "notconnect", "inactive", "suspended"}:
+    if link == DOWN:
         observed = "Down"
         return result("Down", "No active link was reported.",
                       "Confirm whether the device should be connected and powered.")
-    if link != "up":
+    if link != UP:
         observed = "Unknown"
         return result("Unknown", "No recognised link state.", "Check the interface status in a fresh poll.")
 

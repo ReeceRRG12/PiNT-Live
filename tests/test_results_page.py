@@ -58,8 +58,27 @@ class ResultsPageTests(WindowCase):
             "switches": ("2", ""), "ports": ("4", "and 2 LAGs"), "up": ("1", "25%"), "macs": ("1", "")})
         self.assertEqual(self.page._shown.text(), "5 ports and LAGs", "a LAG without an interface has no row")
         self.assertEqual([button.text() for button in self.page.filter._buttons.values()],
-                         ["All  5", "Up  2", "Down  2", "Disabled  1"])
+                         ["All  5", "Up  2", "Down  2", "Disabled  1", "Unknown  0"])
         self.assertEqual(self.table.groups[1].counts, [("0 up", "success"), ("2 down", "muted"), ("1 disabled", "faint")])
+
+    def test_unknown_links_stay_visible_and_separate_from_down(self):
+        switch = parsed(ports=("1", "2", "3", "4", "5", "6"))
+        for entry, value in zip(switch.interfaces, ("Up", "Down", "ERR-DIS", "", "Unknown", "Testing")):
+            entry.link = value
+        self.show(switch)
+        self.assertEqual(self.page.stats["up"].note.text(), "3 unknown")
+        self.assertEqual(self.table.groups[0].counts, [
+            ("1 up", "success"), ("1 down", "muted"), ("1 disabled", "faint"), ("3 unknown", "warning"),
+        ])
+        self.assertEqual(faceplate(switch)[0][-3:], ["warning"] * 3)
+        self.assertEqual(self.filter("down"), ["2"])
+        self.assertEqual(self.filter("unknown"), ["4", "5", "6"])
+        self.assertEqual([r[1] for r in rows(self.table)[1:]], ["Unknown", "Unknown", "Testing"])
+        self.assertEqual(self.search("testing"), ["6"])
+        self.assertEqual(self.page.filter._buttons["down"].text(), "Down  0")
+        self.assertEqual(self.search("unknown"), ["4", "5", "6"])
+        self.assertEqual(self.filter("down"), [])
+        self.assertEqual(self.filter("all"), ["4", "5", "6"])
 
     def test_the_tools_fit_the_smallest_window_whatever_the_counts(self):
         self.show(parsed())
@@ -68,11 +87,14 @@ class ResultsPageTests(WindowCase):
         self.window.resize(1360, 860)
         self.assertEqual(button.text(), "Address data")
         self.window.resize(self.window.minimumSize())
-        page.filter.set_counts({"all": 12345, "up": 6789, "down": 4567, "disabled": 989})
+        page.filter.set_counts({"all": 12345, "up": 5789, "down": 4567, "disabled": 989, "unknown": 1000})
         bold = QFontMetrics(theme.font(weight=600))
         wait_until(lambda: all(
             choice.width() >= bold.horizontalAdvance(choice.text()) + 26 for choice in page.filter._buttons.values()))   # padding and border
         self.assertEqual((button.text(), button.accessibleName()), ("", "Address data"))
+        self.assertTrue(page._tools.rect().contains(page.filter.geometry()))
+        self.window.resize(1440, 860)
+        wait_until(lambda: page.filter.y() < page.search.geometry().bottom())
 
     def test_search_covers_the_switch_the_port_and_its_devices(self):
         self.show(

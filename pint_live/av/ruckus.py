@@ -4,6 +4,7 @@ import re
 from ipaddress import IPv4Address
 from itertools import groupby
 
+from pint_live.av.group_strings import valid_source
 from pint_live.av.models import Evidence, Igmp, Qos
 from pint_live.models import ParsedSwitchData
 from pint_live.parsers.ruckus import _expand_lag_list, _parse_port_list
@@ -137,26 +138,73 @@ def _multicast(text: str, result: Evidence) -> bool:
 
 
 def _groups(text: str, result: Evidence) -> bool:
+    """Group counts and group-port counts describe different columns."""
     current = None
     counts = {}
-    for raw in text.splitlines():
-        line = raw.strip().lower()
+    seen = {}
+    lines = text.lower().splitlines()
+    incomplete = False
+    previous = ""
+    index = 0
+    while index < len(lines):
+        raw = lines[index]
+        line = raw.strip()
+        index += 1
         if line.startswith("vl"):
             current = None
-            if m := re.match(r"vl(\d{1,4})\s*:\s*(\d+) groups?\b(?:,\s*(\d+) group-ports?)?", line):
-                current = result.igmp.setdefault(m[1], Igmp())
-                counts[m[1]] = m[3] or m[2]
-        elif current and (m := re.match(rf"\d+\s+({_IPV4})\s+({_PORT})\b", line)):
-            if _ip(m[1], group=True):
-                current.groups.append(f"{m[1]} on {m[2].removeprefix('e')}")
-    complete = bool(counts)
-    for vid, expected in counts.items():
+            previous = ""
+            heading = re.fullmatch(r"vl(\d{1,4})\s*:\s*(\d+) groups?(?:,\s*(\d+) group-ports?)?", line)
+            if not heading or not 1 <= int(heading[1]) <= 4094 or heading[1] in counts:
+                incomplete = True
+                continue
+            vid, groups, ports = heading.groups()
+            current = result.igmp.setdefault(vid, Igmp())
+            counts[vid] = groups, ports
+            seen[vid] = set()
+            continue
+        if not current:
+            continue
+        # Some tables omit a repeated group or wrap before the physical port.
+        if row := re.fullmatch(rf"\d+\s+({_IPV4})(?:\s+(.+))?", line):
+            group, details = row.groups()
+            if not details and index < len(lines) and re.match(rf"\s+{_PORT}\b", lines[index]):
+                details = lines[index].strip()
+                index += 1
+        elif previous and (row := re.fullmatch(rf"(?:\s*\d+\s{{2,}}|\s+)({_PORT}(?:\s+.*)?)", raw)):
+            group, details = previous, row[1]
+        else:
+            previous = ""
+            if re.match(r"\d", line):
+                incomplete = True
+            continue
+        previous = ""
+        if not _ip(group, group=True):
+            incomplete = True
+            continue
+        seen[vid].add(group)
+        if not details or not (port := re.fullmatch(rf"({_PORT})(?:\s+(.+))?", details)):
+            current.groups.append(group)
+            incomplete = True
+            continue
+        previous = group
+        # Keep the filter direction. An excluded source must never look like
+        # a positive (source, group) report. EX 0 has no address to retain.
+        address = group
+        src = re.fullmatch(rf"(?:yes|no)\s+(?:yes|no)\s+\S+\s+(in|inc|include|ex|exc|exclude)\s+({_IPV4})",
+                           port[2] or "")
+        if src:
+            if valid_source(src[2]):
+                address = f"({src[2]}, {group})" if src[1].startswith("in") else f"{group} excluding {src[2]}"
+            else:
+                incomplete = True
+        current.groups.append(f"{address} on {port[1].removeprefix('e')}")
+    for vid, (expected, ports) in counts.items():
         groups = result.igmp[vid].groups
-        if expected != str(len(groups)):
-            complete = False
+        if expected != str(len(seen[vid])) or (ports is not None and ports != str(len(groups))):
+            incomplete = True
         elif not groups:
             groups.append("None")
-    return complete
+    return bool(counts) and not incomplete
 
 
 def _mapping(values: dict[int, str]) -> str:

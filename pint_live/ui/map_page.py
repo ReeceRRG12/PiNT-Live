@@ -123,7 +123,9 @@ class MapPage(QWidget):
         self.subtitle = ElidedLabel(tone="muted")
         self.open_button = Button("Open", "open", on_click=open_poll, tip_text="Open a saved poll")
         self.trace_button = Button("Trace a VLAN", on_click=self._trace)
-        header = row(column(Label("Map", 22, SEMIBOLD), self.subtitle, spacing=2), self.trace_button, self.open_button)
+        self.groups_button = Button("Multicast groups", on_click=self._groups)
+        header = row(column(Label("Map", 22, SEMIBOLD), self.subtitle, spacing=2),
+                     self.groups_button, self.trace_button, self.open_button)
         header.setStretch(0, 1)
         self.empty = EmptyState("map", "No poll to map yet",
                                 "Poll switches or open a saved poll. The map uses only the neighbour reports already collected.")
@@ -216,6 +218,9 @@ class MapPage(QWidget):
         self.search.reset()
         self.graph = build_map(poll)
         self._trace_request = None
+        self._group_scope = None
+        self._av_vlans = tuple(poll.av_vlans)
+        self.groups_button.setEnabled(bool(poll.switches))
         self.trace_button.setEnabled(sum(len(e.rows) for node in self.graph.switches for e in node.ends) >= 2)
         self.canvas.set_graph(self.graph)
         have = bool(self.graph.switches)
@@ -256,6 +261,23 @@ class MapPage(QWidget):
                 entry.setToolTip(tip(entry.text()))
             self.main.setCurrentRow(0 if self._shown else -1)
         self._inspect(self.main.currentRow())
+
+    def _groups(self):
+        from pint_live.av.multicast import Row
+        from pint_live.ui.multicast import MulticastGroups
+
+        graph = self.graph
+        form = MulticastGroups(self.window(), graph, self._av_vlans, self._group_scope)
+        chosen = form.run(form.accept_button if form.index.ordinary else form.search)
+        if graph is not self.graph:
+            return
+        self._group_scope = form.scope
+        if isinstance(chosen, Row):
+            if chosen.target:
+                self.show_port(chosen.node.record, chosen.target)
+            else:
+                self._pick(chosen.node)
+                self.details.setCurrentItem(None)
 
     def _trace(self):
         from pint_live.ui.vlan_trace import VlanTrace

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QWidget
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtWidgets import QGridLayout, QSizePolicy, QStackedWidget, QWidget
 
 from pint_live.arp import normalise_mac
 from pint_live.av.report import FAULT, analyse
@@ -13,7 +14,7 @@ from pint_live.ui.av import AvFindings
 from pint_live.ui.fibre import FibreHealth, port_fibre
 from pint_live.ui.power import PowerPlan, port_power
 from pint_live.models import LagEntry, ParsedSwitchData
-from pint_live.port_rows import DISABLED, DOWN, UP, PortRow, link_state, port_rows
+from pint_live.port_rows import DISABLED, DOWN, UNKNOWN_LINK, UP, PortRow, link_state, port_rows
 from pint_live.switch_map import Switch
 from pint_live.ui import theme
 from pint_live.ui.suspect_ports import SuspectPorts
@@ -56,8 +57,11 @@ def lag_name(lag: LagEntry) -> str:
 
 def link_cell(link: str) -> Cell:
     state = link_state(link)
-    tone, dot = {UP: ("success", ""), DOWN: ("muted", "danger"), DISABLED: ("faint", "scroll")}[state]
-    return Cell(link or "Unknown", tone=tone, dot=dot, pill=True)
+    tone, dot = {
+        UP: ("success", ""), DOWN: ("muted", "danger"),
+        DISABLED: ("faint", "scroll"), UNKNOWN_LINK: ("muted", "warning"),
+    }[state]
+    return Cell(link.strip() or "Unknown", tone=tone, dot=dot, pill=True)
 
 
 def _tagged(vlans: str) -> Cell:
@@ -120,7 +124,7 @@ def _belongs(port: PortRow) -> str:
 
 def faceplate(switch: ParsedSwitchData) -> list[list[str]]:
     """A colour for each port, in blocks that share a unit and module."""
-    colours = {UP: "success", DOWN: "scroll", DISABLED: "border"}
+    colours = {UP: "success", DOWN: "scroll", DISABLED: "border", UNKNOWN_LINK: "warning"}
     blocks: dict[str, list[str]] = {}
     for entry in switch.interfaces:
         blocks.setdefault(re.sub(r"\d+$", "", entry.port), []).append(colours[link_state(entry.link)])
@@ -151,7 +155,7 @@ def port_details(port: PortRow, query: str, most: int = 200) -> list:
     """The selected port with nothing shortened."""
     entry = port.entry
     parts = [facts([
-        ("Link", entry.link), ("State", entry.state if entry.state != "None" else ""),
+        ("Link", entry.link.strip() or "Unknown"), ("State", entry.state if entry.state != "None" else ""),
         ("Speed", " ".join(part for part in (entry.speed, entry.duplex) if part and part != "None")),
         ("Description", entry.description),
     ])]
@@ -240,7 +244,9 @@ class ResultsPage(QWidget):
         self.search = SearchField("Search ports, MACs, IPs, VLANs, neighbours or descriptions", "Search results")
         self.search.setMinimumWidth(180)
         self.search.searched.connect(self._search)
-        self.filter = Segmented([(_ALL, "All"), (UP, "Up"), (DOWN, "Down"), (DISABLED, "Disabled")], _ALL, "Link state")
+        self.filter = Segmented([
+            (_ALL, "All"), (UP, "Up"), (DOWN, "Down"), (DISABLED, "Disabled"), (UNKNOWN_LINK, "Unknown"),
+        ], _ALL, "Link state")
         self.filter.changed.connect(lambda _: self._fill())
         self.addresses_button = Button("Address data", "addresses", on_click=addresses, tip_text="Match MACs to IPs and hostnames from ARP or DHCP exports")
         self.fold_button = Button(icon="collapse", kind="icon", on_click=self._fold, tip_text="Collapse all switches")
@@ -248,7 +254,16 @@ class ResultsPage(QWidget):
         self.find_button = Button("Find a device", on_click=self._find_device)
         self.find_button.setAccessibleName("Find a device")
         self._tools = QWidget()
-        self._tools.setLayout(row(self.search, self.filter, self.find_button, self.addresses_button, self.fold_button, spacing=10))
+        self._controls = (self.search, self.filter, self.find_button, self.addresses_button, self.fold_button)
+        grid = QGridLayout(self._tools)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(6)
+        for index, control in enumerate(self._controls):
+            grid.addWidget(control, 0, index)
+        grid.setColumnStretch(0, 1)
+        self._wrapped = False
+        self._tools.installEventFilter(self)
         self.search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         self.table = Table(COLUMNS, lambda port: port_cells(port, self._query), "Ports")
@@ -307,8 +322,8 @@ class ResultsPage(QWidget):
         switches = space.results
         self._rows = [(switch, port_rows(switch, space.addresses)) for switch in switches]
         ports = [entry for switch in switches for entry in switch.interfaces]
-        states = [link_state(entry.link) for entry in ports]
-        up, down, disabled = (states.count(state) for state in (UP, DOWN, DISABLED))
+        states = Counter(link_state(entry.link) for entry in ports)
+        up, unknown = states[UP], states[UNKNOWN_LINK]
         self.stats["switches"].number.setText(f"{len(switches):,}")
         incomplete = sum(bool(switch.warnings or switch.av.gaps or switch.power.incomplete or switch.fibre.incomplete)
                          for switch in switches)
@@ -318,8 +333,10 @@ class ResultsPage(QWidget):
         lags = sum(len(switch.lags) for switch in switches)
         self.stats["ports"].note.setText(f"and {count(lags, 'LAG')}" if lags else "")
         self.stats["up"].number.setText(f"{up:,}")
-        self.stats["up"].note.setText(f"{up / len(ports):.0%}" if ports else "")
-        self.stats["up"].meter.set_parts((up, "success"), (down, "scroll"), (disabled, "border"))
+        percent = f"{up / len(ports):.0%}" if ports else ""
+        self.stats["up"].note.setText(f"{unknown:,} unknown" if unknown else percent)
+        self.stats["up"].meter.set_parts((up, "success"), (states[DOWN], "scroll"),
+                                         (states[DISABLED], "border"), (unknown, "warning"))
         # Every uplink lists the devices behind it again, so count each address once.
         macs = {entry.mac for switch in switches for entry in switch.mac_table}
         self.stats["macs"].number.setText(f"{len({normalise_mac(mac) or mac for mac in macs}):,}")
@@ -400,6 +417,21 @@ class ResultsPage(QWidget):
         form = AvFindings(self.window(), self._space.poll, self.findings)
         form.run(form.table)
 
+    def eventFilter(self, watched, event):
+        # Filter widths change with the counts, even when the window doesn't resize.
+        if watched is self._tools and event.type() in (QEvent.LayoutRequest, QEvent.Resize):
+            grid = self._tools.layout()
+            needed = sum(max(w.minimumWidth(), w.minimumSizeHint().width()) for w in self._controls)
+            wrap = needed + grid.horizontalSpacing() * (len(self._controls) - 1) > self._tools.width()
+            if wrap != self._wrapped:
+                self._wrapped = wrap
+                grid.removeWidget(self.filter)
+                if wrap:
+                    grid.addWidget(self.filter, 1, 0, 1, len(self._controls), Qt.AlignLeft)
+                else:
+                    grid.addWidget(self.filter, 0, 1)
+        return super().eventFilter(watched, event)
+
     def _fit_tools(self) -> None:
         """Keep actions readable beside the port panel in a narrow window."""
         narrow = self.width() < 1100 and not self.details.isHidden()
@@ -415,7 +447,7 @@ class ResultsPage(QWidget):
             short = "AV" if all_tools else "AV findings"
             self.av_button.setText(short if compact else full)
             self.av_button.set_tip(full if compact else "")
-        compact = self.width() < 900
+        compact = self.width() < 1000
         self.search.setMinimumWidth(120 if compact else 180)
         self.find_button.setText("Find" if compact else "Find a device")
         self.find_button.set_tip("Find a device" if compact else "")
@@ -455,8 +487,9 @@ class ResultsPage(QWidget):
     def _fill(self) -> None:
         found = [(switch, [port for port in ports if port.matches(self._query)]) for switch, ports in self._rows]
         everything = [port for _, ports in found for port in ports]
-        counts = {state: sum(port.state == state for port in everything) for state in (UP, DOWN, DISABLED)}
-        self.filter.set_counts({_ALL: len(everything), **counts})
+        counts = Counter(port.state for port in everything)
+        self.filter.set_counts({_ALL: len(everything), UP: counts[UP], DOWN: counts[DOWN],
+                                DISABLED: counts[DISABLED], UNKNOWN_LINK: counts[UNKNOWN_LINK]})
         wanted = self.filter.value
         groups = []
         for switch, ports in found:
@@ -472,10 +505,12 @@ class ResultsPage(QWidget):
         self.fold_button.setEnabled(not self._query)
 
     def _group(self, switch: ParsedSwitchData, ports: list[PortRow]) -> Group:
-        states = [link_state(entry.link) for entry in switch.interfaces]
-        counts = [(f"{states.count(UP)} up", "success"), (f"{states.count(DOWN)} down", "muted")]
-        if DISABLED in states:
-            counts.append((f"{states.count(DISABLED)} disabled", "faint"))
+        states = Counter(link_state(entry.link) for entry in switch.interfaces)
+        counts = [(f"{states[UP]} up", "success"), (f"{states[DOWN]} down", "muted")]
+        if states[DISABLED]:
+            counts.append((f"{states[DISABLED]} disabled", "faint"))
+        if states[UNKNOWN_LINK]:
+            counts.append((f"{states[UNKNOWN_LINK]} unknown", "warning"))
         return Group(
             key=id(switch), title=switch_name(switch), item=switch, rows=ports, counts=counts,
             notes=[note for note in (switch.host if switch.hostname else "", switch.model, switch.firmware) if note],

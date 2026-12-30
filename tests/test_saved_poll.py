@@ -114,7 +114,7 @@ class SavedPollTests(unittest.TestCase):
         switch = document["switches"][0]
         for name in ("link", "state", "duplex", "speed"):
             del switch["lags"][0][name]
-        for link, expected in (("Up", "Up"), ("Down", "Down"), ("Disabled", "Down")):
+        for link, expected in (("Up", "Up"), ("Down", "Down"), ("Disabled", "Down"), ("", ""), ("Unknown", "")):
             with self.subTest(link=link):
                 switch["interfaces"][0]["link"] = link
                 self.path.write_text(json.dumps(document), encoding="utf-8")

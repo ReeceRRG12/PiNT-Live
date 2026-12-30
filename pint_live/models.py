@@ -15,7 +15,7 @@ from pint_live.port_history import CounterRun
 @dataclass
 class InterfaceEntry:
     port: str
-    link: str           # Up / Down / Disabled
+    link: str           # Reported link, possibly missing or unrecognised
     state: str          # Forward / Blocking / Connected / NotConnect / etc.
     duplex: str
     speed: str
@@ -151,11 +151,24 @@ class ParsedSwitchData:
         MACs learned on a LAG are listed against the LAG, not against its ports.
         LAGs stay out of ``interfaces`` so that port totals count only real ports.
         """
-        up = {interface.port for interface in self.interfaces if interface.link == "Up"}
+        from pint_live.port_rows import DISABLED, DOWN, UP, link_state
+
+        # Older polls can lack a bundle reading. An empty or partial member
+        # list cannot establish that every link is down.
+        states = {i.port: link_state(i.link) for i in self.interfaces} if self.lags else {}
+
+        def bundle_link(lag):
+            if lag.link:
+                return lag.link
+            members = {states.get(port) for port in lag.members}
+            if UP in members:
+                return "Up"
+            return "Down" if members and members <= {DOWN, DISABLED} else ""
+
         return self.interfaces + [
             InterfaceEntry(
                 port=lag.interface,
-                link=lag.link or ("Down" if up.isdisjoint(lag.members) else "Up"),
+                link=bundle_link(lag),
                 state=lag.state, duplex=lag.duplex, speed=lag.speed, tag="", pvid=lag.pvid,
                 description=lag.name, untagged_vlan=lag.untagged_vlan, tagged_vlans=lag.tagged_vlans,
             )
