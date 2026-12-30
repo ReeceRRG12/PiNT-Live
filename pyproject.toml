@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pint-live"
-version = "2.1.2"
+version = "2.1.3"
 description = "Automated network documentation: pull live switch data and export clean Excel workbooks"
 requires-python = ">=3.10"
 dependencies = [

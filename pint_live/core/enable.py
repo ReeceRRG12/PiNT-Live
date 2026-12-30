@@ -5,14 +5,13 @@ import re
 from netmiko.exceptions import NetmikoBaseException
 from paramiko import SSHException
 
+from pint_live import poll_errors as reasons
+
 
 class EnableError(Exception):
     """An enable failure safe to display, including during an AV poll."""
 
 
-_NEEDS_ENABLE = (
-    "The login stopped at >. Add an enable password or use a login that goes straight to #."
-)
 # The drivers' default password patterns also match '% No password set'.
 # Never send a secret into the shell in response to that message.
 _PASSWORD = r"\bpassword[ \t]*:"
@@ -56,10 +55,10 @@ def _enable_once(connection, enable, vendor: str, secret: str) -> str:
         # submit 'exit' or 'logout' as another password on disconnect.
         connection.cleanup = lambda: None
         if not secret:
-            raise EnableError(_NEEDS_ENABLE) from None
+            raise EnableError(reasons.NEEDS_ENABLE) from None
         if not challenged:
-            raise EnableError("Could not enter enable mode. Check the login's privileges.") from None
-        raise EnableError("The enable password was refused or the switch stopped responding.") from None
+            raise EnableError(reasons.ENABLE_FAILED) from None
+        raise EnableError(reasons.ENABLE_REFUSED) from None
     finally:
         del connection.read_until_pattern, connection.normalize_cmd
 
@@ -84,4 +83,4 @@ def open_with_enable(connection, device_type: str, secret: str) -> None:
             _enable_once(connection, connection.enable, vendor, secret)
         elif not connection.check_enable_mode():
             # Keep what a restricted account can read, with a collection note.
-            connection.enable_warning = _NEEDS_ENABLE
+            connection.enable_warning = reasons.NEEDS_ENABLE

@@ -9,6 +9,7 @@ from pint_live import __version__
 from pint_live.av.models import Evidence
 from pint_live.fibre import FibreData, Optic
 from pint_live.poe import PowerData, PowerPort
+from pint_live.poll_errors import reviewed_reason
 from pint_live.port_history import CounterRun
 
 
@@ -213,6 +214,10 @@ class UnpolledSwitch:
     """A switch that was due to be polled but returned nothing."""
     host: str
     reason: str
+
+    def __post_init__(self):
+        # Includes older saved polls and the workspace's retry comparisons.
+        self.reason = reviewed_reason(self.reason)
 
 
 @dataclass

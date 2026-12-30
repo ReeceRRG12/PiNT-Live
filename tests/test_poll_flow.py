@@ -360,7 +360,8 @@ class PollTests(WindowCase):
         with patch.object(app, "run_poll", side_effect=RuntimeError("can't start new thread")):
             self.start_poll("192.0.2.1", "192.0.2.2")
             self.finish_poll()
-        self.assertEqual({item.reason for item in self.window.space.unpolled}, {"can't start new thread"})
+        reasons = {item.reason for item in self.window.space.unpolled}
+        self.assertEqual(reasons, {"Poll failed. Check connectivity, login and read permissions."})
         self.assertEqual(len(self.window.space.failed), 2)
 
     def test_a_poll_that_finishes_behind_a_dialog_leaves_the_page_alone(self):

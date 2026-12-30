@@ -11,14 +11,12 @@ from pint_live import __version__
 from pint_live.arp import ArpTable
 from pint_live.core.session import Credentials, SwitchTarget
 from pint_live.models import ParsedSwitchData, Poll, UnpolledSwitch
+from pint_live.poll_errors import STOPPED
 from pint_live.vendors import REGISTRY as VENDORS
 
 DEFAULT_VENDOR = "Ruckus"
 PROTOCOLS = ("SSH", "Telnet")
 MOST_AT_ONCE = 20
-
-_STOPPED = "The poll was stopped first"
-
 
 _LOGIN_FIELDS = ("username", "password", "enable_password")
 
@@ -202,7 +200,7 @@ class Workspace(_LoginFields):
             self._order = list(self._polled_hosts)
             # Whatever Stop leaves unreached keeps this reason.
             self._unpolled_by_row = {
-                row_id: UnpolledSwitch(host, _STOPPED) for row_id, host in self._polled_hosts.items()
+                row_id: UnpolledSwitch(host, STOPPED) for row_id, host in self._polled_hosts.items()
             }
         for row_id in self._polled_hosts:
             self._ssh_rows.pop(row_id, None)

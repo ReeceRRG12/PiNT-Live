@@ -76,7 +76,9 @@ class PollWorkerTests(unittest.TestCase):
         results, errors, stopped = _poll(jobs, connect)
 
         self.assertEqual([result.host for result in results], ["10.0.0.2"])
-        self.assertEqual(errors, [("10.0.0.1", "VPN dropped")])
+        self.assertEqual(errors, [
+            ("10.0.0.1", "Poll failed. Check connectivity, login and read permissions."),
+        ])
         self.assertFalse(stopped)
         failed_connection.disconnect.assert_called_once()
         good_connection.disconnect.assert_called_once()

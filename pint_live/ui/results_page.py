@@ -25,6 +25,12 @@ from pint_live.ui.widgets import (
 )
 from pint_live.ui.wording import count
 
+EXPORT_SCOPE = (
+    "Excel includes all collected switches and ports, even rows hidden by filters. "
+    "Matching IP addresses and hostnames from ARP or DHCP imports are included. "
+    "The workbook is unencrypted. Review it before sharing."
+)
+
 COLUMNS = [
     Column("Port", 92, 118, share=1),
     Column("Link", 100, 106),
@@ -223,9 +229,14 @@ class ResultsPage(QWidget):
         self.save_button = Button("Save", "save", on_click=save_poll, tip_text="Save this poll to open or compare later")
         self.compare_button = Button("Compare", "compare", on_click=compare, tip_text="Compare with a saved poll")
         exports = menu(self)
-        exports.addAction("Excel workbook…", lambda: export(False))
+        exports.setToolTipsVisible(True)
+        ordinary = exports.addAction("Excel workbook (all rows)…", lambda: export(False))
+        ordinary.setToolTip(EXPORT_SCOPE)
         self.raw_action = exports.addAction("Excel workbook with raw CLI output…", lambda: export(True))
+        self.raw_action.setToolTip(EXPORT_SCOPE + " Raw CLI output may also contain secrets.")
         self.export_button = MenuButton("Export", "export", "primary", exports)
+        self.export_button.set_tip(EXPORT_SCOPE)
+        self.export_button.setAccessibleDescription(EXPORT_SCOPE)
         header = row(
             column(self.title, self.subtitle, spacing=2), self.open_button, self.save_button,
             self.compare_button, self.export_button,

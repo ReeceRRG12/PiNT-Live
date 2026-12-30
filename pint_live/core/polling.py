@@ -8,11 +8,12 @@ from collections.abc import Callable
 from datetime import datetime
 from enum import Enum
 
-from netmiko.exceptions import ReadTimeout
+from netmiko.exceptions import NetmikoAuthenticationException, ReadTimeout
 
+from pint_live import poll_errors as reasons
 from pint_live.core.enable import EnableError
 from pint_live.core.host_keys import HostKeyError, KeyReview
-from pint_live.core.session import SwitchTarget
+from pint_live.core.session import SessionError, SwitchTarget
 from pint_live.models import ParsedSwitchData
 from pint_live.parsers.common import paged, read_refusal
 
@@ -30,11 +31,24 @@ class Stage(Enum):
     FAILED = "Failed"
 
 
-def friendly_poll_error(exc: Exception) -> str:
+def friendly_poll_error(exc: Exception, *, connected: bool = False) -> str:
+    """Classify failures without rendering arbitrary exceptions or their causes."""
     if isinstance(exc, ReadTimeout):
-        return "Timed out waiting for the switch response"
-    message = next((line.strip() for line in str(exc).splitlines() if line.strip()), "")
-    return message or type(exc).__name__
+        return reasons.READ_TIMEOUT
+    if isinstance(exc, NetmikoAuthenticationException):
+        return reasons.LOGIN_REFUSED
+    if isinstance(exc, TimeoutError):
+        return reasons.READ_TIMEOUT if connected else reasons.CONNECT_TIMEOUT
+    if isinstance(exc, (SessionError, EnableError, HostKeyError, ConnectionError)):
+        detail = exc.args[0] if len(exc.args) == 1 else None
+        reason = reasons.reviewed_reason(detail)
+        if reason == reasons.POLL_FAILED:
+            if isinstance(exc, HostKeyError):
+                return reasons.KEY_FAILED
+            if isinstance(exc, EnableError):
+                return reasons.ENABLE_FAILED
+        return reason
+    return reasons.POLL_FAILED
 
 
 _REFUSED_RE = re.compile(
@@ -152,11 +166,13 @@ def run_poll(
                 parsed = job["parser"].parse(raw)
                 warning = getattr(connection, "enable_warning", "")
                 if isinstance(warning, str) and warning:
+                    warning = (reasons.NEEDS_ENABLE if type(warning) is str and warning == reasons.NEEDS_ENABLE
+                               else reasons.ENABLE_WARNING)
                     if not parsed.interfaces:
                         return None, warning
                     parsed.warnings.append(warning)
                 if not parsed.interfaces:
-                    raise ValueError("No interfaces were recognised in the switch output")
+                    return None, reasons.NO_INTERFACES
                 try:
                     _collect_optional(parsed, job, connection, stop_requested)
                 except PollCancelled:
@@ -190,9 +206,9 @@ def run_poll(
                 if exc.review is not None and on_key is not None:
                     with lock:
                         notify(on_key, row_id, exc.review)
-                return None, str(exc)
+                return None, friendly_poll_error(exc)
             except EnableError as exc:
-                return None, str(exc)
+                return None, friendly_poll_error(exc)
             except PollCancelled:
                 cancelled.set()
                 return None
@@ -205,13 +221,13 @@ def run_poll(
             except Exception as exc:
                 # Driver exceptions can contain session or credential text.
                 if job.get("av"):
-                    return None, "AV poll failed. Check connectivity, login and read permissions."
+                    return None, reasons.AV_FAILED
+                reason = friendly_poll_error(exc, connected=connection is not None)
                 login = target.credentials
                 for secret in (login.password, getattr(login, "enable_password", "")):
-                    # Some drivers strip whitespace when formatting a failure.
-                    if secret.strip() and secret.strip() in str(exc):
-                        return None, "Poll failed. Check connectivity, login and read permissions."
-                return None, friendly_poll_error(exc)
+                    if secret.strip() and secret.strip() in reason:
+                        return None, reasons.POLL_FAILED
+                return None, reason
             finally:
                 if connection is not None:
                     try:
@@ -232,7 +248,7 @@ def run_poll(
             try:
                 outcome = poll_one(jobs[index], row_id)
             except Exception as exc:
-                outcome = None, ("AV poll failed" if jobs[index].get("av") else friendly_poll_error(exc))
+                outcome = None, (reasons.AV_FAILED if jobs[index].get("av") else friendly_poll_error(exc))
             if outcome is not None:
                 if outcome[1] is not None:
                     notify(on_stage, row_id, Stage.FAILED, outcome[1])

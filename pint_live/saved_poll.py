@@ -17,6 +17,7 @@ from typing import Optional, get_args, get_origin, get_type_hints
 
 from pint_live.models import Poll
 from pint_live.output import pending_output
+from pint_live.poll_errors import reviewed_reason
 from pint_live.port_history import MAX_RUNS
 from pint_live.parsers.hp_aruba import add_trunks
 
@@ -55,7 +56,9 @@ def save_poll(poll: Poll, path: Path) -> Path:
         "switches": switches,
         "av_vlans": poll.av_vlans,
         "expect_querier": poll.expect_querier,
-        "unpolled": [asdict(switch) for switch in poll.unpolled],
+        "unpolled": [
+            {"host": switch.host, "reason": reviewed_reason(switch.reason)} for switch in poll.unpolled
+        ],
     })
     # A baseline cannot be collected again after a cutover, so never leave a
     # half-written file where a good one was.

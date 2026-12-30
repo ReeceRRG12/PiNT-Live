@@ -100,7 +100,7 @@ class ConnectionFailureTests(_IsolatedSession):
             (NoValidConnectionsError({("192.0.2.1", 22): no_route}),
              "Could not connect: No route to host"),
             (IncompatiblePeer("Incompatible ssh peer (no acceptable kex algorithm)"),
-             "Could not connect: Incompatible ssh peer (no acceptable kex algorithm)"),
+             "The switch and client could not agree on SSH algorithms."),
             (SSHException("Error reading SSH protocol banner"), closed),
             (SSHException("Negotiation failed."), closed),
             (ConnectionResetError(errno.ECONNRESET, "Connection reset by peer"), closed),

@@ -10,6 +10,7 @@ from netmiko.exceptions import ReadTimeout
 from pint_live.core.polling import PollCancelled, Stage, collection_warnings, run_poll
 from pint_live.core.session import Credentials
 from pint_live.models import InterfaceEntry, ParsedSwitchData
+from pint_live.poll_errors import POLL_FAILED
 
 
 def _parsed(host):
@@ -201,9 +202,9 @@ class ConcurrentPollingTests(unittest.TestCase):
 
         self.assertEqual(completed_hosts, ["192.0.2.3", "192.0.2.1"])
         self.assertEqual([result.host for result in results], ["192.0.2.1", "192.0.2.3"])
-        self.assertEqual(errors, [("192.0.2.2", "bad credentials")])
+        self.assertEqual(errors, [("192.0.2.2", POLL_FAILED)])
         self.assertEqual(list(outcomes), ["row-1", "row-2", "row-3"])
-        self.assertEqual(outcomes["row-2"], (None, "bad credentials"))
+        self.assertEqual(outcomes["row-2"], (None, POLL_FAILED))
         self.assertFalse(stopped)
 
     def test_stop_cancels_active_jobs_and_does_not_connect_queued_jobs(self):
@@ -337,10 +338,10 @@ class ConcurrentPollingTests(unittest.TestCase):
         )
 
         self.assertEqual(len(results), 1)
-        self.assertEqual(errors, [("192.0.2.1", "authentication failed")])
+        self.assertEqual(errors, [("192.0.2.1", POLL_FAILED)])
         self.assertEqual(list(outcomes), ["good-row", "bad-row"])
         self.assertIs(outcomes["good-row"][0], results[0])
-        self.assertEqual(outcomes["bad-row"], (None, "authentication failed"))
+        self.assertEqual(outcomes["bad-row"], (None, POLL_FAILED))
 
 
 if __name__ == "__main__":

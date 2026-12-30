@@ -2,6 +2,30 @@
 
 ---
 
+## v2.1.3 (Stable) · Limit saved failure details
+
+30 December 2026. [Download v2.1.3](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.3) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Diagnostic privacy
+
+- When a switch cannot be read, Live reports a recognised reason or a general failure message. It keeps driver error text out of saved failure reasons and uses fixed warnings when it cannot confirm enable mode. A read timeout after login is distinct from a connection timeout.
+- Opening an older poll replaces unrecognised failure reasons in memory. Saving a copy leaves those details out of the new file. Opening the original leaves it untouched.
+- The Excel controls now explain that exports include all collected switches and ports, even rows hidden by filters. Matching IP addresses and hostnames from ARP or DHCP imports are included. Both saved polls and workbooks are unencrypted and can contain network details. Review them before sharing.
+
+### What we tested
+
+All 923 eligible offline tests passed, including nine new privacy checks. Synthetic driver details stayed out of tested failures, saved polls and workbooks. Both themes passed the raw export warning and cancellation checks. Five SSH loopback checks were excluded locally.
+
+Physical switches, real customer data and live traffic remain untested.
+
+---
+
 ## v2.1.2 (Stable) · Verify release files before publication
 
 30 December 2026. [Download v2.1.2](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.2) for Windows x64, Apple Silicon or Intel Mac.

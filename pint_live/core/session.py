@@ -1,5 +1,6 @@
 """SSH and Telnet session management via Netmiko."""
 
+import errno
 import socket
 from dataclasses import dataclass, field
 from typing import Optional
@@ -8,6 +9,7 @@ from netmiko import ConnectHandler, NetmikoAuthenticationException, NetmikoTimeo
 from netmiko.exceptions import ReadTimeout
 from paramiko.ssh_exception import IncompatiblePeer, NoValidConnectionsError
 
+from pint_live import poll_errors as reasons
 from pint_live.core.enable import EnableError, open_with_enable
 from pint_live.core.host_keys import HostKeyError, HostKeyPolicy
 
@@ -44,22 +46,26 @@ def _failure_message(device_type: str, exc: Exception) -> str:
         # One error for each address tried. A refusal says the most.
         errors = list(cause.errors.values())
         cause = next((e for e in errors if isinstance(e, ConnectionRefusedError)), errors[0])
-    reason = getattr(cause, "strerror", None) or str(cause) or type(cause).__name__
-
     if isinstance(cause, TimeoutError):
-        return "The connection timed out. Is the switch reachable?"
+        return reasons.CONNECT_TIMEOUT
     if isinstance(cause, socket.gaierror):
-        return "The name could not be found. Check it, or use the switch's IP address."
+        return reasons.NAME_UNKNOWN
     if isinstance(cause, ConnectionRefusedError):
-        protocol = "Telnet" if device_type.endswith("_telnet") else "SSH"
-        return f"The connection was refused. Is {protocol} enabled on the switch?"
-    if isinstance(cause, (ConnectionError, EOFError)) or reason.startswith(
+        return reasons.TELNET_REFUSED if device_type.endswith("_telnet") else reasons.SSH_REFUSED
+    if isinstance(cause, OSError) and cause.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH):
+        return reasons.NO_ROUTE
+    if isinstance(cause, IncompatiblePeer):
+        return reasons.INCOMPATIBLE
+    # Paramiko gives these conditions the same exception type. Inspect only
+    # the first string argument for classification. Never forward driver text.
+    detail = cause.args[0] if cause.args and type(cause.args[0]) is str else ""
+    if isinstance(cause, (ConnectionError, EOFError)) or detail.startswith(
         ("Error reading SSH protocol banner", "Negotiation failed")
     ):
-        return "The switch closed the connection before login. Are all its sessions in use?"
-    if reason == "No existing session":
-        return "The switch answered but did not finish setting up SSH. It may be busy."
-    return f"Could not connect: {reason}"
+        return reasons.CLOSED
+    if detail == "No existing session":
+        return reasons.BUSY
+    return reasons.CONNECT_FAILED
 
 
 def _connect(target: SwitchTarget, device_type: str, policy: HostKeyPolicy | None, disabled: dict | None):
@@ -104,7 +110,7 @@ def open_session(target: SwitchTarget, device_type: str = "ruckus_fastiron"):
             # its fingerprint with the very same approval policy in force.
             return _connect(target, device_type, policy, None)
     except NetmikoAuthenticationException:
-        raise SessionError("The login was refused. Check the username and password.") from None
+        raise SessionError(reasons.LOGIN_REFUSED) from None
     except (ReadTimeout, HostKeyError, EnableError):
         raise
     except Exception as exc:

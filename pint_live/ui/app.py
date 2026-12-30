@@ -27,13 +27,14 @@ from pint_live.core.workspace import Workspace
 from pint_live.dhcp import load_dhcp_many
 from pint_live.exporters import excel
 from pint_live.models import Poll
+from pint_live.poll_errors import NOT_STARTED
 from pint_live.saved_poll import SavedPollError, load_poll, save_poll
 from pint_live.ui import dialogs, icons, theme
 from pint_live.ui import update_controller as updates
 from pint_live.ui.av import AvScope
 from pint_live.ui.compare_page import ComparePage
 from pint_live.ui.map_page import MapPage
-from pint_live.ui.results_page import ResultsPage
+from pint_live.ui.results_page import EXPORT_SCOPE, ResultsPage
 from pint_live.ui.settings_page import WEBSITE, SettingsPage, open_link
 from pint_live.ui.switches_page import SwitchesPage
 from pint_live.ui.widgets import SEMIBOLD, Button, Card, Label, Toast, column, row
@@ -217,7 +218,8 @@ class MainWindow(QWidget):
         self._poll_action = action("Poll switches", self.poll, "Ctrl+R")
         self._stop_action = action("Stop polling", self.stop, "Ctrl+.")
         self._save_action = action("Save poll…", self.save_poll, QKeySequence.Save)
-        self._export_action = action("Export to Excel…", lambda: self.export(False), "Ctrl+E")
+        self._export_action = action("Export all rows to Excel…", lambda: self.export(False), "Ctrl+E")
+        self._export_action.setToolTip(EXPORT_SCOPE)
         self._open_action = action("Open poll…", self.open_poll, QKeySequence.Open)
         find = action("Find", self._find, QKeySequence.Find)
         places = [
@@ -387,7 +389,7 @@ class MainWindow(QWidget):
         try:
             threading.Thread(target=self._poll_worker, args=(jobs, self.space.at_once), daemon=True).start()
         except RuntimeError:
-            reason = "Could not start the poll. Retry when the computer is less busy."
+            reason = NOT_STARTED
             failures = {job["row_id"]: (None, reason) for job in jobs}
             for row_id in failures:
                 self.switches.show_stage(row_id, Stage.FAILED, reason)
@@ -635,10 +637,14 @@ class MainWindow(QWidget):
         if raw and not dialogs.ask(
             self, "Include raw CLI output?",
             "Raw output may include running configurations, password hashes, SNMP "
-            "communities, usernames, IP addresses and other sensitive client data.", "Include it", danger=True,
+            "communities, usernames, IP addresses and other sensitive client data.\n\n" + EXPORT_SCOPE,
+            "Include it", danger=True,
         ):
             return
-        path = self._save_as("Export to Excel", f"pint_live_export_{datetime.now():%Y%m%d_%H%M%S}", "xlsx", _WORKBOOKS)
+        title = "Export all rows to Excel"
+        if self.space.addresses is not None:
+            title += " with ARP/DHCP matches"
+        path = self._save_as(title, f"pint_live_export_{datetime.now():%Y%m%d_%H%M%S}", "xlsx", _WORKBOOKS)
         if path is None:
             return
         # Loading another address file changes the table in place, so export a copy of it.

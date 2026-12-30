@@ -101,8 +101,8 @@ class PollTests(unittest.TestCase):
         space.start()
         space.finish(_outcomes(space, "Timed out", "Refused"))
         space.start(retry=True)
-        space.finish(_outcomes(space, None, "Refused again"))
-        self.assertEqual([item.reason for item in space.unpolled], ["Timed out", "Refused again"])
+        space.finish(_outcomes(space, None, "Connection failed"))
+        self.assertEqual([item.reason for item in space.unpolled], ["Timed out", "Connection failed"])
         self.assertEqual(space.failed, {switch.row_id for switch in space.switches})
         self.assertFalse(space.unsaved, "nothing was collected")
 

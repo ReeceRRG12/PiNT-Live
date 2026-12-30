@@ -11,12 +11,11 @@ from pathlib import Path
 
 import paramiko
 
+from pint_live import poll_errors as reasons
 from pint_live import update_settings
 
 _HOST = r"[\w.:%-]+"
 _ADDRESS = re.compile(rf"(?:{_HOST}|\[{_HOST}\]:[0-9]+)")
-_READ_FAILED = "Could not read PiNT Live's known_hosts file. Check the file and its permissions."
-_STALE = "The saved SSH host keys changed during the poll. Retry and check the fingerprints again."
 
 
 @dataclass(frozen=True)
@@ -66,7 +65,7 @@ def _read() -> tuple[dict[str, paramiko.PKey], str, bytes]:
         return keys, text, hashlib.sha256(data).digest()
     except Exception as exc:
         # Key decoders can also raise algorithm-specific errors.
-        raise HostKeyError(_READ_FAILED) from exc
+        raise HostKeyError(reasons.KEY_READ_FAILED) from exc
 
 
 class HostKeyPolicy(paramiko.MissingHostKeyPolicy):
@@ -74,7 +73,7 @@ class HostKeyPolicy(paramiko.MissingHostKeyPolicy):
 
     def __init__(self, host: str, port: int):
         if not re.fullmatch(_HOST, host):
-            raise HostKeyError("Check the SSH address or host name.")
+            raise HostKeyError(reasons.INVALID_HOST)
         self.address = host.lower() if port == 22 else f"[{host.lower()}]:{port}"
         keys, _, self.revision = _read()
         self.previous = keys.get(self.address)
@@ -90,14 +89,14 @@ class HostKeyPolicy(paramiko.MissingHostKeyPolicy):
 
     def missing_host_key(self, client, hostname, key):
         if hostname.lower() != self.address:
-            raise HostKeyError("The SSH address changed before login.")
+            raise HostKeyError(reasons.ADDRESS_CHANGED)
         if key == self.previous:
             if _read()[0].get(self.address) != key:
-                raise HostKeyError(_STALE)
+                raise HostKeyError(reasons.KEY_STALE)
             return
         review = KeyReview(self.address, key, self.previous, self.revision)
-        reason = "SSH host key changed" if self.previous else "New SSH host key"
-        raise HostKeyError(f"{reason}. Verify the fingerprint before logging in.", review)
+        reason = reasons.KEY_CHANGED if self.previous else reasons.NEW_KEY
+        raise HostKeyError(reason, review)
 
 
 def save_approved(reviews: list[KeyReview]) -> None:
@@ -110,7 +109,7 @@ def save_approved(reviews: list[KeyReview]) -> None:
         name = review.address
         if (not _ADDRESS.fullmatch(name) or name in approved or revision != review.revision
                 or keys.get(name) != review.previous):
-            raise HostKeyError(_STALE)
+            raise HostKeyError(reasons.KEY_STALE)
         approved[name] = review.key
 
     lines = []
@@ -134,7 +133,7 @@ def save_approved(reviews: list[KeyReview]) -> None:
             with temp:
                 temp.write("\n".join(lines) + "\n")
             if _read()[2] != revision:
-                raise HostKeyError(_STALE)
+                raise HostKeyError(reasons.KEY_STALE)
             pending.replace(path)
         finally:
             pending.unlink(missing_ok=True)
