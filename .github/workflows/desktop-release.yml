@@ -1,5 +1,5 @@
-name: PiNT Live Intel fixed Cargo trial
-run-name: Two independent Intel builds for 95c6fdc, run ${{ github.run_number }}
+name: PiNT Live Intel app difference investigation
+run-name: Investigate eleven Intel differences for 95c6fdc, run ${{ github.run_number }}
 
 on:
   workflow_dispatch:

@@ -171,6 +171,8 @@ def main():
         receipt["ordinary"] = build(root, target)
         installed(receipt)
         hashes = packaged_hashes(receipt)
+        from delta_probe import capture
+        receipt["differences"] = capture(root, label, receipt["ordinary"]["inventory"])
     receipt["stage"] = stage
     for name, sha in sorted(hashes.items()):
         print("Native SHA-256", stage, label, name, sha, flush=True)
