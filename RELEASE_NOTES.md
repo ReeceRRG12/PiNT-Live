@@ -22,6 +22,8 @@ Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the 
 
 All 923 eligible offline tests passed, including nine new privacy checks. Synthetic driver details stayed out of tested failures, saved polls and workbooks. Both themes passed the raw export warning and cancellation checks. Five SSH loopback checks were excluded locally.
 
+In the [three package trials](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52795424738), Windows x64, Apple Silicon and Intel Mac each passed 928 hosted tests, including five SSH loopback checks. The SSH test server logged two connection resets on Windows and one on each Mac. All three packages opened in both themes and passed the simulated counter check. The Windows EXE also passed in a Windows 11 ARM virtual machine. The Apple Silicon app passed locally with no Qt errors, although macOS logged a sandbox warning on launch.
+
 Physical switches, real customer data and live traffic remain untested.
 
 ---
