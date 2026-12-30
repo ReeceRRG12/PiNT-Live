@@ -30,11 +30,11 @@ Turn on **Fibre** before an ordinary or AV poll. Live can request digital optica
 - Fibre health retains explicit alarms from truncated rows and unnumbered module alerts. Incomplete lane evidence prevents ambiguous comparisons. Saved readings and model sources are checked against their command outcomes and times. Stop preserves completed inventory when optional checks are interrupted.
 - The release workflow pins all three builds to one commit and checks the tag, new draft and asset list before publication. Existing releases and drafts stop the workflow.
 
-See the [offline example and vendor support](docs/fibre.md). The candidate includes the optical collector, saved evidence, workbook and Qt views, a [synthetic example](scripts/fibre_example.py), regression tests and updated desktop builds.
+See the [offline example and vendor support](docs/fibre.md). This release includes the optical collector, saved evidence, workbook and Qt views, a [synthetic example](scripts/fibre_example.py), regression tests and updated desktop builds.
 
 ### What we tested
 
-All 751 eligible local offline checks passed. Five SSH loopback cases were reserved for the native build jobs. Both new examples opened in v1.5.0. Of 55 older workbook sheets, 53 retained their values. IGMP and QoS now withhold ambiguous links between switches with repeated names. With unique names all 12 sheets in that workbook matched v1.5.0.
+All 751 eligible local offline checks passed. The [native package trials](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52645206597) passed all 756 tests on each of Windows x64, Apple Silicon and Intel Mac, including five loopback SSH tests. Each package opened both themes and exercised the offline counter worker. We also ran the Apple Silicon app locally and the Windows EXE in a Windows 11 ARM virtual machine. Both new examples opened in v1.5.0. Of 55 older workbook sheets, 53 retained their values. IGMP and QoS now withhold ambiguous links between switches with repeated names. With unique names all 12 sheets in that workbook matched v1.5.0.
 
 Physical optics, restricted switch accounts, live AV networks and hardware-specific output remain untested.
 
