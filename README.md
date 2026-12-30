@@ -28,6 +28,7 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 - **[Find a device](#find-a-device)** traces MAC, IP and hostname evidence offline.
 - **[Fibre health](#fibre-health)** shows signed optical readings, module limits and both directions of confirmed physical links.
 - **[Suspect ports](#suspect-ports)** compares link modes and offers short, read-only SSH counter checks.
+- **[AV comparison](#av-comparison)** separates configuration, observations, group membership and coverage across polls.
 - **[Multicast groups](#multicast-groups)** shows IGMP membership and coverage by VLAN.
 - **[Trace a VLAN](#trace-a-vlan)** inspects candidate paths between two ports.
 - **[Switch map](#switch-map)** shows reported connections, parallel links and expandable bundles in fresh or reopened polls.
@@ -48,21 +49,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v1.9.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.9.0). No Python installation needed.
+[**Download PiNT Live v2.0.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.0.0). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.9.0-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.9.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v1.9.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v2.0.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v2.0.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v2.0.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.9.0 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v2.0.0 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -206,6 +207,17 @@ A switch that failed to poll, or that Stop left unreached, shows as **Unknown** 
 
 **Open** brings back a saved poll to search, export or compare with another. Excel exports cannot be opened as polls.
 
+### AV comparison
+
+Choose **Compare → AV comparison** when either poll contains AV evidence. The earlier poll is **Before** whichever file you opened. Select a row to see both switch readings, their sample times and the next check. The heading shows each poll's start time, VLAN selection and Live version.
+
+- **Configuration** compares IGMP settings and QoS policies at the same scope. A global setting, a bundle and a physical member can each have their own policy. Look at the parent shown in the detail before interpreting a member override.
+- **Observed** compares operational readings such as the elected querier and router ports. A configured querier address cannot establish who won an election.
+- **Membership** compares group snapshots on the same switch and VLAN. A port listed only in the earlier poll may have aged out. Check the source and receivers before drawing conclusions about delivery.
+- **Coverage** explains unread switches, missing settings, incompatible scopes and incomplete group reports. These notes can appear even for two identical files and do not count as changes. An ordinary poll has no AV readings.
+
+For a [synthetic walkthrough](docs/av.md#compare-two-av-polls), run `.venv/bin/python -m scripts.av_compare_example .local/av-200`. Open `after.json`, compare with `before.json` and look for CORE’s VLAN 20 snooping change. Then open `members-after.json` and compare with `members-before.json`. Hall lists Gi1/0/9 only in the earlier snapshot of 239.20.0.1 on VLAN 20.
+
 ### DHCP and ARP imports
 
 On **Results**, choose **Address data**. Load ARP workbooks, or choose whether the DHCP file contains **Leases** or **Reservations**, then click **Load DHCP exports…**. Multiple files can be combined before or after polling. The results view and Excel export use the same loaded data; **Clear all** removes both sources.
@@ -305,7 +317,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v1.9.0 is stable.** Explore multicast membership by VLAN and group in Map. Results and Excel now distinguish unknown links from ports reported down. See the [release notes](RELEASE_NOTES.md).
+**v2.0.0 is stable.** Compare IGMP and QoS evidence from two polls, with transient group membership and missing readings shown separately. See the [release notes](RELEASE_NOTES.md).
 
 Ruckus enable, HP/Aruba Operator and restricted Cisco logins still need field checks.
 

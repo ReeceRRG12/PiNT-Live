@@ -1,4 +1,4 @@
-# IGMP and QoS in PiNT Live v1.2.1
+# IGMP and QoS in PiNT Live
 
 PiNT Live can replay a complete three-switch example without any network access. The switch output is synthetic. No hardware has been checked with these new commands.
 
@@ -29,7 +29,19 @@ The healthy replay uses identity mappings on the Cisco members, enables snooping
 3. **Poll selected** checks SSH host keys before login, then runs the ordinary read-only inventory commands and additional fixed show commands in each selected session. It never follows a neighbour address. **Retry** in an AV poll uses only highlighted failed switches from that poll and retains its VLAN choices. A timeout on an extra command stops the remaining reads on that session so a late answer cannot be mistaken for another command.
 4. Save the poll to review the same scope and parsed evidence later. AV polls discard raw CLI output, including running configurations. Ordinary polls retain the existing separate, warned raw export. Workbooks and saved polls still contain potentially sensitive inventory such as switch names, IP and MAC addresses, port descriptions and policy names. Share accordingly.
 
-Polls saved before v1.1.0 have no AV evidence. A v1.1.0 AV poll may already contain inferred Cisco settings. Poll again with suitable permissions to refresh them. Compare continues to compare ordinary inventory, including any extra LAG and neighbour information available during an AV poll. For a cutover use the same poll mode on both sides. Compare does not compare AV policy or IGMP fields.
+Polls saved before v1.1.0 have no AV evidence. A v1.1.0 AV poll may already contain inferred Cisco settings. Poll again with suitable permissions to refresh them. Compare continues to compare ordinary inventory, including any extra LAG and neighbour information available during an AV poll. For a cutover use the same poll mode on both sides. For Cisco AV polls saved by v1.1.0, the AV comparison shows a coverage note because the earlier settings may have been inferred.
+
+## Compare two AV polls
+
+PiNT Live v2.0.0 adds **AV comparison** alongside the existing lists in Compare. It uses the same switch matching and poll order. Only VLANs selected in both polls are compared for VLAN-specific IGMP settings and group membership. Global, port and bundle settings have separate scopes. Each switch has one sample time for the whole read. Check dates and offsets if the polls overlap.
+
+Run `python -m scripts.av_compare_example build/av-pairs` from the project root with the virtual environment active. These examples use synthetic responses and fixed times.
+
+1. Open `build/av-pairs/after.json` and choose **Compare**. Select `before.json` and choose **AV comparison**. In **Configuration**, check CORE’s snooping setting on VLAN 20 and the AUDIO-IN policy on STAGE’s two physical bundle members. The DSCP assessment is inferred. Live did not measure packet markings.
+2. In **Observed**, compare elected queriers on VLAN 30. **None** is an explicit absence. Missing data remains unknown. **Coverage** shows which legacy Cisco MLS commands were refused or unsupported. A missing fast leave port list cannot establish that fast leave was disabled.
+3. Open `members-after.json` and compare with `members-before.json`. **Membership** shows Hall Gi1/0/9 only in the earlier poll. Gi1/0/8 remains listed. The shared uplink and the same group on VLAN 30 have no membership change. Stage’s refused read stays in Coverage.
+
+Coverage rows do not count as changes. If a group table is incomplete, unclassified or ambiguous, check that reading before interpreting missing ports. Live uses the bounded multicast index and flags a partial comparison after 16,384 rows. The switch commands, saved poll format and Excel sheets stay the same.
 
 ## Reading the report
 

@@ -1,4 +1,4 @@
-"""What changed between two polls, in three lists."""
+"""What changed between two polls, in inventory lists and optional AV evidence."""
 
 from __future__ import annotations
 
@@ -7,11 +7,13 @@ from dataclasses import dataclass
 
 from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QWidget
 
+from pint_live.av.comparison import has_av
 from pint_live.compare import (
     COMPARED, NOTHING, ONLY_AFTER, ONLY_BEFORE, UNKNOWN, Change, Comparison, PortChange, SwitchComparison,
 )
 from pint_live.models import Poll
 from pint_live.ui import theme
+from pint_live.ui.av_compare import AVComparison
 from pint_live.ui.table import Cell, Column, Group, Table
 from pint_live.ui.widgets import (
     SEMIBOLD, Banner, Button, Card, Details, EmptyState, IconLabel, Label, Segmented, column, facts,
@@ -62,6 +64,8 @@ class ComparePage(QWidget):
         self.banner = Banner()
         self.lists = Segmented([(PORTS, "Port changes"), (MACS, "MAC only"), (SWITCHES, "Switches")], PORTS, "List")
         self.lists.changed.connect(self._show_list)
+        self.av_button = Button("AV comparison", on_click=self._av,
+                                tip_text="Compare IGMP, QoS and group snapshots or review gaps")
 
         self.tables = {
             PORTS: Table(COLUMNS[PORTS], _change_cells, "Port changes"),
@@ -79,7 +83,7 @@ class ComparePage(QWidget):
         self.details = Details(lambda: self.tables[self.lists.value].clearSelection())
         body = row(frame, self.details, spacing=12)
         self._full = QWidget()
-        self._full.setLayout(column(sides, self.banner, row(self.lists, None), body, spacing=14))
+        self._full.setLayout(column(sides, self.banner, row(self.lists, None, self.av_button), body, spacing=14))
         self._full.layout().setStretch(3, 1)
 
         self.empty_button = Button("Choose a saved poll…", "open", "primary", on_click=choose)
@@ -111,8 +115,14 @@ class ComparePage(QWidget):
         self._no_results.setVisible(not has_results)
         self.choose_button.hide()
 
+    def _av(self):
+        if self._comparison is not None:
+            form = AVComparison(self.window(), self._comparison)
+            form.run(form.table if form.table.items else form.accept_button)
+
     def show_comparison(self, comparison: Comparison) -> None:
         self._comparison = comparison
+        self.av_button.setVisible(has_av(comparison.before) or has_av(comparison.after))
         self.before.show_poll(comparison.before)
         self.after.show_poll(comparison.after)
         warnings = comparison_warnings(comparison)

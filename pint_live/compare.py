@@ -83,7 +83,7 @@ def compare_polls(one: Poll, other: Poll) -> Comparison:
     before, after = sorted((one, other), key=lambda poll: poll.taken_at)
     versions = before.app_version, after.app_version
     return Comparison(before, after, [
-        _compare_switch(earlier, later, versions) for earlier, later in _match(before, after)
+        _compare_switch(earlier, later, versions) for earlier, later in matched_switches(before, after)
     ])
 
 
@@ -121,7 +121,7 @@ def _name(entry: _Entry | None) -> str:
     return getattr(entry, "hostname", "").casefold()
 
 
-def _match(before: Poll, after: Poll) -> list[tuple[_Entry | None, _Entry | None]]:
+def matched_switches(before: Poll, after: Poll) -> list[tuple[_Entry | None, _Entry | None]]:
     """Pair the entries for each switch, with None where a poll did not include it.
 
     A cutover can move a switch to a new management address, or give its old

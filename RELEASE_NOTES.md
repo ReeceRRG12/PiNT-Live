@@ -2,6 +2,31 @@
 
 ---
 
+## v2.0.0 (Stable) · AV comparison
+
+30 December 2026. [Download v2.0.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.0.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Using AV comparison
+
+- Open **Compare → AV comparison** when either poll has AV evidence. Review configuration, observations and transient group membership separately. Inspect each side’s VLAN selection, version and sample time, then select a row for the readings and next check.
+- Compare IGMP snooping, queriers, query intervals, router ports and fast leave. Inspect QoS trust, policies, mappings, scheduling and inferred DSCP handling at global, bundle and interface scopes. Keep parent policies visible.
+- **Coverage** explains missing reads, different scopes, ambiguous ports and ordinary polls. Only comparable readings count as changes. Group membership cannot prove stream delivery.
+- Added [two synthetic poll pairs](scripts/av_compare_example.py) and a [walkthrough](docs/av.md#compare-two-av-polls). Ordinary inventory comparison, switch commands, saved polls and Excel layouts are unchanged.
+
+### What we tested
+
+All 851 eligible offline tests passed, including 101 focused checks. The local run excluded five SSH loopback tests. We checked Open, Compare, the four AV categories and keyboard navigation in both themes. All 26 synthetic polls round-tripped. Cell values and hyperlinks matched v1.9.0 across 186 Excel sheets.
+
+Physical switches, restricted logins and live traffic remain untested.
+
+---
+
 ## v1.9.0 (Stable) · Multicast groups
 
 30 December 2026. [Download v1.9.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.9.0) for Windows x64, Apple Silicon or Intel Mac.
