@@ -35,6 +35,10 @@ def save_poll(poll: Poll, path: Path) -> Path:
     for switch in poll.switches:
         record = asdict(switch)
         del record["raw_outputs"]
+        for neighbour in record["neighbors"]:
+            for key in ("med_device", "med_policy", "med_power"):
+                if not neighbour[key]:
+                    del neighbour[key]
         for key in ("expectations", "counter_runs"):
             if not record[key]:
                 del record[key]

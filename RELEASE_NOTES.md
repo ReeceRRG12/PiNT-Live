@@ -2,6 +2,31 @@
 
 ---
 
+## v2.1.0 (Stable) · Neighbour evidence
+
+30 December 2026. [Download v2.1.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Reading neighbour reports
+
+- Read combined and split FastIron detail with the existing read-only commands. Keep the mixed CDP/FDP source, outgoing port ID and uncertainty visible. Blank fields, VLAN suffixes and version text no longer supply spurious port matches.
+- Keep indirect sightings, unsupported protocols and endpoint advertisements out of physical confirmation. Group supporting reports by exact port pair and preserve competing evidence in Map. Carry these limits through AV, VLAN traces and optical comparisons.
+- Search and inspect LLDP-MED device type, advertised voice policy and power in Results and Map for supported FastIron and Cisco detail. Keep optional fields in saved polls. Leave configured VLANs, measured power and Excel columns unchanged.
+- Correct the healthy synthetic replay to distinguish an explicitly empty FDP table from missing output. Add [source notes and coverage limits](docs/discovery.md) plus synthetic parsing, compatibility and UI checks. EDP, SONMP/TDP and ProCurve MED detail remain unsupported.
+
+### What we tested
+
+All 885 eligible offline tests passed, including 34 new discovery checks. The local run excluded five SSH loopback tests. We opened saved polls and checked Map and Results in both themes. All 26 earlier synthetic polls reopened. The maps, cell values and links across 178 Excel sheets matched v2.0.0.
+
+Physical switches, restricted logins and live traffic remain untested.
+
+---
+
 ## v2.0.0 (Stable) · AV comparison
 
 30 December 2026. [Download v2.0.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.0.0) for Windows x64, Apple Silicon or Intel Mac.

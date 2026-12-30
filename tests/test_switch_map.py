@@ -140,6 +140,8 @@ class SwitchMapTests(unittest.TestCase):
         ]
         stage.neighbors = [NeighborEntry("LLDP", "2/9", "Core", "", "Ethernet 1/1/22")]
         pair, unresolved = build_map(poll).links
-        self.assertEqual(pair.status, "Reciprocal")
+        # The short port aliases match, but only LLDP supports adjacency.
+        self.assertEqual(pair.status, "One-sided")
+        self.assertEqual(len(pair.reports), 2)
         self.assertEqual(unresolved.status, "Missing peer")
         self.assertFalse(unresolved.drawable)

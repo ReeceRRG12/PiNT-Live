@@ -34,11 +34,11 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 - **[Switch map](#switch-map)** shows reported connections, parallel links and expandable bundles in fresh or reopened polls.
 - **Before and after comparison**: save a poll, reopen it and see what changed after a cutover. Ports where only MAC addresses differ are listed separately, and a switch that failed to poll shows as Unknown, not removed.
 - **Stop control** — cooperatively stop between commands or switches while preserving completed results
-- **Live data collection** — collects version/system, interface, MAC-table, running configuration, and Ruckus LAG and LLDP/CDP neighbour information using vendor-appropriate commands
+- **Live data collection** reads system details, interfaces, MAC tables and running configuration. FastIron polls also read LAGs, LLDP and the mixed CDP/FDP neighbour table.
 - **LAGs and trunks**: maps Ruckus LAG names and IDs to physical members, member health, tagged/untagged VLANs and the MACs learned on each LAG. HP/Aruba trunks show their members, VLANs and MACs too.
 - **AV networks**. Check IGMP and QoS on selected switches, review the evidence for suspected uplink and multicast problems, and export both inventories to Excel. See the [AV guide](docs/av.md).
 - **Optional address enrichment**: combine ARP workbooks (.xlsx) with DHCP exports (.txt, .csv, .tsv or .xlsx) to map port MACs to IPs and hostnames.
-- **Structured Excel export**: Summary, per-switch and LAG sheets with port-state colour coding, VLANs, MACs, LLDP/CDP neighbours and optional imported IP/hostname columns. Includes an IP assignment column: Static, DHCP lease, DHCP reserved or Unknown.
+- **Structured Excel export** includes a summary, per-switch and LAG sheets with port-state colours, VLANs, MACs and neighbour reports. Optional IP and hostname columns show imported addresses. The assignment column distinguishes static addresses, DHCP leases, reservations and unknown assignments.
 - **Workbook navigation** — Summary links open each switch's Main, RAW, and LAG sheets; every detail sheet links back to Summary
 - **Optional raw-output sheets for ordinary polls** — include searchable, line-numbered CLI output when needed, with an explicit sensitive-data warning
 - **Large-site UI performance** — a lightweight results table handles site-sized polls without creating thousands of individual GUI widgets
@@ -49,21 +49,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v2.0.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.0.0). No Python installation needed.
+[**Download PiNT Live v2.1.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.1.0). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v2.0.0-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v2.0.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v2.0.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v2.1.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v2.1.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v2.1.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v2.0.0 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v2.1.0 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -106,7 +106,8 @@ The launch and appearance preferences are stored separately in `%APPDATA%\PiNT L
 
 Open **Map** after polling or opening a saved poll. Drag to pan, scroll or use **+** and **−** to zoom, and choose **Fit** to bring every switch back into view. Search by switch, address, port or protocol. Select a line or switch, or use the arrow keys in **Links and switches**. Press Return to move into the port details. Expand a bundle with the right arrow, then choose **Show in Results** or press Return on a port. This clears Results filters and opens the correct switch.
 
-- A solid line means both ends reported the same pair of ports, even if the protocols differ. A dashed line means one-sided or partial evidence. Expand **neighbour reports** to see who reported what.
+- A solid line means both ends reported the same port pair through eligible LLDP or CDP reports. A dashed line means one-sided or partial evidence. Expand **neighbour reports** to see who reported what.
+- Search **FDP** for mixed FastIron reports or **LLDP-MED** for advertised voice and power evidence. These readings alone cannot confirm a switch link. See [neighbour evidence and coverage limits](docs/discovery.md).
 - Members of the same pair of bundles share a line. Separate parallel links stay separate. A member's state comes from the saved interface or membership record. A reported bundle alone cannot confirm a physical pairing.
 - A switch that did not answer remains unknown. Missing peers, ambiguous names and unmatched ports stay in the list without a guessed connection. A missing reply cannot tell you whether a cable is present.
 - The map only uses this poll. Ordinary FastIron polls can include neighbours. Cisco IOS/IOS-XE and HP/Aruba ProCurve collect neighbour evidence in AV polls. Switches remain browsable even when no neighbours were collected. The map adds no switch commands, DNS lookups or background monitoring.
@@ -297,7 +298,7 @@ SSH connections prefer modern algorithms. Older switches that offer only SHA-1 o
 
 Optional raw-output worksheets can contain the complete running configuration, including any plain-text credentials returned by the switch, password hashes, SNMP communities, usernames, management addresses, and other sensitive client data. They are disabled by default and should be handled as confidential when enabled.
 
-Saved polls leave out raw CLI output, but they hold hostnames, addresses, VLANs and port descriptions. Handle them as confidential too.
+Saved polls leave out raw CLI output, but they hold hostnames, addresses, VLANs, port descriptions and any recognised LLDP-MED policy and power advertisements. Handle them as confidential too.
 
 ---
 
@@ -317,7 +318,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v2.0.0 is stable.** Compare IGMP and QoS evidence from two polls, with transient group membership and missing readings shown separately. See the [release notes](RELEASE_NOTES.md).
+**v2.1.0 is stable.** Inspect mixed CDP/FDP reports and LLDP-MED advertisements in Map and Results. See the [release notes](RELEASE_NOTES.md).
 
 Ruckus enable, HP/Aruba Operator and restricted Cisco logins still need field checks.
 

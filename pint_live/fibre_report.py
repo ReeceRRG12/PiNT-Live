@@ -81,6 +81,8 @@ def _peers(network):
                 claims[local].add(None)
                 claims[far].add(None)
                 continue
+            if report.via_fdp:
+                continue  # Same pair, but an indirect report cannot validate the reverse.
             outgoing[local].add(far)
             claims[local].add(far)
             claims[far].add(local)

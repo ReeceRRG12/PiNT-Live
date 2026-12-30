@@ -1,10 +1,13 @@
 """Parsers for Ruckus ICX (FastIron OS) CLI output."""
 
 import re
+from ipaddress import ip_address
 from typing import Optional
 
 from pint_live.models import InterfaceEntry, LagEntry, MacEntry, NeighborEntry, VlanEntry, ParsedSwitchData
-from pint_live.parsers.common import complete_table, interface_numbers, unread_macs
+from pint_live.parsers.common import complete_table, interface_numbers, paged, read_refusal, unread_macs
+from pint_live.parsers.fdp import parse_fdp
+from pint_live.parsers.lldp_med import parse_med
 
 
 # ---------------------------------------------------------------------------
@@ -409,8 +412,16 @@ def _neighbor_key(label: str) -> Optional[str]:
 
 
 def _clean_neighbor_ip(value: str) -> str:
-    match = re.search(r"(?<![0-9.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9.])", value)
-    return match.group(0) if match else value.strip()
+    # A subtype label, free text or a link-local address is not a unique
+    # management identity. Never copy an arbitrary Address field into a poll.
+    value = re.sub(r"^IPv[46]\s*:\s*", "", value, flags=re.I)
+    try:
+        address = ip_address(value)
+    except ValueError:
+        return ""
+    if "%" in value or address.is_unspecified or address.is_multicast or address.is_loopback or address.is_link_local:
+        return ""
+    return str(address)
 
 
 def _clean_neighbor_value(value: str) -> str:
@@ -425,9 +436,15 @@ def _parse_neighbors(output: str, protocol: str, data: ParsedSwitchData) -> None
     """FastIron can list several Neighbor blocks under one Local port heading."""
     local_port = ""
     current: dict[str, str] = {}
+    med_lines: list[str] = []
+    in_med = announced = False
 
     def flush() -> None:
-        if not current:
+        nonlocal in_med, announced
+        med = parse_med(med_lines) if med_lines and (current or announced) else {}
+        med_lines.clear()
+        in_med = announced = False
+        if not current and not med:
             return
         typed = current.get("port_id", "")
         description = current.get("port_description", "")
@@ -444,19 +461,38 @@ def _parse_neighbors(output: str, protocol: str, data: ParsedSwitchData) -> None
             issue = "Unverified port description" if description else ""
             if description and not typed:
                 source = "Port description"
+        if current.get("conflict"):
+            remote = ""
+            issue = "Conflicting neighbour report"
+            warning = "show lldp neighbors detail had conflicting neighbour fields"
+            if warning not in data.warnings:
+                data.warnings.append(warning)
         data.neighbors.append(NeighborEntry(
             protocol=protocol,
             local_port=local_port,
             device_id=current.get("system_name") or current.get("device_id") or current.get("chassis_id", ""),
-            management_ip=_clean_neighbor_ip(current.get("management_ip", "")),
+            management_ip=current.get("management_ip", ""),
             remote_port=remote,
             port_id=typed, port_source=source, port_description=description, issue=issue,
             platform=current.get("platform", ""),
             capabilities=current.get("capabilities", ""),
+            **med,
         ))
         current.clear()
 
     for line in output.splitlines():
+        # MED inventory and location subfields can also say "Address".
+        # Only explicit LLDP headings may resume identity parsing.
+        if re.match(r"^\s*[+-]\s*MED\b", line, re.I):
+            in_med = True
+        elif in_med and re.match(r"^\s*(?:[+-]|local (?:port|interface|intf)\s*:|neighbou?r\s*:|"
+                                 r"chassis id\b|system name\s*:|device id\s*:)", line, re.I):
+            in_med = False
+            med_lines.append("----")
+        if in_med:
+            if local_port:
+                med_lines.append(line)
+            continue
         match = _NEIGHBOR_FIELD_RE.match(line)
         if not match:
             continue
@@ -470,13 +506,27 @@ def _parse_neighbors(output: str, protocol: str, data: ParsedSwitchData) -> None
             local_port = value
         elif key == "neighbor":
             flush()
-        elif local_port and key and value:
+            announced = True
+        elif local_port:
             # A repeated identity can start another neighbour without a heading.
-            # Blank lines alone can also occur within a single record.
             if key in {"chassis_id", "device_id", "system_name"} and key in current:
                 flush()
-            # Preserve the first useful value except for management address,
-            # where an IPv4 value should replace an earlier subtype line.
+            if not key or not value:
+                continue
+            if key == "management_ip":
+                value = _clean_neighbor_ip(value)
+                if not value or current.get("address_conflict"):
+                    continue
+                prior = current.get(key)
+                if prior and prior != value:
+                    if (":" in prior) == (":" in value):
+                        current.pop(key)
+                        current["address_conflict"] = current["conflict"] = "yes"
+                        continue
+                    if ":" in value:
+                        continue  # Prefer the IPv4 address in a dual-stack report.
+            if key in {"port_id", "remote_port"} and key in current and value != current[key]:
+                current["conflict"] = "yes"
             if key not in current or key == "management_ip":
                 current[key] = value
                 if key == "port_id":
@@ -485,39 +535,6 @@ def _parse_neighbors(output: str, protocol: str, data: ParsedSwitchData) -> None
                                               else "Port ID (MAC address)" if kind == "port id mac address"
                                               else "Other port ID")
     flush()
-
-
-#   Device ID: Router
-#   Entry address(es):
-#     IP address: 192.0.2.143
-#   Platform: cisco RSP4, Capabilities: Router
-#   Interface: Eth 1/1/1, Port ID (outgoing port): FastEthernet5/0/0
-#   Holdtime : 150 seconds
-#   Version :
-#   ...free text...
-#
-# FastIron neighbours give the port ID on a line of its own, followed by
-# "is TAGGED in following VLAN(s):", and add their VLAN settings to the device ID.
-_FDP_FIELDS = {
-    "device_id":     r"^\s*Device ID:\s*(.+?)(?:\s+configured as .*)?$",
-    "management_ip": r"^\s*IP(?:v6)? address[^:\n]*:\s*(\S+)",
-    "platform":      r"^\s*Platform:\s*(.+?)\s*(?:,\s*Capabilities:.*)?$",
-    "capabilities":  r"\bCapabilities:\s*(.+?)\s*$",
-    "local_port":    r"^\s*Interface:[^,\n]*?(mgmt\d+|\d+(?:/\d+)*)\s*(?:,|$)",
-    "remote_port":   r"\bPort ID \(outgoing port\):\s*(.+?)(?:\s+is (?:UN)?TAGGED\b.*)?\s*$",
-}
-
-
-def _parse_fdp_neighbors(output: str, data: ParsedSwitchData) -> None:
-    """Parse ``show fdp neighbors detail``, which lists CDP and FDP neighbours alike."""
-    for block in re.split(r"^(?=\s*Device ID:)", output, flags=re.MULTILINE)[1:]:
-        block = re.split(r"^\s*Version\s*:", block, flags=re.MULTILINE)[0]
-        found = {
-            name: match.group(1) for name, pattern in _FDP_FIELDS.items()
-            if (match := re.search(pattern, block, re.MULTILINE | re.IGNORECASE))
-        }
-        if "local_port" in found:
-            data.neighbors.append(NeighborEntry(protocol="CDP/FDP", **found))
 
 
 # ---------------------------------------------------------------------------
@@ -536,7 +553,12 @@ def parse(raw) -> ParsedSwitchData:
     _parse_lag_interfaces(complete_table(raw.interfaces_output), data)
     excluded = _parse_running_config(config, data)
     _parse_neighbors(complete_table(getattr(raw, "lldp_neighbors_output", "")), "LLDP", data)
-    _parse_fdp_neighbors(complete_table(getattr(raw, "cdp_neighbors_output", "")), data)
+    # The historical attribute stores FastIron's mixed table, not a Cisco read.
+    # The polling layer reports refused commands and stopped pages separately.
+    if hasattr(raw, "cdp_neighbors_output"):
+        detail = raw.cdp_neighbors_output
+        if not paged(detail) and (len(detail.splitlines()) > 6 or not read_refusal(detail)):
+            parse_fdp(detail, data)
     # A discarded page may have contained an exclusion or a tagged PVID.
     # Retain the observed PVID, but do not infer untagged membership from it.
     if config == raw.running_config_output:

@@ -81,6 +81,38 @@ class NeighborEntry:
     port_source: str = ""
     port_description: str = ""
     issue: str = ""
+    med_device: str = ""
+    med_policy: str = ""
+    med_power: str = ""
+
+    @property
+    def via_fdp(self) -> bool:
+        # FastIron detail can include intercepted CDP. FDP may pass through
+        # intermediate switches, so even a matching reverse sighting is weak.
+        return self.protocol in {"CDP/FDP", "FDP"}
+
+    @property
+    def discovery_limit(self) -> str:
+        """Evidence that cannot identify a switch peer, including in saved polls."""
+        if self.protocol not in {"LLDP", "CDP"} and not self.via_fdp:
+            return "Unsupported discovery protocol"
+        if self.med_device.startswith("Endpoint Class"):
+            return "LLDP-MED endpoint"
+        if (self.med_device or self.med_policy or self.med_power) and self.med_device != "Network Connectivity":
+            return "LLDP-MED device type unverified"
+        if self.protocol == "LLDP" and self.port_source in {"Port ID (MAC address)", "Other port ID"}:
+            return self.issue or "Unverified LLDP port ID"
+        return ""
+
+    @property
+    def evidence_note(self) -> str:
+        if self.via_fdp:
+            return " · ".join(filter(None, (self.issue, "Direct link unverified")))
+        return self.discovery_limit or self.issue
+
+    @property
+    def med_advertisement(self) -> str:
+        return " · ".join(filter(None, (self.med_device, self.med_policy, self.med_power)))
 
 
 @dataclass

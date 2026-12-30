@@ -42,7 +42,10 @@ def _search_text(item):
                 yield node.title
         for _, report in item.reports:
             yield from (report.device_id, report.management_ip, report.local_port, report.remote_port,
-                        report.platform, report.capabilities, report.port_id, report.port_description, report.issue)
+                        report.platform, report.capabilities, report.port_id, report.port_description,
+                        report.port_source, report.evidence_note)
+            if report.med_advertisement:
+                yield "LLDP-MED " + report.med_advertisement
     else:
         ends = item.ends
     for end in ends:
@@ -354,9 +357,12 @@ class MapPage(QWidget):
                 details = " · ".join(filter(None, (
                     report.port_source, f"ID {report.port_id}" if report.port_id else "",
                     f"Description {report.port_description}" if report.port_description else "",
-                    report.platform, report.capabilities, report.issue)))
+                    report.platform, report.capabilities, report.evidence_note)))
                 summary = f"{report.protocol} · {sender.label} {report.local_port or '?'} → {peer} {report.remote_port or '?'}"
-                _row(evidence, f"{summary} · {details}" if details else summary)
+                item = _row(evidence, f"{summary} · {details}" if details else summary)
+                if report.med_advertisement:
+                    _row(item, f"LLDP-MED advertised · {report.med_advertisement}")
+                    item.setExpanded(True)
             evidence.setExpanded(True)
         # Cocoa accessibility queries the visible row count on selection.
         # Finish Qt's pending tree layout before announcing the first row.

@@ -184,6 +184,8 @@ class DeviceIndex:
                             self.qualified[short].add(index)
 
     def resolve(self, neighbour: NeighborEntry) -> tuple[set[int], str]:
+        if neighbour.discovery_limit:
+            return set(), neighbour.discovery_limit
         device = _identity(neighbour.device_id)
         names = self.devices.get(device, set())
         if not _is_address(device) and not re.fullmatch(r"[a-f0-9]{4}(?:\.[a-f0-9]{4}){2}", device):
@@ -255,8 +257,15 @@ def topology(switches: list[ParsedSwitchData]) -> list[End]:
             local = ports[index].get(near[1])
             if not local:
                 continue
+            if neighbour.discovery_limit:
+                # A phone may also advertise bridge capability. It cannot
+                # turn its own port into an uplink or validate another claim.
+                claims[near].add(None)
+                continue
             matches, _ = devices.resolve(neighbour)
-            if re.search(r"\b(?:bridge|switch|router|[BSR])\b", neighbour.capabilities, re.I) or matches:
+            if not neighbour.via_fdp and (
+                re.search(r"\b(?:bridge|switch|router|[BSR])\b", neighbour.capabilities, re.I) or matches
+            ):
                 local.bridge = True
                 local.protocols.add(neighbour.protocol)
             if neighbour.issue or len(matches) != 1 or index in matches:
@@ -270,7 +279,9 @@ def topology(switches: list[ParsedSwitchData]) -> list[End]:
                 continue
             claims[near].add(far)
             claims[far].add(near)
-            candidates.append((near, far, local, other, neighbour.protocol))
+            # An indirect sighting can expose a conflict, never create a peer.
+            if not neighbour.via_fdp:
+                candidates.append((near, far, local, other, neighbour.protocol))
 
     # Preserve the bridge observation but withhold a particular peer when
     # reports disagree about a physical socket. LAG members remain distinct.

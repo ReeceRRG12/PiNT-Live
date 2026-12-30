@@ -100,7 +100,7 @@ def core(healthy):
         "show mac-address": "0200.0000.0003 lg6 Dynamic 20",
         "show lag": "",
         "show lldp neighbors detail": "Local port: 1/1/20\nSystem name: STAGE\nPort ID: GigabitEthernet1/0/1",
-        "show fdp neighbors detail": "",
+        "show fdp neighbors detail": "No entries found.",
         "show running-config": f"""lag STAGE dynamic id 6
  ports ethe 1/1/20 to 1/1/21
 !

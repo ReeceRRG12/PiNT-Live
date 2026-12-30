@@ -91,7 +91,8 @@ def port_cells(port: PortRow, query: str) -> list[Cell]:
     devices = [port.device(mac) for mac in macs]
     device = devices[0] if devices else None
     neighbours = list(dict.fromkeys(item.device_id or item.management_ip for item in port.neighbours))
-    remote = port.neighbours[0].remote_port if len(neighbours) == 1 else ""
+    ports = {item.remote_port for item in port.neighbours}
+    remote = next(iter(ports)) if len(neighbours) == len(ports) == 1 else ""
     speed = "" if entry.speed in ("", "None") else entry.speed
     tags = _tagged(entry.tagged_vlans)
     voice_id = (entry.voice_vlan or "").partition(" ")[0]
@@ -174,11 +175,14 @@ def port_details(port: PortRow, query: str, most: int = 200) -> list:
         parts.append(section("VLANs", facts(vlans)))
     for neighbour in port.neighbours:
         parts.append(section(f"Neighbour, from {neighbour.protocol}", facts([
-            ("Device", neighbour.device_id), ("Address", neighbour.management_ip),
+            ("Device", neighbour.device_id), ("Advertised IP", neighbour.management_ip),
             ("Its port", neighbour.remote_port), ("Platform", neighbour.platform),
             ("Role", neighbour.capabilities), ("Port source", neighbour.port_source),
             ("Port ID", neighbour.port_id), ("Port description", neighbour.port_description),
-            ("Evidence", neighbour.issue),
+            ("Evidence", neighbour.evidence_note),
+            ("LLDP-MED", "Advertised by neighbour" if neighbour.med_advertisement else ""),
+            ("Device type", neighbour.med_device), ("Policy", neighbour.med_policy),
+            ("Power", neighbour.med_power),
         ])))
     if port.macs:
         devices = column(spacing=10)

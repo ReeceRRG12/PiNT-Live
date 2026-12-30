@@ -12,6 +12,7 @@ from pint_live.av.group_strings import valid_source
 from pint_live.av.models import Evidence, Igmp, Qos
 from pint_live.models import InterfaceEntry, LagEntry, NeighborEntry, ParsedSwitchData
 from pint_live.parsers.cisco_ios import _normalize_port, _parse_running_config, privilege_level
+from pint_live.parsers.lldp_med import parse_med
 
 _CDP = "show cdp neighbors detail"
 _LLDP = "show lldp neighbors detail"
@@ -56,6 +57,13 @@ def _neighbours(data: ParsedSwitchData, output: str, cdp: bool) -> bool:
             return match[1] if match else ""
 
         platform = ""
+        med = {}
+        if not cdp:
+            # Keep inventory and location under MED out of the identity fields.
+            heading = re.search(r"(?im)^[ \t]*MED information[ \t]*:", block)
+            if heading:
+                med = parse_med(block[heading.start():].splitlines(), cisco=True)
+                block = block[:heading.start()]
         if cdp:
             model = re.search(r'(?im)^[ \t]*Platform:[ \t]*([\w.+():/" -]{1,128})(?:,[ \t]*Capabilities:|[ \t]*$)', block)
             if model:
@@ -85,6 +93,7 @@ def _neighbours(data: ParsedSwitchData, output: str, cdp: bool) -> bool:
                 "CDP" if cdp else "LLDP", _normalize_port(local), name, address,
                 _normalize_port(remote), platform=platform, capabilities=capabilities,
                 port_source="Port ID" if remote else "", issue=issue,
+                **med,
             ))
             found = True
     return not incomplete and (found or bool(re.search(r"(?i)total .*entries.*:\s*0\b", output)))

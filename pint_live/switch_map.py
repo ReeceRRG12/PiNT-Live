@@ -64,7 +64,7 @@ class Link:
     @property
     def drawable(self):
         return self.local is not None and self.target is not None and (
-            self.remote is not None or self.target.unknown
+            self.remote is not None or (self.target.unknown and self.issue == "One-sided · peer unknown")
         )
 
     @property
@@ -77,12 +77,12 @@ class Link:
         # each other. A port-channel report can only confirm the parent.
         pairs = {(sender, sender.key(n.local_port),
                   (self.target if sender is self.source else self.source).key(n.remote_port))
-                 for sender, n in self.reports}
+                 for sender, n in self.reports if not n.via_fdp}
         paired = [
             (self.target if sender is self.source else self.source, far, near) in pairs
             for sender, near, far in pairs
         ]
-        if all(paired):
+        if paired and all(paired):
             return "Reciprocal"
         return "Partly reciprocal" if any(paired) else "One-sided"
 
@@ -117,58 +117,78 @@ def build_map(poll: Poll) -> SwitchMap:
     destinations = defaultdict(set)
     outgoing = defaultdict(set)
     unresolved = set()
+    ambiguous = set()
     legacy = re.match(r"^1\.[0-5]\.", poll.app_version)
-    for index, record in enumerate(poll.switches):
-        source = switches[index]
-        for report in record.neighbors:
-            local, local_issue = source.lookup(report.local_port)
-            matches, issue = devices.resolve(report)
-            target = switches[next(iter(matches))] if len(matches) == 1 else None
-            remote = None
-            if report.issue:
-                issue = report.issue
-            elif target is source:
-                target, issue = None, "Self report"
-            elif target and target.unknown:
-                issue = "One-sided · peer unknown"
-            elif target:
-                remote, issue = target.lookup(report.remote_port)
-            issue = issue or local_issue
-            far = target.key(report.remote_port) if target else port_key(report.remote_port)
-            if local and remote:
-                key = frozenset((local, remote))
-            else:
-                identity = target or (report.device_id.casefold(), report.management_ip.casefold())
-                key = (source, local or source.key(report.local_port), identity, far, issue)
-            if key not in links:
-                links[key] = Link(source, local, target, remote, issue)
-            link = links[key]
-            physical = source, source.key(report.local_port)
-            signature = (link, physical, far, report.protocol.casefold(), report.device_id.casefold(),
-                         report.management_ip.casefold(), report.platform, report.capabilities,
-                         report.port_id, report.port_source, report.port_description, report.issue)
-            if signature in seen:
+    # Establish physical pairs before grouping by bundle. An FDP sighting can
+    # accompany the exact pair in either direction, never supply the reverse.
+    direct_pairs = set()
+    reports = ((switches[i], n) for i, record in enumerate(poll.switches) for n in record.neighbors)
+    for source, report in sorted(reports, key=lambda pair: pair[1].via_fdp):
+        local, local_issue = source.lookup(report.local_port)
+        matches, issue = devices.resolve(report)
+        target = switches[next(iter(matches))] if len(matches) == 1 else None
+        remote = None
+        if report.discovery_limit:
+            issue = report.discovery_limit
+        elif report.issue:
+            issue = report.issue
+        elif target is source:
+            target, issue = None, "Self report"
+        elif target and target.unknown:
+            issue = "One-sided · peer unknown"
+        elif target:
+            remote, issue = target.lookup(report.remote_port)
+        issue = issue or local_issue
+        far = target.key(report.remote_port) if target else port_key(report.remote_port)
+        physical = source, source.key(report.local_port)
+        opposite = target, far
+        if report.via_fdp:
+            if local and remote and frozenset((physical, opposite)) not in direct_pairs:
+                unresolved.add(opposite)
+                remote, issue = None, "Direct link unverified"
+            elif target and target.unknown and not report.issue:
+                issue = "Direct link unverified · peer unknown"
+        if local and remote:
+            key = frozenset((local, remote))
+        else:
+            identity = target or (report.device_id.casefold(), report.management_ip.casefold())
+            key = (source, local or source.key(report.local_port), identity, far, issue)
+        if key not in links:
+            links[key] = Link(source, local, target, remote, issue)
+        link = links[key]
+        signature = (link, physical, far, report.protocol.casefold(), report.device_id.casefold(),
+                     report.management_ip.casefold(), report.platform, report.capabilities,
+                     report.port_id, report.port_source, report.port_description, report.issue,
+                     report.med_device, report.med_policy, report.med_power)
+        if signature in seen:
+            continue
+        link.reports.append((source, report))
+        seen.add(signature)
+        if local and remote:
+            if report.via_fdp:
                 continue
-            link.reports.append((source, report))
-            seen.add(signature)
-            if local and remote:
-                if (legacy and not report.port_source and report.protocol == "LLDP"
-                        and re.fullmatch(r"[0-9]+/[0-9]+(?:/[0-9]+)?", report.local_port)):
-                    # Older FastIron reports may have substituted a description
-                    # for a port ID. Keep the sighting visible with a warning.
-                    link.issue = "Unverified legacy port source"
-                opposite = target, far
-                destinations[physical].add(link)
-                destinations[opposite].add(link)
-                outgoing[physical].add(opposite)
-            elif report.issue:
+            direct_pairs.add(frozenset((physical, opposite)))
+            if (legacy and not report.port_source and report.protocol == "LLDP"
+                    and re.fullmatch(r"[0-9]+/[0-9]+(?:/[0-9]+)?", report.local_port)):
+                # Older FastIron reports may have substituted a description
+                # for a port ID. Keep the sighting visible with a warning.
+                link.issue = "Unverified legacy port source"
+            destinations[physical].add(link)
+            destinations[opposite].add(link)
+            outgoing[physical].add(opposite)
+        elif local:
+            # A complete return report with a non-unique name may describe the
+            # same link. It cannot confirm the pair or prove a second cable.
+            if issue == "Ambiguous peer" and report.remote_port and not report.via_fdp:
+                ambiguous.add(physical)
+            else:
                 unresolved.add(physical)
 
     # Do not treat two physical claims on the same socket as two confirmed
     # cables. Count the advertised members separately inside a logical LAG.
     for port, links_at_port in destinations.items():
         reciprocal = {peer for peer in outgoing[port] if port in outgoing.get(peer, ())}
-        if len(reciprocal) > 1 or port in unresolved:
+        if len(reciprocal) > 1 or port in unresolved or (reciprocal and port in ambiguous):
             for link in links_at_port:
                 link.shared = True
         elif len(links_at_port) > 1:

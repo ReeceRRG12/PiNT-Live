@@ -315,8 +315,10 @@ Holdtime : 176 seconds
         self.assertEqual(parsed.neighbors[0].platform, "Ruckus R750")
         self.assertEqual(parsed.neighbors[1:], [
             NeighborEntry("CDP/FDP", "1/1/48", "ACCESS-SW-02", "10.20.30.2",
-                          "GigabitEthernet1/0/48", "cisco C9200L", "Switch"),
-            NeighborEntry("CDP/FDP", "1/2/9", "DIST-01", "", "Eth 1/2/3", "FastIron Router", "Router"),
+                          "GigabitEthernet1/0/48", "cisco C9200L", "Switch",
+                          port_id="GigabitEthernet1/0/48", port_source="Port ID (outgoing port)"),
+            NeighborEntry("CDP/FDP", "1/2/9", "DIST-01", "", "Eth 1/2/3", "FastIron Router", "Router",
+                          port_id="Eth 1/2/3", port_source="Port ID (outgoing port)"),
         ])
 
     def test_lags_include_members_health_and_vlan_assignments(self):

@@ -31,7 +31,7 @@ _MACS = "show mac"                   # each vendor's MAC command starts with thi
 _CDP = ("show cdp neighbors detail", "show fdp neighbors detail")
 _NEIGHBOUR_COMMANDS = {
     "LLDP": ("show lldp neighbors detail", "show lldp info remote-device"),
-    "CDP": _CDP, "CDP/FDP": _CDP,
+    "CDP": _CDP, "CDP/FDP": _CDP, "FDP": _CDP,
 }
 _BUNDLES = "show etherchannel summary"
 _AV_INVENTORY = (_BUNDLES, "show lldp", "show cdp")

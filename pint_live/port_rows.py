@@ -102,7 +102,10 @@ class PortRow:
         for lag in filter(None, (self.lag, self.member_of)):
             parts += [f"LAG {lag.lag_id}", lag.name]
         for neighbour in self.neighbours:
-            parts += [neighbour.device_id, neighbour.management_ip, neighbour.remote_port, neighbour.platform]
+            parts += [neighbour.device_id, neighbour.management_ip, neighbour.remote_port, neighbour.platform,
+                      neighbour.protocol, neighbour.evidence_note]
+            if neighbour.med_advertisement:
+                parts += ["LLDP-MED", neighbour.med_advertisement]
         return _fold("\n".join(parts))
 
     @cached_property
