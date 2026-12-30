@@ -21,6 +21,8 @@ Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the 
 
 All 914 eligible offline tests passed, including 23 checks of the publisher and workflow. Mocked GitHub responses covered moved tags, stale requests, changed notes, missing files and replaced uploads. Five SSH loopback tests were excluded locally.
 
+In the [three package trials](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52787249655), Windows x64, Apple Silicon and Intel Mac each passed 919 hosted tests, including five SSH loopback checks. The Windows test server logged a connection reset during the SSH checks. All three packages opened in both themes and passed the simulated counter check. The Windows EXE also passed in a Windows 11 ARM virtual machine. The Apple Silicon app passed locally with no Qt errors, although macOS logged a sandbox warning on launch.
+
 Physical switches, real customer data and live traffic remain untested.
 
 ---
