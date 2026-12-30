@@ -1,0 +1,142 @@
+{
+  "interpreter": {
+    "executable_sha256": "05c378bc6fc32b453c0aaba6750a6eb483b8ab03494a269202482c2b87007bba",
+    "file": "cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz",
+    "sha256": "b97d29d167d50b9e266b853edfcf8a2ff7923fb063cdf72c7e8f62e4ea9fc2f6"
+  },
+  "sources": [
+    {
+      "file": "bcrypt-5.1.0.tar.gz",
+      "kind": "sdist",
+      "name": "bcrypt",
+      "sha256": "2af663381d5f8846b05b05b375ec6f86f6d483990f4b902e95cf287ed86a8e77",
+      "size": 23787,
+      "version": "5.1.0"
+    },
+    {
+      "file": "cryptography-51.0.1.tar.gz",
+      "kind": "sdist",
+      "name": "cryptography",
+      "sha256": "1f763c5bcb70bd3edcf94ba085ea576de3e1f8ca77703b7c06838a67762d7483",
+      "size": 909613,
+      "version": "51.0.1"
+    }
+  ],
+  "backend": {
+    "bcrypt": {
+      "backend": "setuptools.build_meta",
+      "digest": "ef10f3f93ca5b3b759e1a314414ba0e0294f0b0a1617de4a6c6fb265e4442bcd",
+      "dynamic": [],
+      "hook_available": true,
+      "inputs": [
+        {
+          "file": "semantic_version-2.10.0-py2.py3-none-any.whl",
+          "kind": "wheel",
+          "name": "semantic-version",
+          "sha256": "de78a3b8e0feda74cabc54aab2da702113e33ac9d9eb9d2389bcf1f58b7d9177",
+          "size": 15552,
+          "version": "2.10.0"
+        },
+        {
+          "file": "setuptools-84.2.1-py3-none-any.whl",
+          "kind": "wheel",
+          "name": "setuptools",
+          "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+          "size": 876263,
+          "version": "84.2.1"
+        },
+        {
+          "file": "setuptools_rust-1.14.0-py3-none-any.whl",
+          "kind": "wheel",
+          "name": "setuptools-rust",
+          "sha256": "b5b593a58a716797b097e4a6097d1d202170327e38697721e2a335c826cbea51",
+          "size": 30569,
+          "version": "1.14.0"
+        }
+      ],
+      "installed": {
+        "semantic-version": "2.10.0",
+        "setuptools": "84.2.1",
+        "setuptools-rust": "1.14.0"
+      },
+      "pip_check": true,
+      "static": [
+        "setuptools>=70.1.0",
+        "setuptools-rust>=1.7.0"
+      ]
+    },
+    "cryptography": {
+      "backend": "maturin",
+      "digest": "d13af4b537bdd243cc016a6fbf824d3a4bde210f8ba7a46b6caca4cb39dac025",
+      "dynamic": [],
+      "hook_available": true,
+      "inputs": [
+        {
+          "file": "cffi-2.1.1-cp312-cp312-macosx_10_15_x86_64.whl",
+          "kind": "wheel",
+          "name": "cffi",
+          "sha256": "c8c69575568085ba0b1b10c0249d779a214aea6f6522e949a0fc9fb0fcb449d0",
+          "size": 184821,
+          "version": "2.1.1"
+        },
+        {
+          "file": "maturin-1.17.3-py3-none-macosx_10_12_x86_64.whl",
+          "kind": "wheel",
+          "name": "maturin",
+          "sha256": "1f851ee515e5693d437eabda3708b2e735ad483072eafbbeb6827511d6639721",
+          "size": 10757680,
+          "version": "1.17.3"
+        },
+        {
+          "file": "pycparser-3.12-py3-none-any.whl",
+          "kind": "wheel",
+          "name": "pycparser",
+          "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+          "size": 62600,
+          "version": "3.12"
+        },
+        {
+          "file": "setuptools-84.2.1-py3-none-any.whl",
+          "kind": "wheel",
+          "name": "setuptools",
+          "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+          "size": 876263,
+          "version": "84.2.1"
+        }
+      ],
+      "installed": {
+        "cffi": "2.1.1",
+        "maturin": "1.17.3",
+        "pycparser": "3.12",
+        "setuptools": "84.2.1"
+      },
+      "pip_check": true,
+      "static": [
+        "maturin>=1.14.1,<2",
+        "cffi>=2.0.0; platform_python_implementation != 'PyPy'",
+        "cffi>=2.1.1; python_version >= '3.15' and platform_python_implementation != 'PyPy'",
+        "setuptools!=74.0.0,!=74.1.0,!=74.1.1,!=74.1.2"
+      ]
+    }
+  },
+  "cargo": "423c85c72edec544f2ec2adfcc9144525c974ef0f471dddcaa3de5802b771108",
+  "toolchain": {
+    "cargo": "1.100.1",
+    "clang": "17.0.0",
+    "host_os": "Darwin",
+    "host_release": "24.6.0",
+    "linker": "1167.5",
+    "macos": "15.8.3",
+    "openssl_archives": {
+      "libcrypto.a": "71f4297ec46ebb05962f1d58d616d80812d26103dd249c7b9a457b928ff62987",
+      "libssl.a": "aa542ff72245c61b2e16d3e369caed549cf4e0f6d139dfdb5e90267759bb852a"
+    },
+    "openssl_prefix_version": "3.6.3",
+    "os_build": "24H241",
+    "python_compiler": "Clang 23.1.3",
+    "python_executable_sha256": "05c378bc6fc32b453c0aaba6750a6eb483b8ab03494a269202482c2b87007bba",
+    "rustc": "1.100.1",
+    "sdk": "15.5",
+    "sdk_build": "24F74"
+  }
+}

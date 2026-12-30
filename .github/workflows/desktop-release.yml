@@ -1,11 +1,11 @@
-name: PiNT Live reproducibility trial
-run-name: Reproducibility for 95c6fdc, run ${{ github.run_number }}
+name: PiNT Live Intel binary investigation
+run-name: Intel comparison for 95c6fdc, run ${{ github.run_number }}
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Fixed local package label
+        description: Fixed reference release
         default: v2.1.3
         required: true
       ref:
@@ -27,91 +27,41 @@ jobs:
       github.ref == 'refs/heads/codex/live-native-evidence-213' &&
       github.event_name == 'workflow_dispatch' && !inputs.publish &&
       inputs.ref == '95c6fdce1f33978936f5edecbb7ee6feb1b3867c' && inputs.tag == 'v2.1.3'
-    name: Reproduce ${{ matrix.target }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: windows-2022
-            target: Windows-x64
-            archive: cpython-3.12.16+20261215-x86_64-pc-windows-msvc-install_only.tar.gz
-            sha256: b5bd28026facbca690b9bd546d98e638a1fa9351298de0896f0d31073c4e7a81
-          - runner: macos-15
-            target: macOS-Apple-Silicon
-            archive: cpython-3.12.16+20261215-aarch64-apple-darwin-install_only.tar.gz
-            sha256: 8f49cf65aeaf5f9e412ba809c8fd298bdd062e51995dcbe68fc566d70495ead4
-          - runner: macos-15-intel
-            target: macOS-Intel
-            archive: cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz
-            sha256: b97d29d167d50b9e266b853edfcf8a2ff7923fb063cdf72c7e8f62e4ea9fc2f6
-    runs-on: ${{ matrix.runner }}
+    name: Compare Intel extension builds
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
-      TRIAL_TARGET: ${{ matrix.target }}
-      TRIAL_ARCHIVE: ${{ matrix.archive }}
-      TRIAL_SHA256: ${{ matrix.sha256 }}
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
       PIP_NO_INPUT: "1"
+      PYTHONNOUSERSITE: "1"
+      TRIAL_ARCHIVE: cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz
+      TRIAL_SHA256: b97d29d167d50b9e266b853edfcf8a2ff7923fb063cdf72c7e8f62e4ea9fc2f6
     steps:
-      - name: Check out the evidence scripts
+      - name: Check out the trial scripts
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-          path: trial
           persist-credentials: false
-      - name: Check out the unchanged product for build A
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: '95c6fdce1f33978936f5edecbb7ee6feb1b3867c'
-          path: product-A
-          persist-credentials: false
-
-      - name: Check out the unchanged product for build B
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: '95c6fdce1f33978936f5edecbb7ee6feb1b3867c'
-          path: product-B
-          persist-credentials: false
-
-      - name: Verify pinned interpreter and both source commits
+      - name: Verify the interpreter and run five clean comparisons per dependency
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C trial rev-parse HEAD)" = "$GITHUB_SHA"
-          for checkout in product-A product-B; do
-            test "$(git -C "$checkout" rev-parse HEAD)" = "95c6fdce1f33978936f5edecbb7ee6feb1b3867c"
-          done
-          cd "$RUNNER_TEMP"
-          mkdir pint-runtime
-          cd pint-runtime
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = x86_64
+          mkdir "$RUNNER_TEMP/pint-runtime"
+          cd "$RUNNER_TEMP/pint-runtime"
           curl -fsSL --retry 3 -o runtime.tar.gz \
             "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/$TRIAL_ARCHIVE"
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            echo "$TRIAL_SHA256  runtime.tar.gz" | sha256sum -c -
-          else
-            echo "$TRIAL_SHA256  runtime.tar.gz" | shasum -a 256 -c -
-          fi
-
-      - name: Build A with fresh interpreter, dependencies and tests
-        shell: bash
-        working-directory: product-A
-        env:
-          REPRO_PASS: A
-        run: tr -d '\r' < ../trial/scripts/trial_build.sh | bash -e
-
-      - name: Build B with fresh interpreter, dependencies and tests
-        shell: bash
-        working-directory: product-B
-        env:
-          REPRO_PASS: B
-        run: tr -d '\r' < ../trial/scripts/trial_build.sh | bash -e
-
-      - name: Upload only both evidence documents
+          echo "$TRIAL_SHA256  runtime.tar.gz" | shasum -a 256 -c -
+          tar -xzf runtime.tar.gz
+          export PATH="$PWD/python/bin:$PATH"
+          cd "$GITHUB_WORKSPACE"
+          python -B scripts/intel_compare.py
+          git diff --exit-code --quiet HEAD
+      - name: Upload the Intel comparison document only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: reproducibility-${{ matrix.target }}
-          path: |
-            evidence/${{ matrix.target }}-A.json
-            evidence/${{ matrix.target }}-B.json
+          name: intel-comparison
+          path: evidence/intel.json
           if-no-files-found: error
           retention-days: 7

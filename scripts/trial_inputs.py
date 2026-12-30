@@ -138,7 +138,9 @@ def isolated_install(python, base, requirements, previous):
         fixed = base / "fixed.txt"
         fixed.write_text("".join(f"{r['name']}=={r['version']}\n" for r in previous), encoding="ascii")
         constraints = ["-c", fixed]
-    pip("download", "--only-binary=:all:", "--dest", downloads, *constraints, *requirements,
+    local = os.environ.get("TRIAL_BACKEND_WHEELS")
+    options = ["--no-index", "--find-links", local] if local else []
+    pip("download", "--only-binary=:all:", "--dest", downloads, *options, *constraints, *requirements,
         python=python)
     rows = []
     for path in sorted(downloads.iterdir()):
@@ -210,15 +212,19 @@ def members(wheel):
                 timestamps_sha256=canonical([[e["file"], e["timestamp"]] for e in entries]))
 
 
-def wheel_build(source, directory, name, version, isolated, built_wheels, env=None):
+def wheel_build(source, directory, name, version, isolated, built_wheels, env=None, extraction=None):
     print(f"Creating isolated backend for {name}", flush=True)
     work = directory.parent / ("build-" + name)
     work.mkdir()
     build_env = (env or os.environ).copy()
     if source.is_file():
+        if extraction is None:
+            extraction = work
+        else:
+            extraction.mkdir(parents=True, exist_ok=False)
         with tarfile.open(source, "r:gz") as archive:
-            archive.extractall(work, filter="data")
-        source, = work.iterdir()
+            archive.extractall(extraction, filter="data")
+        source, = extraction.iterdir()
         build_env["PINT_RUST_TARGET"] = name
     system = tomllib.loads((source / "pyproject.toml").read_text(encoding="utf-8"))["build-system"]
     backend = system["build-backend"]
