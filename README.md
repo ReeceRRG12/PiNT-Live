@@ -28,6 +28,7 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 - **[Find a device](#find-a-device)** traces MAC, IP and hostname evidence offline.
 - **[Fibre health](#fibre-health)** shows signed optical readings, module limits and both directions of confirmed physical links.
 - **[Suspect ports](#suspect-ports)** compares link modes and offers short, read-only SSH counter checks.
+- **[Trace a VLAN](#trace-a-vlan)** inspects candidate paths between two ports.
 - **[Switch map](#switch-map)** shows reported connections, parallel links and expandable bundles in fresh or reopened polls.
 - **Before and after comparison**: save a poll, reopen it and see what changed after a cutover. Ports where only MAC addresses differ are listed separately, and a switch that failed to poll shows as Unknown, not removed.
 - **Stop control** — cooperatively stop between commands or switches while preserving completed results
@@ -46,21 +47,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v1.7.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.7.0). No Python installation needed.
+[**Download PiNT Live v1.8.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.8.0). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.7.0-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.7.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v1.7.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v1.8.0-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v1.8.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v1.8.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.7.0 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v1.8.0 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -109,6 +110,27 @@ Open **Map** after polling or opening a saved poll. Drag to pan, scroll or use *
 - The map only uses this poll. Ordinary FastIron polls can include neighbours. Cisco IOS/IOS-XE and HP/Aruba ProCurve collect neighbour evidence in AV polls. Switches remain browsable even when no neighbours were collected. The map adds no switch commands, DNS lookups or background monitoring.
 
 For an offline example from the source folder, run `.venv/bin/python -m scripts.map_example map-example.json`. Open that file in PiNT Live and choose **Map**. Compare the two-member **lg6** to **Po2** bundle with the separate **1/1/22** to **Gi1/0/3** link. Only Stage reports Booth. The fourth address did not answer.
+
+### Trace a VLAN
+
+Open **Map → Trace a VLAN**. Choose **From** and **To** by searching the loaded switches, addresses or port names. Enter a single VLAN ID from 1 to 4094 and choose **Trace**. Live uses only the current or reopened poll. It adds no commands, background checks or changes to saved polls or Excel files.
+
+Read from **Start** (the selected ingress) to **End** (the selected egress). Each numbered hop shows the outgoing port on one switch and the incoming port on the next. Select a row for both sets of readings. **Show outgoing** and **Show incoming** return to the exact map locations. Choose **Show in Results** there to see the inventory. Reopen the trace to inspect the other end. Opening a different poll clears the selection.
+
+- **Last verified hop** marks the end of the continuous evidence from the start. Live checks reciprocal reports, tagged or untagged membership, the native VLAN on each side and explicit forwarding state. A link that is merely up or connected leaves forwarding unknown. A raw PVID remains visible even when an untagged assignment cannot be established.
+- **First issue** identifies the first supported inconsistency on the selected route. Check both ends before changing a trunk. A native mismatch can coexist with matching tags for the requested VLAN. A blocked member is shown separately from the state of the whole bundle. Parent readings are labelled.
+- **Previous** and **Next** compare alternative routes or separate gaps. One-sided reports leave a gap. Ambiguous links and a switch that did not answer cannot join two paths. The search considers up to 12 routes, 16 links per route, 1,024 visits and 4,096 link inspections. It flags loops and limits. Agreement in a snapshot cannot establish packet delivery.
+
+Generate six synthetic examples with `.venv/bin/python -m scripts.vlan_example .local/vlan-180`. Open a JSON file, choose **Stage Gi1/0/1** to **Hall Gi1/0/8**, and trace **20**.
+
+| Example | What to inspect |
+| --- | --- |
+| `consistent.json` | Both hops have supporting evidence. Select hop 2 to see the Po7 parent and members. |
+| `missing-tag.json` | Hop 1 is the last verified hop. Hall Po7 lists VLAN 30 and omits 20. |
+| `native-mismatch.json` | Core Po7 reports native VLAN 1 and Hall Po7 reports 99. Both list tagged VLAN 20. |
+| `loop.json` | Compare the direct link with the route through Core. The actual path is uncertain. |
+| `blocked-member.json` | Hall Gi1/0/24 reports blocking. Its sibling and parent report forwarding. |
+| `unreadable.json` | Core timed out. The two reports cannot establish what happened inside it. |
 
 ### PoE headroom
 
@@ -270,7 +292,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v1.7.0 is stable.** Trace a device by MAC, IP or hostname and compare possible access ports in the loaded poll. See the [release notes](RELEASE_NOTES.md).
+**v1.8.0 is stable.** Trace a VLAN between two ports and inspect the first supported inconsistency along each candidate path. See the [release notes](RELEASE_NOTES.md).
 
 Ruckus enable, HP/Aruba Operator and restricted Cisco logins still need field checks.
 

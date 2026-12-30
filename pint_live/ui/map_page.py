@@ -93,6 +93,7 @@ def _add_end(tree, node: Switch, end: End):
     elif parent.entry.speed and parent.entry.speed != "None":
         label += f"  ·  {parent.entry.speed}"
     root = _row(tree, label, parent)
+    root.logical_port = end.port
     if lag:
         ports = {node.key(p.entry.port): p for p in end.rows if not p.lag}
         for member in lag.members:
@@ -121,7 +122,8 @@ class MapPage(QWidget):
         self._show_port = show_port
         self.subtitle = ElidedLabel(tone="muted")
         self.open_button = Button("Open", "open", on_click=open_poll, tip_text="Open a saved poll")
-        header = row(column(Label("Map", 22, SEMIBOLD), self.subtitle, spacing=2), self.open_button)
+        self.trace_button = Button("Trace a VLAN", on_click=self._trace)
+        header = row(column(Label("Map", 22, SEMIBOLD), self.subtitle, spacing=2), self.trace_button, self.open_button)
         header.setStretch(0, 1)
         self.empty = EmptyState("map", "No poll to map yet",
                                 "Poll switches or open a saved poll. The map uses only the neighbour reports already collected.")
@@ -213,6 +215,8 @@ class MapPage(QWidget):
     def set_poll(self, poll):
         self.search.reset()
         self.graph = build_map(poll)
+        self._trace_request = None
+        self.trace_button.setEnabled(sum(len(e.rows) for node in self.graph.switches for e in node.ends) >= 2)
         self.canvas.set_graph(self.graph)
         have = bool(self.graph.switches)
         self.full.setVisible(have)
@@ -253,6 +257,17 @@ class MapPage(QWidget):
             self.main.setCurrentRow(0 if self._shown else -1)
         self._inspect(self.main.currentRow())
 
+    def _trace(self):
+        from pint_live.ui.vlan_trace import VlanTrace
+        from pint_live.vlan_trace import Point
+
+        item = self.details.currentItem()
+        form = VlanTrace(self.window(), self.graph, item.port if item else None, self._trace_request)
+        chosen = form.run(form.vlan if all(form.points) else form.pick[0])
+        self._trace_request = form.request
+        if isinstance(chosen, Point):
+            self.show_port(chosen.node.record, chosen.port)
+
     def show_port(self, switch, port):
         for node in self.graph.switches:
             if node.record is not switch:
@@ -261,7 +276,8 @@ class MapPage(QWidget):
             for i in range(self.details.topLevelItemCount()):
                 root = self.details.topLevelItem(i)
                 for item in [root, *(root.child(j) for j in range(root.childCount()))]:
-                    if item.port and item.port.entry.port == port:
+                    if ((item.port and item.port.entry.port == port)
+                            or getattr(item, "logical_port", None) == port):
                         root.setExpanded(True)
                         self.details.setCurrentItem(item)
                         self.details.scrollToItem(item)

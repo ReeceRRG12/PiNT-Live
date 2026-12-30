@@ -2,6 +2,31 @@
 
 ---
 
+## v1.8.0 (Stable) · Trace a VLAN
+
+30 December 2026. [Download v1.8.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.8.0) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+### Using Trace a VLAN
+
+- Open **Map → Trace a VLAN** to choose two known ports and one VLAN. Search the loaded or reopened poll without contacting switches. Review bounded routes and loops, one-sided reports, unreadable switches and alternatives.
+- Inspect each hop’s outgoing and incoming ports, tag and native VLAN evidence, raw PVID, link and forwarding state. Parent bundle readings and individual member states stay distinct.
+- The trace selects the first supported issue or gap and identifies the last consecutively verified hop. Jump to either end on the map. Matching configuration alone cannot prove delivery.
+- Try the [six offline examples](https://github.com/ReeceRRG12/PiNT-Live/blob/v1.8.0/README.md#trace-a-vlan) using the [synthetic poll generator](scripts/vlan_example.py). The poll format, collectors and workbook layout are unchanged.
+
+Use **Previous** and **Next** to compare routes. Live checks up to 12 routes, 16 links per route, 1,024 visits and 4,096 link inspections. It flags loops and limits. One-sided reports leave a gap. A switch that did not answer cannot connect two paths. An active link does not establish forwarding.
+
+### What we tested
+
+All 786 eligible local offline checks passed. The five SSH loopback tests were excluded. All 17 synthetic polls reopened in both versions and all 120 exported worksheets matched v1.7.0 for cell values and links. We checked both themes and navigation to the ports on the map. Physical switches, restricted logins and live traffic remain untested.
+
+---
+
 ## v1.7.0 (Stable) · Find a device
 
 30 December 2026. [Download v1.7.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v1.7.0) for Windows x64, Apple Silicon or Intel Mac.

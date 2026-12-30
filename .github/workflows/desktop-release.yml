@@ -6,7 +6,7 @@ on:
       tag:
         description: Release tag to build
         required: true
-        default: v1.7.0
+        default: v1.8.0
       ref:
         description: Branch to build instead, to try the packages before tagging. Never published
         required: false
