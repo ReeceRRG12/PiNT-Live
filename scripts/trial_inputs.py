@@ -9,9 +9,12 @@ import re
 import shutil
 import subprocess
 import sys
+import ssl
+import tarfile
 import tempfile
 import tomllib
 from urllib.parse import unquote, urlsplit
+from urllib.request import urlopen
 import zipfile
 
 # Expected PyPI SHA-256 values for filenames from the v2.1.3 build logs.
@@ -74,10 +77,11 @@ def normal(name):
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def pip(*args, env=None):
+def pip(*args, env=None, python=None):
     # No raw report, index URLs, paths or build output in the public evidence.
+    target = ["--python", python] if python else []
     process = subprocess.run(
-        [sys.executable, "-m", "pip", "--isolated", "--no-cache-dir",
+        [sys.executable, "-m", "pip", *target, "--isolated", "--no-cache-dir",
          "--disable-pip-version-check", "--no-input", *args],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=780,
     )
@@ -91,14 +95,179 @@ def pins(path, rows):
     ), encoding="ascii")
 
 
-def wheel_build(source, directory, name, version, env=None):
+
+def canonical(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def get_source(row, wheels):
+    # Do not let pip prepare an sdist inside an unobserved PEP 517 environment.
+    print("Fetching pinned source for", row["name"], flush=True)
+    index = f"https://pypi.org/pypi/{row['name']}/{row['version']}/json"
+    context = ssl.create_default_context(cafile="/etc/ssl/cert.pem")
+    for attempt in range(3):
+        try:
+            with urlopen(index, context=context, timeout=45) as response:
+                files = json.loads(response.read(4 * 1024**2))["urls"]
+            item, = [v for v in files if v["filename"] == row["file"]]
+            origin = urlsplit(item["url"])
+            require((origin.scheme, origin.netloc, item["digests"]["sha256"]) ==
+                    ("https", "files.pythonhosted.org", row["sha256"]), "Wrong source origin")
+            with urlopen(item["url"], context=context, timeout=60) as response:
+                raw = response.read(32 * 1024**2)
+            require(len(raw) == item["size"] and hashlib.sha256(raw).hexdigest() == row["sha256"],
+                    "Wrong source archive")
+            break
+        except OSError:
+            if attempt == 2:
+                raise RuntimeError(f"Source download failed for {row['name']}") from None
+    (wheels / row["file"]).write_bytes(raw)
+    kept = Path(os.environ["CARGO_HOME"]) / "pint-sdists"
+    kept.mkdir(exist_ok=True)
+    with (kept / row["file"]).open("xb") as stream:
+        stream.write(raw)
+
+
+def isolated_install(python, base, requirements, previous):
+    """Resolve binary files first. Hash and install only that resolution."""
+    base.mkdir()
+    downloads = base / "downloads"
+    downloads.mkdir()
+    constraints = []
+    if previous:
+        fixed = base / "fixed.txt"
+        fixed.write_text("".join(f"{r['name']}=={r['version']}\n" for r in previous), encoding="ascii")
+        constraints = ["-c", fixed]
+    pip("download", "--only-binary=:all:", "--dest", downloads, *constraints, *requirements,
+        python=python)
+    rows = []
+    for path in sorted(downloads.iterdir()):
+        require(re.fullmatch(r"[A-Za-z0-9_.+-]+\.whl", path.name), "Unexpected backend wheel")
+        name, version = path.name.split("-")[:2]
+        rows.append(dict(name=normal(name), version=version, file=path.name,
+                         size=path.stat().st_size, sha256=digest(path), kind="wheel"))
+    require(rows and all(row in rows for row in previous), "Backend inputs changed during resolution")
+    additional = [row for row in rows if row not in previous]
+    if additional:
+        lock = base / "pins.txt"
+        report = base / "report.json"
+        pins(lock, additional)
+        pip("install", "--no-index", "--no-deps", "--only-binary=:all:", "--require-hashes",
+            "--find-links", downloads, "--report", report, "-r", lock, python=python)
+        seen = {}
+        for item in json.loads(report.read_bytes())["install"]:
+            info = item["download_info"]
+            url = urlsplit(info["url"])
+            file = unquote(url.path).split("/")[-1]
+            require(url.scheme == "file" and not url.netloc and file not in seen, "Invalid backend origin")
+            seen[file] = (normal(item["metadata"]["name"]), item["metadata"]["version"],
+                          info["archive_info"]["hashes"]["sha256"])
+        require(seen == {r["file"]: (r["name"], r["version"], r["sha256"]) for r in additional},
+                "Backend installation report mismatch")
+    pip("check", python=python)
+    return rows
+
+
+HOOK = """
+from importlib import import_module, metadata
+from pathlib import Path
+import json, sys
+action, backend, destination, output = sys.argv[1:]
+if action == 'inventory':
+    result = [[d.name, d.version] for d in metadata.distributions()]
+else:
+    module, _, suffix = backend.partition(':')
+    obj = import_module(module)
+    if suffix:
+        for key in suffix.split('.'):
+            obj = getattr(obj, key)
+    if action == 'requires':
+        hook = getattr(obj, 'get_requires_for_build_wheel', None)
+        result = hook(None) if hook else None
+    else:
+        result = obj.build_wheel(destination, None)
+Path(output).write_text(json.dumps(result), encoding='utf-8')
+"""
+
+
+def members(wheel):
+    entries = []
+    with zipfile.ZipFile(wheel) as archive:
+        for item in archive.infolist():
+            name = item.filename
+            require(re.fullmatch(r"[A-Za-z0-9_.+/-]+", name) and not name.startswith("/")
+                    and ".." not in name.split("/"), "Unexpected wheel member")
+            if item.is_dir():
+                continue
+            with archive.open(item) as data:
+                sha = hashlib.file_digest(data, "sha256").hexdigest()
+            entries.append(dict(file=name, sha256=sha, size=item.file_size,
+                                timestamp="%04d-%02d-%02dT%02d:%02d:%02d" % item.date_time))
+    entries.sort(key=lambda entry: entry["file"])
+    require(entries and len({e["file"] for e in entries}) == len(entries), "Duplicate wheel member")
+    return dict(file=wheel.name, sha256=digest(wheel), members=entries,
+                content_sha256=canonical([[e["file"], e["sha256"]] for e in entries]),
+                timestamps_sha256=canonical([[e["file"], e["timestamp"]] for e in entries]))
+
+
+def wheel_build(source, directory, name, version, isolated, built_wheels, env=None):
+    print(f"Creating isolated backend for {name}", flush=True)
+    work = directory.parent / ("build-" + name)
+    work.mkdir()
+    build_env = (env or os.environ).copy()
+    if source.is_file():
+        with tarfile.open(source, "r:gz") as archive:
+            archive.extractall(work, filter="data")
+        source, = work.iterdir()
+        build_env["PINT_RUST_TARGET"] = name
+    system = tomllib.loads((source / "pyproject.toml").read_text(encoding="utf-8"))["build-system"]
+    backend = system["build-backend"]
+    require(not system.get("backend-path") and re.fullmatch(r"[\w.:]+", backend), "Unexpected backend")
+    venv = work / "venv"
+    result = subprocess.run([sys.executable, "-I", "-m", "venv", "--without-pip", venv],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=60)
+    require(result.returncode == 0, f"Virtual environment failed for {name}")
+    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    build_env.update(VIRTUAL_ENV=str(venv), PATH=str(python.parent) + os.pathsep + build_env["PATH"],
+                     PIP_NO_INDEX="1", PYTHONNOUSERSITE="1")
+
+    def invoke(action):
+        output = work / f"{action}.json"
+        result = subprocess.run([python, "-BI", "-c", HOOK, action, backend, directory, output],
+                                cwd=source, env=build_env, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.STDOUT, timeout=780)
+        require(result.returncode == 0 and output.is_file(), f"{name} backend failed at {action}")
+        return json.loads(output.read_bytes())
+
+    def checked(requirements):
+        require(isinstance(requirements, list) and all(
+            re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+*;,!<>=~\[\]()'\" -]*", r.strip())
+            for r in requirements), f"Unexpected backend requirements for {name}")
+        return [r.strip() for r in requirements]
+
+    static = checked(system["requires"])
+    print(f"Resolving static requirements for {name}", flush=True)
+    rows = isolated_install(python, work / "static", static, [])
+    requested = invoke("requires")
+    dynamic = checked(requested or [])
+    if dynamic:
+        print(f"Resolving hook requirements for {name}", flush=True)
+        rows = isolated_install(python, work / "dynamic", static + dynamic, rows)
+    observed = invoke("inventory")
+    installed = {normal(k): v for k, v in observed}
+    require(len(observed) == len(rows) and installed == {r["name"]: r["version"] for r in rows},
+            f"Unexpected isolated installation for {name}")
+    isolated[name] = dict(backend=backend, static=static, dynamic=dynamic,
+                          hook_available=requested is not None, installed=installed, inputs=rows,
+                          digest=canonical(rows), pip_check=True)
     print(f"Building and measuring {name}", flush=True)
-    pip("wheel", "--no-deps", "--wheel-dir", directory, source, env=env)
-    matches = [p for p in directory.glob("*.whl") if normal(p.name.split("-")[0]) == name]
-    require(len(matches) == 1 and matches[0].name.split("-")[1] == version, "Unexpected built wheel")
-    wheel = matches[0]
-    require(re.fullmatch(r"[a-zA-Z0-9_.+-]+\.whl", wheel.name), "Unexpected wheel name")
-    return dict(file=wheel.name, name=name, version=version, kind="built-wheel",
+    filename = invoke("wheel")
+    require(re.fullmatch(r"[a-zA-Z0-9_.+-]+\.whl", filename)
+            and normal(filename.split("-")[0]) == name
+            and filename.split("-")[1] == version, "Unexpected built wheel")
+    wheel = directory / filename
+    built_wheels[name] = members(wheel)
+    return dict(file=filename, name=name, version=version, kind="built-wheel",
                 sha256=digest(wheel), size=wheel.stat().st_size)
 
 
@@ -170,21 +339,24 @@ def install_and_capture():
     require({r["name"]: r["version"] for r in rows} == required and len(rows) == len(required),
             "Hash list does not cover the platform constraints")
     env = os.environ.copy()
-    formats = ["--only-binary=:all:"]
+    isolated = {}
+    built_wheels = {}
     if target == "intel":
         openssl = subprocess.check_output(["brew", "--prefix", "openssl@3"], text=True).strip()
         env.update(MACOSX_DEPLOYMENT_TARGET="12.0", OPENSSL_STATIC="1", OPENSSL_DIR=openssl)
-        formats = ["--no-binary=cryptography,bcrypt"]
 
     with tempfile.TemporaryDirectory(prefix="pint-trial-") as temporary:
         root = Path(temporary)
         wheels = root / "wheels"
         wheels.mkdir()
         lock = root / "pins.txt"
-        pins(lock, rows)
+        pins(lock, [r for r in rows if r["kind"] == "wheel"])
         print(f"Checking {len(rows)} platform downloads", flush=True)
-        pip("download", "--no-deps", "--require-hashes", *formats, "--dest", wheels,
-            "-r", lock, env=env)
+        pip("download", "--no-deps", "--require-hashes", "--only-binary=:all:", "--dest", wheels,
+            "-r", lock)
+        for row in rows:
+            if row["kind"] == "sdist":
+                get_source(row, wheels)
         require({p.name for p in wheels.iterdir()} == {r["file"] for r in rows},
                 "Unexpected download set")
         for row in rows:
@@ -194,7 +366,7 @@ def install_and_capture():
         for row in [r for r in rows if r["kind"] == "sdist"]:
             build_env = env if row["name"] == "cryptography" else None
             path = wheels / row["file"]
-            built = wheel_build(path, wheels, row["name"], row["version"], build_env)
+            built = wheel_build(path, wheels, row["name"], row["version"], isolated, built_wheels, build_env)
             require(digest(path) == row["sha256"], "Changed source archive")
             built["source_sha256"] = row["sha256"]
             rows.append(built)
@@ -212,7 +384,8 @@ def install_and_capture():
             shutil.copyfile(path, source / path)
             manifest[rel] = digest(source / path)
         project = tomllib.loads((source / "pyproject.toml").read_text(encoding="utf-8"))
-        app = wheel_build(source, wheels, "pint-live", project["project"]["version"])
+        app = wheel_build(source, wheels, "pint-live", project["project"]["version"],
+                          isolated, built_wheels)
         app["source_manifest_sha256"] = hashlib.sha256(
             json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
@@ -228,4 +401,5 @@ def install_and_capture():
         evidence = verify_install(report, wheels, ready)
         return dict(**evidence, inputs=rows, pip=metadata.version("pip"), pip_check=True,
                     source_manifest=manifest, build_system=project["build-system"],
-                    scope="Application and packaging wheels. Isolated backend and Cargo inputs unmeasured.")
+                    isolated=isolated, built_wheels=built_wheels,
+                    scope="Application wheels, packaging tools and isolated PEP 517 backend wheels.")

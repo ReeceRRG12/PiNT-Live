@@ -1,5 +1,5 @@
-name: PiNT Live native evidence trial
-run-name: Native evidence for 95c6fdc, attempt ${{ github.run_number }}
+name: PiNT Live reproducibility trial
+run-name: Reproducibility for 95c6fdc, run ${{ github.run_number }}
 
 on:
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
       github.ref == 'refs/heads/codex/live-native-evidence-213' &&
       github.event_name == 'workflow_dispatch' && !inputs.publish &&
       inputs.ref == '95c6fdce1f33978936f5edecbb7ee6feb1b3867c' && inputs.tag == 'v2.1.3'
-    name: Capture ${{ matrix.target }}
+    name: Reproduce ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
@@ -45,7 +45,7 @@ jobs:
             archive: cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz
             sha256: b97d29d167d50b9e266b853edfcf8a2ff7923fb063cdf72c7e8f62e4ea9fc2f6
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       TRIAL_TARGET: ${{ matrix.target }}
       TRIAL_ARCHIVE: ${{ matrix.archive }}
@@ -59,19 +59,28 @@ jobs:
           ref: ${{ github.sha }}
           path: trial
           persist-credentials: false
-      - name: Check out the unchanged product and release tests
+      - name: Check out the unchanged product for build A
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: '95c6fdce1f33978936f5edecbb7ee6feb1b3867c'
-          path: product
+          path: product-A
           persist-credentials: false
 
-      - name: Verify and install the pinned interpreter
+      - name: Check out the unchanged product for build B
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: '95c6fdce1f33978936f5edecbb7ee6feb1b3867c'
+          path: product-B
+          persist-credentials: false
+
+      - name: Verify pinned interpreter and both source commits
         shell: bash
         run: |
           set -euo pipefail
           test "$(git -C trial rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -C product rev-parse HEAD)" = "95c6fdce1f33978936f5edecbb7ee6feb1b3867c"
+          for checkout in product-A product-B; do
+            test "$(git -C "$checkout" rev-parse HEAD)" = "95c6fdce1f33978936f5edecbb7ee6feb1b3867c"
+          done
           cd "$RUNNER_TEMP"
           mkdir pint-runtime
           cd pint-runtime
@@ -82,24 +91,27 @@ jobs:
           else
             echo "$TRIAL_SHA256  runtime.tar.gz" | shasum -a 256 -c -
           fi
-          tar -xzf runtime.tar.gz
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            # Git Bash paths need converting for the runner and PowerShell.
-            test -f python/python.exe
-            cygpath -w "$PWD/python" >> "$GITHUB_PATH"
-          else
-            test -x python/bin/python
-            echo "$PWD/python/bin" >> "$GITHUB_PATH"
-          fi
 
-      - name: Capture installation, tests, ordinary build and separate OpenSSL probe
-        working-directory: product
-        run: python ../trial/scripts/trial_capture.py
+      - name: Build A with fresh interpreter, dependencies and tests
+        shell: bash
+        working-directory: product-A
+        env:
+          REPRO_PASS: A
+        run: tr -d '\r' < ../trial/scripts/trial_build.sh | bash -e
 
-      - name: Upload only the evidence document
+      - name: Build B with fresh interpreter, dependencies and tests
+        shell: bash
+        working-directory: product-B
+        env:
+          REPRO_PASS: B
+        run: tr -d '\r' < ../trial/scripts/trial_build.sh | bash -e
+
+      - name: Upload only both evidence documents
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: evidence-${{ matrix.target }}
-          path: evidence/${{ matrix.target }}.json
+          name: reproducibility-${{ matrix.target }}
+          path: |
+            evidence/${{ matrix.target }}-A.json
+            evidence/${{ matrix.target }}-B.json
           if-no-files-found: error
           retention-days: 7

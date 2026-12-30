@@ -1,17 +1,14 @@
-"""One-off hosted trial. Run from the pinned, unmodified product checkout."""
+"""Run one of two independent builds of the same product on this host."""
 import datetime
 import hashlib
-import inspect
 import json
 import os
 from pathlib import Path, PureWindowsPath
 import platform
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
-import textwrap
 
 PRODUCT = "95c6fdce1f33978936f5edecbb7ee6feb1b3867c"
 BRANCH = "refs/heads/codex/live-native-evidence-213"
@@ -89,15 +86,15 @@ def native_hashes(root, package):
     return sorted(records, key=lambda r: (r["file"], r["sha256"]))
 
 
-def build(root, target, probe=False):
-    log = run(root, "Build separate probe" if probe else "Build ordinary package",
+def build(root, target):
+    log = run(root, "Build ordinary package",
               "scripts/build_release.py", "--tag", "v2.1.3")
     stem = "PiNT-Live-v2.1.3-" + target
     smoke = json.loads((root / "build" / (stem + "-smoke.json")).read_text(encoding="utf-8"))
     require(smoke["ok"] and not smoke["errors"] and smoke["counter_reader"]
             and smoke["version"] == "2.1.3" and smoke["python"] == "3.12.16"
             and smoke["qt"] == "6.9.3" and smoke["paramiko"] == "3.5.1"
-            and ("probe" in smoke) == probe, "Smoke failed")
+            and "probe" not in smoke, "Smoke failed")
     windows = target == "Windows-x64"
     package = root / "dist/release" / (stem + (".exe" if windows else ".dmg"))
     checksum = package.with_suffix(".sha256.txt")
@@ -110,35 +107,21 @@ def build(root, target, probe=False):
                 qt_messages=len(smoke["qt_messages"]), entrypoint_sha256=digest(root / "scripts/desktop_entrypoint.py"))
     if not windows:
         info["macos_12_slices"] = int(re.search(r"Checked (\d+) Mach-O slices for macOS 12.0", log)[1])
-    return info, smoke.get("probe")
+    from trial_inventory import inventory
+    info["inventory"] = inventory(root, package)
+    require(info["inventory"]["sha256"] == actual, "Package changed during inventory")
+    return info
 
 
-def paired_build(root, target):
-    from trial_native import collect, observe
-    before = observe()
-    ordinary, _ = build(root, target)
-    with tempfile.TemporaryDirectory(prefix="pint-probe-") as tmp:
-        other = Path(tmp)
-        for folder in ("scripts", "pint_live"):
-            shutil.copytree(root / folder, other / folder, ignore=shutil.ignore_patterns("__pycache__"))
-        for name in ("PiNT_Live.spec", "pyproject.toml", "README.md", "LICENSE"):
-            shutil.copyfile(root / name, other / name)
-        entry = other / "scripts/desktop_entrypoint.py"
-        anchor = '        report["version"] = __version__\n'
-        src = entry.read_text(encoding="utf-8")
-        require(src.count(anchor) == 1, "Unexpected entry point")
-        addition = textwrap.indent(inspect.getsource(observe), " " * 8)
-        entry.write_text(src.replace(anchor, anchor + addition + '\n        report["probe"] = observe()\n'),
-                         encoding="utf-8")
-        probe, after = build(other, target, True)
-    native = collect(before, after)
-    identities = dict(after["native"], libpython=after["libpython"])
-    identities.update({k: v for k, v in after["loaded_openssl_dlls"].items() if v})
-    for record in (ordinary, probe):
-        hashes = {row["sha256"] for row in record["native"]}
-        record["matches_probe"] = {k: v.get("sha256") in hashes for k, v in identities.items()}
-    require(all(probe["matches_probe"].values()), "Probe native file identity mismatch")
-    return dict(ordinary=ordinary, probe=probe, runtime=native)
+def isolated_install(target, path):
+    from trial_inputs import install_and_capture
+    if target == "macOS-Intel":
+        from trial_cargo import prepare, capture
+        os.environ["CARGO_HOME"] = str(path / "cargo")
+        prepare(path)
+    dependencies = install_and_capture()
+    rust = capture(path) if target == "macOS-Intel" else None
+    return dependencies, rust
 
 
 def main():
@@ -154,9 +137,17 @@ def main():
     require(not git(root, "status", "--porcelain"), "Dirty product checkout")
     require(platform.python_version() == "3.12.16" and platform.system() == system
             and platform.machine().lower() == arch, "Wrong host")
-    archive = Path(env["RUNNER_TEMP"]) / "pint-runtime/runtime.tar.gz"
+    label = env["REPRO_PASS"]
+    require(label in {"A", "B"} and root.name == "product-" + label, "Wrong build directory")
+    require(not (root / "dist").exists() and not (root / "build").exists(), "Existing build products")
+    base = Path(env["RUNNER_TEMP"]) / "pint-runtime"
+    archive = base / "runtime.tar.gz"
+    require(Path(sys.executable).resolve().is_relative_to((base / label).resolve()), "Unexpected runtime")
+    env["PYINSTALLER_CONFIG_DIR"] = str(base / label / "pyinstaller-cache")
     require(digest(archive) == env["TRIAL_SHA256"], "Interpreter hash mismatch")
-    receipt = dict(schema=1, started=now(), target=target, runner=runner, os_version=platform.release(),
+    receipt = dict(schema=2, label=label, started=now(),
+                   source_date_epoch_set="SOURCE_DATE_EPOCH" in env,
+                   hash_seed_set="PYTHONHASHSEED" in env, target=target, runner=runner, os_version=platform.release(),
                    image=env.get("ImageOS"), image_version=env.get("ImageVersion"),
                    product=PRODUCT, tree=git(root, "rev-parse", "HEAD^{tree}"),
                    trial=env["GITHUB_SHA"], run_id=int(env["GITHUB_RUN_ID"]), attempt=int(env["GITHUB_RUN_ATTEMPT"]),
@@ -166,21 +157,31 @@ def main():
                                   ("scripts/build-constraints.txt", "scripts/build_release.py",
                                    "scripts/desktop_entrypoint.py", "PiNT_Live.spec", "pyproject.toml")})
     print("Resolve selected inputs for", target, flush=True)
-    from trial_inputs import install_and_capture
-    receipt["dependencies"] = install_and_capture()
+    initial_cargo = env.get("CARGO_HOME")
+    try:
+        with tempfile.TemporaryDirectory(prefix="pint-rust-") as scratch:
+            receipt["dependencies"], receipt["rust"] = isolated_install(target, Path(scratch))
+    finally:
+        if initial_cargo is None:
+            env.pop("CARGO_HOME", None)
+        else:
+            env["CARGO_HOME"] = initial_cargo
+    from trial_native import observe, _toolchain
+    receipt["runtime"] = dict(installed=observe(), toolchain=_toolchain())
     receipt["tests"] = tests(root)
-    receipt.update(paired_build(root, target))
+    receipt["ordinary"] = build(root, target)
     require(not git(root, "status", "--porcelain", "--untracked-files=no"), "Tracked product changes")
     receipt["finished"] = now()
     text = json.dumps(receipt, indent=2, sort_keys=True, allow_nan=False) + "\n"
-    require(len(text) < 250000 and not re.search(
+    require(len(text) < 3000000 and not re.search(
         r"(?i)(?:[/\\](?:users|home|private|var|tmp|runner|opt|usr|work)[/\\]|[a-z]:[/\\]|"
         r"(?:https?|file)://|github_pat_|gh[pousr]_|-----BEGIN )", text), "Non-portable receipt")
     output = root.parent / "evidence"
-    output.mkdir()
-    path = output / (target + ".json")
+    output.mkdir(exist_ok=True)
+    path = output / (target + "-" + label + ".json")
+    require(not path.exists(), "Receipt already present")
     path.write_bytes(text.encode("utf-8"))
-    print("Verified", target, "evidence SHA-256", digest(path), flush=True)
+    print("Verified", target, label, "evidence SHA-256", digest(path), flush=True)
 
 
 if __name__ == "__main__":
