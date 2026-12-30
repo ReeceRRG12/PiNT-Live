@@ -16,6 +16,12 @@ REPO = "ReeceRRG12/PiNT-Live"
 HOME = Path("/private/tmp/pint-live-213-fixed/cargo")
 NATIVE = {"bcrypt": "bcrypt/_bcrypt.cpython-312-darwin.so",
           "cryptography": "cryptography/hazmat/bindings/_rust.abi3.so"}
+# Fix the absolute interpreter path and the complete six-record evidence from
+# job A of run 52827968891, including entry hashes and the opposite-path control.
+RUNTIME_SLOT = "A"
+RUNTIME_ROOT_SHA256 = "87d99b01d08e55727e578dc36164548b736840d82e02a9f8885441515ff79c25"
+LAUNCHER_RECORDS_SHA256 = "e758d863ec2e15bbdf0a1e0a43a0400529901e46bd0247dcfc2c2cc2578068c0"
+LAUNCHERS = ("cffi", "markdown-it-py", "netmiko", "pygments", "pyserial", "textfsm")
 SHA = re.compile("[0-9a-f]{64}")
 
 
@@ -66,6 +72,22 @@ def packaged_hashes(r):
     return result
 
 
+def launcher_records(r):
+    evidence = r["differences"]
+    doc = evidence["records"]
+    require(evidence["source_run"] == 52827968891 and doc["label"] == r["label"]
+            and doc["runtime_slot"] == RUNTIME_SLOT and doc["gaps"] == [], "Incomplete RECORD evidence")
+    require(set(doc["records"]) == set(LAUNCHERS) | {"cryptography"}, "Wrong RECORD set")
+    rows = {name: doc["records"][name] for name in LAUNCHERS}
+    canonical = json.dumps(rows, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    require(digest(canonical) == LAUNCHER_RECORDS_SHA256, "Launcher evidence differs from the fixed control")
+    for row in rows.values():
+        path = row["file"]
+        require(row["installed_sha256"] == row["sha256"] == evidence["staged"][path]
+                == r["ordinary"]["inventory"]["files"][path], "Changed packaged RECORD")
+    return {name: row["sha256"] for name, row in rows.items()}
+
+
 def compare(a, b, stage):
     require(stage in ("before", "after") and (a["label"], b["label"]) == ("A", "B"), "Wrong pair")
     require(a["product"] == PRODUCT and a["target"] == "macOS-Intel" and a["runner"] == "macos-15-intel",
@@ -77,7 +99,9 @@ def compare(a, b, stage):
         require(a["dependencies"][key] == b["dependencies"][key], "Different " + key)
     require(a["runtime"]["toolchain"] == b["runtime"]["toolchain"] and a["rust"]["status"] == "observed",
             "Incomplete or changed build inputs")
-    for key in ("checkout_sha256", "runtime_root_sha256", "source_root_sha256"):
+    require(a["fixed"]["runtime_root_sha256"] == b["fixed"]["runtime_root_sha256"]
+            == RUNTIME_ROOT_SHA256, "Unexpected Python root")
+    for key in ("checkout_sha256", "source_root_sha256"):
         x, y = a["fixed"][key], b["fixed"][key]
         require(SHA.fullmatch(x) and SHA.fullmatch(y) and x != y, "Missing independent paths")
     for r in (a, b):
@@ -86,6 +110,7 @@ def compare(a, b, stage):
     require(raw_hashes(a) == raw_hashes(b), "Raw native SHA-256 mismatch")
     if stage == "after":
         require(packaged_hashes(a) == packaged_hashes(b), "Packaged native SHA-256 mismatch")
+        require(launcher_records(a) == launcher_records(b), "Launcher RECORD mismatch")
 
 
 def api(route):
@@ -148,6 +173,7 @@ def main(stage):
     else:
         require(json.loads(marker.read_bytes()) == {k: r["before_sha256"] for k, r in rows.items()},
                 "Packaged results do not match the approved pair")
+        print("Six launcher records verified", LAUNCHER_RECORDS_SHA256, flush=True)
     print("Intel pair verified", stage, digest(data["A"]), digest(data["B"]), flush=True)
 
 

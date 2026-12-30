@@ -1,5 +1,5 @@
-name: PiNT Live Intel app difference investigation
-run-name: Investigate eleven Intel differences for 95c6fdc, run ${{ github.run_number }}
+name: PiNT Live Intel fixed Python path trial
+run-name: Compare six launcher records for 95c6fdc, run ${{ github.run_number }}
 
 on:
   workflow_dispatch:
@@ -63,16 +63,18 @@ jobs:
           test "$(uname -m)" = x86_64
           test "$(git -C trial rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C "product-$REPRO_PASS" rev-parse HEAD)" = "95c6fdce1f33978936f5edecbb7ee6feb1b3867c"
-          mkdir "$RUNNER_TEMP/pint-runtime"
+          # Separate runners, same absolute path as the earlier A control.
+          # Fail on any existing directory. Keep both job labels for the checkouts.
+          mkdir -m 700 "$RUNNER_TEMP/pint-runtime"
           cd "$RUNNER_TEMP/pint-runtime"
           curl -fsSL --retry 3 -o runtime.tar.gz \
             "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/$TRIAL_ARCHIVE"
           echo "$TRIAL_SHA256  runtime.tar.gz" | shasum -a 256 -c -
-          mkdir "$REPRO_PASS"
-          tar -xzf runtime.tar.gz -C "$REPRO_PASS"
-          export PATH="$PWD/$REPRO_PASS/python/bin:$PATH"
+          mkdir -m 700 A
+          tar -xzf runtime.tar.gz -C A
+          export PATH="$PWD/A/python/bin:$PATH"
           cd "$GITHUB_WORKSPACE/product-$REPRO_PASS"
-          "$RUNNER_TEMP/pint-runtime/$REPRO_PASS/python/bin/python" -B ../trial/scripts/trial_capture.py before
+          "$RUNNER_TEMP/pint-runtime/A/python/bin/python" -B ../trial/scripts/trial_capture.py before
           git -C ../trial diff --exit-code --quiet HEAD
       - name: Upload JSON only before packaging
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -93,9 +95,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          export PATH="$RUNNER_TEMP/pint-runtime/$REPRO_PASS/python/bin:$PATH"
+          export PATH="$RUNNER_TEMP/pint-runtime/A/python/bin:$PATH"
           cd "product-$REPRO_PASS"
-          "$RUNNER_TEMP/pint-runtime/$REPRO_PASS/python/bin/python" -B ../trial/scripts/trial_capture.py after
+          "$RUNNER_TEMP/pint-runtime/A/python/bin/python" -B ../trial/scripts/trial_capture.py after
           git -C ../trial diff --exit-code --quiet HEAD
       - name: Upload JSON only after packaging
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -104,7 +106,7 @@ jobs:
           path: evidence/after-${{ matrix.label }}.json
           if-no-files-found: error
           retention-days: 7
-      - name: Require matching packaged extension hashes
+      - name: Require matching packaged extension and launcher record hashes
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

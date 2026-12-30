@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 from fixed_build import REFERENCE, installed, provision
-from fixed_gate import packaged_hashes
+from fixed_gate import RUNTIME_SLOT, RUNTIME_ROOT_SHA256, packaged_hashes
 
 PRODUCT = "95c6fdce1f33978936f5edecbb7ee6feb1b3867c"
 BRANCH = "refs/heads/codex/live-native-evidence-213"
@@ -136,8 +136,16 @@ def main():
     require(not (root / "dist").exists() and not (root / "build").exists(), "Existing build products")
     base = Path(env["RUNNER_TEMP"]) / "pint-runtime"
     archive = base / "runtime.tar.gz"
-    require(Path(sys.executable).resolve().is_relative_to((base / label).resolve()), "Unexpected runtime")
-    env["PYINSTALLER_CONFIG_DIR"] = str(base / label / "pyinstaller-cache")
+    runtime = base / RUNTIME_SLOT / "python"
+    require(runtime.resolve(strict=True) == runtime == Path(sys.prefix) == Path(sys.base_prefix)
+            and hashlib.sha256(os.fsencode(runtime)).hexdigest() == RUNTIME_ROOT_SHA256
+            and Path(sys.executable).resolve(strict=True).is_relative_to(runtime / "bin"),
+            "Unexpected fixed Python installation")
+    cache = base / label / "pyinstaller-cache"
+    if stage == "before":
+        cache.mkdir(mode=0o700, parents=True, exist_ok=False)
+    require(cache.resolve(strict=True) == cache and cache.is_dir(), "Invalid build cache")
+    env["PYINSTALLER_CONFIG_DIR"] = str(cache)
     require(digest(archive) == env["TRIAL_SHA256"], "Interpreter hash mismatch")
     receipt = dict(schema=3, label=label, started=now(),
                    source_date_epoch_set="SOURCE_DATE_EPOCH" in env,

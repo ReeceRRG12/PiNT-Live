@@ -56,6 +56,7 @@ def library(raw, files):
 
 
 def capture(root: Path, label: str, inventory: dict):
+    from fixed_gate import RUNTIME_SLOT
     import delta_records
     import delta_sbom
     import delta_signing
@@ -71,10 +72,10 @@ def capture(root: Path, label: str, inventory: dict):
             with path.open("rb") as stream:
                 require(hashlib.file_digest(stream, "sha256").hexdigest() == files[key])
         matched[key] = files[key]
-    result = dict(staged=matched, source_run=52825225968)
+    result = dict(staged=matched, source_run=52827968891)
     checks = {
         "library": lambda: library((app / LIBRARY).read_bytes(), files),
-        "records": lambda: delta_records.collect(app, label),
+        "records": lambda: delta_records.collect(app, label, runtime_slot=RUNTIME_SLOT),
         "sbom": lambda: delta_sbom.collect(app),
         "signing": lambda: delta_signing.collect(app, files),
     }

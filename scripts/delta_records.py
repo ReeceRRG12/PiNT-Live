@@ -61,8 +61,11 @@ def variant(script, label):
     return offset, sha(script[:offset] + other + script[offset + 1:])
 
 
-def collect(app: Path, label: str) -> dict:
-    if label not in ("A", "B"):
+def collect(app: Path, label: str, runtime_slot=None) -> dict:
+    # Runner identity and the runtime directory are independent experimental variables.
+    if runtime_slot is None:
+        runtime_slot = label
+    if label not in ("A", "B") or runtime_slot not in ("A", "B"):
         raise ValueError("Invalid trial label")
     site = Path(sysconfig.get_path("purelib"))
     commands = Path(sysconfig.get_path("scripts"))
@@ -111,7 +114,7 @@ def collect(app: Path, label: str) -> dict:
                 entry = entries[key] = dict(line=index, offset=start, line_size=len(line),
                                             line_sha256=sha(line), size=len(data), sha256=digest)
                 if key != SBOM:
-                    pos, alternate = variant(data, label)
+                    pos, alternate = variant(data, runtime_slot)
                     new_line = line.replace(field, encoded(alternate), 1)
                     entry.update(label_offset=pos, alternate_sha256=alternate,
                                  alternate_line_sha256=sha(new_line))
@@ -123,7 +126,7 @@ def collect(app: Path, label: str) -> dict:
                 records[name]["alternate_sha256"] = sha(predicted)
         except (csv.Error, UnicodeError, OSError, ValueError):
             gaps.append(name)
-    return dict(label=label, records=records, gaps=gaps)
+    return dict(label=label, runtime_slot=runtime_slot, records=records, gaps=gaps)
 
 
 def valid_lines(name, row):
