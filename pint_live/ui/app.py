@@ -242,6 +242,8 @@ class MainWindow(QWidget):
         group = QButtonGroup(self)
         for name, button in self.nav.items():
             group.addButton(button)
+            # VoiceOver and other accessibility tools check the button without clicking it.
+            button.toggled.connect(lambda on, name=name: on and self.go(name))
             button.clicked.connect(lambda _, name=name: self.go(name))
         self._poll_label = Label("Polling", weight=SEMIBOLD)
         self._poll_count = Label(size=12, tone="muted")
@@ -394,10 +396,12 @@ class MainWindow(QWidget):
             due = [switch for switch in due if switch.row_id in approved]
         elif av or (retry and self.space.av_vlans):
             selected = {switch.row_id for switch in self.switches.table.selection()}
+            if av and not selected:
+                selected = {switch.row_id for switch in due}
             due = [switch for switch in due if switch.row_id in selected]
             if not due:
                 self.go(SWITCHES)
-                self.toast.say("Select the switches to retry." if retry else "Select switches for an AV poll.")
+                self.toast.say("Select the switches to retry." if retry else "Add switches for an AV poll.")
                 return
         if self.polling or not due:
             return
@@ -412,7 +416,7 @@ class MainWindow(QWidget):
         if not self.switches.ready_to_poll(retry=retry, selected=selected):
             return
         if av and not retry:
-            form = AvScope(self, len(due))
+            form = AvScope(self, len(due), everything=len(due) == len(self.space.switches))
             scope = form.run(form.vlans)
             if not scope:
                 return

@@ -264,4 +264,9 @@ def parse(data: ParsedSwitchData, config: str, outputs: dict[str, str]) -> Evide
     for command, parser in zip(COMMANDS, (_multicast, _groups, _tos, _profiles)):
         if command in outputs and not parser(outputs[command], result):
             result.gaps.append(f"{command} incomplete or unrecognised")
+    # "0 grp" is the switch's own count. Use it only beside a group table that was read in full.
+    if COMMANDS[1] in outputs and not any(gap.startswith(COMMANDS[1] + " ") for gap in result.gaps):
+        for vid in re.findall(r"(?im)^\s*vl(\d{1,4})\s*:.*\b0\s+grp\b", outputs.get(COMMANDS[0], "")):
+            if vid in result.igmp and not result.igmp[vid].groups:
+                result.igmp[vid].groups.append("None")
     return result

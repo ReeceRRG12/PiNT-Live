@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from dataclasses import dataclass
 
@@ -227,14 +228,30 @@ def _group(switch: SwitchComparison, rows: list, total: str) -> Group:
 
 # ── Cells ──────────────────────────────────────────────────────────────────
 
+def _show_difference(before: str, after: str) -> tuple[str, str]:
+    """Lead with what differs, because a table cell shows only the start of a long value."""
+    sides = [text.split(", ") for text in (before, after)]
+    first = [sorted(side, key=lambda part: part in other) for side, other in (sides, sides[::-1])]
+    result = [", ".join(side) for side in first]
+    shared = len(os.path.commonprefix([side[0] for side in first]))
+    if shared > 24 and all(len(side[0]) > shared for side in first):
+        start = first[0][0].rfind(" ", 0, shared) + 1
+        if start:
+            result = ["… " + text[start:] for text in result]
+    return result[0], result[1]
+
+
 def _change_cells(item: ChangeRow) -> list[Cell]:
     change = item.change
+    before, after = (_show_difference(change.before, change.after) if change.kind == "Neighbour"
+                     else (change.before, change.after))
     came_up = change.kind == "Link" and change.after.casefold() == "up"
     lost = change.after == "Not present" or change.kind == "Link" and change.before.casefold() == "up"
     tone = "success" if came_up else "danger" if lost else "text"
     return [
         Cell(item.port.port if item.first else "", strong=True), Cell(change.kind),
-        Cell(change.before, tone="muted"), Cell(change.after, tone=tone),
+        # Copying gives the whole value, not only the part that differs.
+        Cell(before, tone="muted", every=[change.before]), Cell(after, tone=tone, every=[change.after]),
         Cell(item.port.description if item.first else "", tone="muted"),
     ]
 

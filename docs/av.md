@@ -24,9 +24,9 @@ The healthy replay uses identity mappings on the Cisco members, enables snooping
 
 ## Using the AV controls
 
-1. In **Switches**, highlight only the switches in the same network that you intend to check. Choose **AV poll**. The ordinary **Poll switches** action still runs the existing inventory poll against the listed switches.
+1. In **Switches**, choose **AV poll** to check every switch in the list. If some belong to another network, highlight only the ones you intend to check first. The button shows how many it will poll. The ordinary **Poll switches** action still runs the existing inventory poll against the listed switches.
 2. Enter AV VLAN IDs from 1 to 4094, separated by commas or spaces. For the active querier check, leave the second box blank for all selected VLANs, enter a subset, or type `none`. Scope affects analysis. No text entered here is sent to the switches.
-3. **Poll selected** checks SSH host keys before login, then runs the ordinary read-only inventory commands and additional fixed show commands in each selected session. It never follows a neighbour address. **Retry** in an AV poll uses only highlighted failed switches from that poll and retains its VLAN choices. A timeout on an extra command stops the remaining reads on that session so a late answer cannot be mistaken for another command.
+3. **Poll** checks SSH host keys before login, then runs the ordinary read-only inventory commands and additional show commands in each session. It never follows a neighbour address. **Retry** in an AV poll uses only highlighted failed switches from that poll and retains its VLAN choices. A timeout on an extra command stops the remaining reads on that session so a late answer cannot be mistaken for another command.
 4. Save the poll to review the same scope and parsed evidence later. AV polls discard raw CLI output, including running configurations. Ordinary polls retain the existing separate, warned raw export. Workbooks and saved polls still contain potentially sensitive inventory such as switch names, IP and MAC addresses, port descriptions and policy names. Share accordingly.
 
 Polls saved before v1.1.0 have no AV evidence. A v1.1.0 AV poll may already contain inferred Cisco settings. Poll again with suitable permissions to refresh them. Compare continues to compare ordinary inventory, including any extra LAG and neighbour information available during an AV poll. For a cutover use the same poll mode on both sides. For Cisco AV polls saved by v1.1.0, the AV comparison shows a coverage note because the earlier settings may have been inferred.
@@ -55,7 +55,7 @@ The two sheets show the findings first, then inventory for the switches in scope
 
 ## Extra commands and hardware checks still needed
 
-All three platforms reuse the existing inventory and running configuration read. The additional commands below are fixed. No configuration mode, packet capture, test traffic or discovery of further targets is involved. Availability and output formats vary by release and privilege level.
+All three platforms reuse the existing inventory and running configuration read. The additional commands below are fixed. The one exception, a neighbour read on HP/Aruba, only adds a port number. No configuration mode, packet capture, test traffic or discovery of further targets is involved. Availability and output formats vary by release and privilege level.
 
 ### Ruckus ICX / FastIron
 
@@ -78,6 +78,8 @@ Simple DSCP classes, identity mappings, attached service policies and a single s
 ### HP / Aruba ProCurve
 
 `show ip igmp`, `show ip igmp config`, `show qos type-of-service`, `show qos queue-config`, `show bandwidth output`, `show lldp info remote-device`.
+
+Some firmware shortens long port IDs and names in that last table. For those rows only, Live then sends `show lldp info remote-device PORT`, for up to 96 ports. It uses the full report only if it agrees with everything visible in the row.
 
 This covers ProVision / ArubaOS-Switch, excluding CX. A partial priority table alone cannot confirm that all three AV markings are preserved. Confirm truncated LLDP identities, IGMPv3 ports, source-port and VLAN classifier precedence, and per-model queue layouts. Diff-services and 802.1p queue tables document settings. They cannot prove on-wire classification. The automatic single-client optimisation is distinguished from forced fast leave. See [Aruba's multicast guide](https://www.arubanetworks.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M%26F%20Multicasting%20and%20Routing%20Guide%20for%20AOS-S%2016.11.pdf#page=13).
 

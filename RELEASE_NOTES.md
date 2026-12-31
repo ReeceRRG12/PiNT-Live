@@ -2,6 +2,47 @@
 
 ---
 
+## v2.2.2 (Stable) · Faults found on real switches
+
+31 December 2026. [Download v2.2.2](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.2) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+These fixes come from testing v2.2.1 on a real HP switch and a real Ruckus switch. They were checked with made-up replies in the same layouts, and have not yet been repeated on the real switches. See the [validation sheet](docs/validation.md).
+
+### AV poll
+
+- **AV poll** covers every switch in the list unless you highlight some first. The button shows how many it will poll.
+
+### HP/Aruba
+
+- Neighbours are named when the switch shortens its LLDP table. Live reads the full report for those ports with `show lldp info remote-device PORT`. The Map can then join both ends of the link, and a VLAN trace can cross it.
+- PoE ports are read on firmware that adds a **Pre-std Detect** column.
+- `DSCP-based Prioritization : Disabled` is recognised.
+- A VLAN shows snooping as off when the switch says **IGMP is not enabled**.
+
+### Ruckus
+
+- Port names are shown in full instead of being cut to 15 characters. Comparing with an older poll does not report the longer name as a change.
+- A VLAN shows no multicast groups, instead of unknown, when the switch counts none.
+
+### Map and Compare
+
+- A neighbour report that names nobody no longer marks the port as shared with conflicting reports. The link stays unconfirmed.
+- Compare no longer reports a neighbour change when only its IP address appears or goes missing. An unreadable report is not counted as a change either.
+- Before and After start with the part of a neighbour that differs, so a long name cannot hide it.
+
+### Window
+
+- A long neighbour platform no longer pushes the VLAN beside each MAC out of view.
+- The page buttons respond to accessibility tools, not only to a click or the keyboard.
+
+---
+
 ## v2.2.1 (Stable) · Ruckus links, encrypted saves and review fixes
 
 31 December 2026. [Download v2.2.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.1) for Windows x64, Apple Silicon or Intel Mac.

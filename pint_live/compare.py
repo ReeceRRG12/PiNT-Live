@@ -312,7 +312,7 @@ def _compare_ports(
                     and listed(old_id, old, versions[0]) and listed(new_id, new, versions[1])):
                 found.add("LAG", old_lag, new_lag)
             was, now = old_seen.get(port, []), new_seen.get(port, [])
-            if {key for key, _ in was} != {key for key, _ in now}:
+            if _neighbours_differ(was, now):
                 found.add("Neighbour", *(", ".join(label for _, label in seen) for seen in (was, now)))
         elif new and not _missing(before, "show interfaces "):
             found.add("Port", "Not present", f"Present, {new.link}")
@@ -333,6 +333,10 @@ def _compare_ports(
 
 def _before_102(version: str) -> bool:
     return version.startswith("0.") or version in ("1.0.0", "1.0.1")
+
+
+def _before_222(version: str) -> bool:
+    return _before_221(version) or version == "2.2.1"
 
 
 def _before_221(version: str) -> bool:
@@ -397,6 +401,11 @@ def _compare_description(
 ) -> None:
     # HP polls before 1.0.2 never read port names. Cisco status truncates them.
     if hp and any(_before_102(version) for version in versions):
+        return
+    # Ruckus polls before 2.2.2 cut port names to 15 characters, which could end in a space.
+    cut, full = (new, old) if _before_222(versions[1]) else (old, new)
+    if (not hp and found.port[:1].isdigit() and _before_222(versions[0]) != _before_222(versions[1])
+            and len(cut) in (14, 15) and full.startswith(cut)):
         return
     if old != new and not _missing(before, _CONFIG) and not _missing(after, _CONFIG):
         found.add("Description", old, new)
@@ -477,6 +486,31 @@ def _neighbours(
                 device, neighbour.remote_port,
                 f"({neighbour.management_ip})" if neighbour.management_ip else "",
             ) if part)
-            key = device, neighbour.management_ip, port_key(neighbour.remote_port) if with_port else ""
+            key = (neighbour.device_id, device, port_key(neighbour.remote_port) if with_port else "",
+                   neighbour.management_ip, neighbour.issue == "Incomplete neighbour report" and not (
+                       neighbour.device_id or neighbour.management_ip or neighbour.remote_port))
             ports.setdefault(neighbour.local_port, []).append((key, label))
     return ports
+
+
+def _neighbours_differ(was: list[tuple], now: list[tuple]) -> bool:
+    """Compare only what both polls could read.
+
+    A report can omit its address, so a named neighbour that gains or loses one
+    is the same. A report that identifies nothing could be any neighbour the other poll names.
+    """
+    def index(seen):
+        peers: dict[tuple, set[str]] = {}
+        for (name, device, port, address, incomplete), _ in seen:
+            if incomplete:
+                continue
+            # Without a name, the address is the only thing that identifies the neighbour.
+            peers.setdefault((device, port, "" if name else address), set()).update({address} - {""})
+        return peers
+
+    old, new = index(was), index(now)
+    old_partial, new_partial = (any(key[-1] for key, _ in seen) for seen in (was, now))
+    return bool(
+        old.keys() - new.keys() and not new_partial
+        or new.keys() - old.keys() and not old_partial
+        or any(old[peer] and new[peer] and old[peer] != new[peer] for peer in old.keys() & new.keys()))

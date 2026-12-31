@@ -14,19 +14,20 @@ from pint_live.ui.wording import switches
 
 
 class AvScope(Form):
-    def __init__(self, window, count):
+    def __init__(self, window, count, everything=False):
+        chosen = f"{switches(count)} in the list" if everything else f"{switches(count)} selected"
         self.vlans = Field("For example, 20, 30", "AV VLANs")
         self.expected = Field("All", "VLANs expecting an active querier")
         super().__init__(
             window, "AV poll",
-            f"Read IGMP and QoS on the {switches(count)} selected. Live uses show commands only. "
+            f"Read IGMP and QoS on the {chosen}. Live uses show commands only. "
             "It never connects to a discovered neighbour.",
             Label("AV VLANs", weight=SEMIBOLD), self.vlans,
             Label("Expect an active querier on", weight=SEMIBOLD), self.expected,
             Label("Leave blank for all AV VLANs, enter a subset or type none. "
                   "Live checks both ends of a link when it can identify them in this poll.",
                   12, tone="muted", wrap=True),
-            action="Poll selected", width=500,
+            action=f"Poll {switches(count)}", width=500,
         )
 
     def accept(self):

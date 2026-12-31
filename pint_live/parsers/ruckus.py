@@ -336,6 +336,27 @@ def _parse_running_config(output: str, data: ParsedSwitchData) -> set[str]:
     return excluded
 
 
+def _parse_port_names(output: str, data: ParsedSwitchData) -> None:
+    """Restore names that 'show interfaces brief' cuts to 15 characters."""
+    names: dict[str, set[str]] = {}
+    port = ""
+    for line in output.splitlines():
+        words = line.strip()
+        if match := re.fullmatch(rf"interface\s+ethernet\s+({_PORT})", words, re.I):
+            port = match[1]
+        elif match := re.fullmatch(rf"port-name\s+(\S.*?)\s+ethernet\s+({_PORT})", words, re.I):
+            names.setdefault(match[2], set()).add(match[1].strip('"'))      # inside a LAG
+        elif port and (match := re.fullmatch(r"port-name\s+(\S.*)", words, re.I)):
+            names.setdefault(port, set()).add(match[1].strip('"'))
+        elif words == "!" or (words and not line[0].isspace()):
+            port = ""
+    for item in data.interfaces:
+        full = names.get(item.port, set())
+        # The live table decides whether a name exists. The configuration only completes it.
+        if len(full) == 1 and item.description and (name := next(iter(full))).startswith(item.description):
+            item.description = name
+
+
 def _enrich_vlans(data: ParsedSwitchData, excluded: set[str]) -> None:
     """Apply VLAN configuration and reported PVIDs to ports and LAGs alike."""
     lag_members = {lag.lag_id: lag.members for lag in data.lags}
@@ -585,6 +606,7 @@ def parse(raw) -> ParsedSwitchData:
     _parse_lag_config(config, data)
     _parse_lag_interfaces(complete_table(raw.interfaces_output), data)
     excluded = _parse_running_config(config, data)
+    _parse_port_names(config, data)
     _parse_neighbors(complete_table(getattr(raw, "lldp_neighbors_output", "")), "LLDP", data)
     # The historical attribute stores FastIron's mixed table, not a Cisco read.
     # The polling layer reports refused commands and stopped pages separately.

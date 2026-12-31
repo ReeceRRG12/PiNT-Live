@@ -119,6 +119,7 @@ def build_map(poll: Poll) -> SwitchMap:
     outgoing = defaultdict(set)
     unresolved = defaultdict(set)
     ambiguous = set()
+    nameless = set()
     legacy = re.match(r"^(?:0|1\.[0-5])\.", poll.app_version)
     # Establish physical pairs before grouping by bundle. An FDP sighting can
     # accompany the exact pair in either direction, never supply the reverse.
@@ -195,6 +196,10 @@ def build_map(poll: Poll) -> SwitchMap:
             # same link. It cannot confirm the pair or prove a second cable.
             if issue == "Ambiguous peer" and report.remote_port and not report.via_fdp:
                 ambiguous.add(physical)
+            elif not (report.contradicts_itself or report.device_id or report.management_ip):
+                # Something was heard, but it names nobody. That leaves the
+                # port unconfirmed without contradicting its other reports.
+                nameless.add(physical)
             else:
                 unresolved[physical].add(None if report.contradicts_itself else target)
 
@@ -211,6 +216,10 @@ def build_map(poll: Poll) -> SwitchMap:
             for link in links_at_port:
                 if link.status == "One-sided":
                     link.issue = "Shared port · one-sided"
+        if port in nameless:
+            for link in links_at_port:
+                if not link.shared:
+                    link.issue = link.issue or "Another report on this port is incomplete"
     return SwitchMap(switches, sorted(links.values(), key=lambda link: (
         not link.drawable, link.status != "Reciprocal", link.caption.casefold()
     )))

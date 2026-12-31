@@ -49,21 +49,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v2.2.1 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.1). No Python installation needed.
+[**Download PiNT Live v2.2.2 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.2). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v2.2.1-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v2.2.1-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v2.2.1-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v2.2.2-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v2.2.2-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v2.2.2-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
-These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
+These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. The [validation sheet](docs/validation.md) lists what has been tested on real switches and what has not. Real Windows DHCP exports are still untested.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v2.2.1 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v2.2.2 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -187,7 +187,7 @@ Try it offline with `.venv/bin/python -m scripts.fibre_example .local/fibre-160`
 
 ### AV polls
 
-Highlight the switches to include, choose **AV poll** and enter the AV VLANs. Choose which VLANs should have an active querier. Open **AV findings** in Results to inspect uplink DSCP handling, snooping consistency, querier visibility and fast leave on shared links. Excel includes **IGMP** and **QoS** sheets for AV polls. To retry an AV poll, select the failed rows and click **Retry**. Live keeps your AV VLAN choices. Raw CLI output is unavailable in this mode.
+Choose **AV poll** and enter the AV VLANs. It covers every switch in the list. To poll only some, highlight them first. The button shows how many it will poll. Choose which VLANs should have an active querier. Open **AV findings** in Results to inspect uplink DSCP handling, snooping consistency, querier visibility and fast leave on shared links. Excel includes **IGMP** and **QoS** sheets for AV polls. To retry an AV poll, select the failed rows and click **Retry**. Live keeps your AV VLAN choices. Raw CLI output is unavailable in this mode.
 
 To try this without connecting to any switches, run `python -m scripts.av_example build/av` in the activated project environment. Open `build/av/AV-example.json` in this build or inspect the accompanying workbook. See the [AV guide](docs/av.md) for the healthy replay, command list, interpretation and hardware checks still needed.
 
@@ -329,7 +329,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v2.2.1 is stable.** It restores links between Ruckus switches, lets more polls be saved in encrypted workspaces and fixes other faults found in a full review. See the [release notes](RELEASE_NOTES.md).
+**v2.2.2 is stable.** It fixes the faults that v2.2.1 showed on real HP and Ruckus switches, and lets one AV poll cover the whole switch list. Those fixes were tested with made-up replies and have not been repeated on the real switches. See the [release notes](RELEASE_NOTES.md) and the [validation sheet](docs/validation.md).
 
 Ruckus enable, HP/Aruba Operator and restricted Cisco logins still need field checks.
 

@@ -27,6 +27,8 @@ _STATUS = r"(?P<status>Delivering|Searching|Disabled|Other Fault|Fault|Power Den
 _LEGACY = re.compile(
     rf"{_NAME} ?\| ?(?P<enable>Yes|No) (?:low|high|critical) (?:usage|value|class|lldp) "
     rf"(?P<first>{_CELL}) (?P<draw>{_CELL}) (?:.{{1,32}}? )??{_STATUS} (?:[0-9]|-|n/a)", re.I)
+# Some firmware adds "Pre-std Detect" as a last column.
+_LEGACY_PRESTD = re.compile(_LEGACY.pattern + r" (?:on|off|-|n/a)", re.I)
 _BT = re.compile(
     rf"[#*]{{0,2}}{_NAME}\*? (?P<enable>Yes|No) (?:low|high|critical) (?:on|off) "
     rf"(?:usage|value|class) (?:usage|value|class|lldp) (?P<first>{_CELL}) (?P<draw>{_CELL}) "
@@ -36,6 +38,8 @@ _BT = re.compile(
 _HEADERS = {
     "poe | power power alloc alloc actual configured detection power "
     "port | enable priority by power power type status class": _LEGACY,
+    "poe | power power alloc alloc actual configured detection power pre-std "
+    "port | enable priority by power power type status class detect": _LEGACY_PRESTD,
     "poe pwr pwr pre-std alloc alloc pse pwr pd pwr poe port plc plc "
     "port enab priority detect cfg actual rsrvd draw status cls type": _BT,
 }
@@ -53,7 +57,7 @@ def _reading(text):
 def _port(match, scope):
     # AOS-S 16.11, 2930 M/F Management and Configuration Guide pp. 102, 108.
     # Legacy Alloc Power is a maximum, even on ports still searching for a PD.
-    legacy = match.re is _LEGACY
+    legacy = match.re is not _BT
     first, unit, _ = _reading(match["first"])
     draw, draw_unit, _ = _reading(match["draw"])
     status = match["status"].title()

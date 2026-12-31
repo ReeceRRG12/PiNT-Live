@@ -41,7 +41,9 @@ def collect_av(data: ParsedSwitchData, vendor: str, connection, stop_requested) 
     if gaps:
         config = ""
     outputs = {}
-    for index, command in enumerate(driver.COMMANDS):
+    commands = list(driver.COMMANDS)
+    follow_ups = getattr(driver, "follow_ups", lambda command, output: [])
+    for index, command in enumerate(commands):
         if stop_requested():
             raise PollCancelled()
         try:
@@ -53,7 +55,7 @@ def collect_av(data: ParsedSwitchData, vendor: str, connection, stop_requested) 
             # answer to another command or forward an exception containing CLI.
             reason = "timed out" if isinstance(error, (ReadTimeout, TimeoutError)) else "failed"
             gaps.append(f"{command} {reason}")
-            gaps.extend(f"{item} not read" for item in driver.COMMANDS[index + 1:])
+            gaps.extend(f"{item} not read" for item in commands[index + 1:])
             break
         if not output.strip():
             gaps.append(f"{command} returned no data")
@@ -61,6 +63,8 @@ def collect_av(data: ParsedSwitchData, vendor: str, connection, stop_requested) 
             gaps.append(f"{command} refused, unsupported or incomplete")
         else:
             outputs[command] = output
+            # Each driver's list is fixed. These read one port of a reply already accepted.
+            commands.extend(follow_ups(command, output))
     try:
         data.av = driver.parse(data, config, outputs)
     except (ValueError, IndexError, KeyError, TypeError, OverflowError):

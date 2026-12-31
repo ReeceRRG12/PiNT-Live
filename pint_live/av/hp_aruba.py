@@ -16,6 +16,9 @@ COMMANDS = (
     "show bandwidth output",
     "show lldp info remote-device",
 )
+_LLDP = COMMANDS[-1]
+_LLDP_HEADING = re.compile(r"(PortId)[ \t]+(PortDescr)[ \t]+(SysName)", re.I)
+_MAX_DETAIL = 96    # ports read one at a time when the table shortens a row
 
 _PORT = r"(?:trk|(?:\d{1,3}/)?[a-z]?)\d{1,4}"
 _PORT_LIST = rf"{_PORT}(?:[,-] *{_PORT})*"
@@ -105,6 +108,9 @@ def _igmp_status(output: str, evidence: Evidence, addresses: dict[str, str]) -> 
                 continue
             read = True
             igmp.observed = "Enabled"
+        elif line.lower() == "igmp is not enabled":
+            igmp.observed = "Disabled"
+            read = True
         elif match := re.fullmatch(rf"Ports with multicast routers\s*:\s*({_PORT_LIST}|None)", line, re.I):
             igmp.observed_routers = match[1]
         elif re.fullmatch(r"Active Group Addresses\s*:\s*(?:None|0)", line, re.I):
@@ -266,7 +272,7 @@ def _global_qos(lines: list[str], output: str, queues: dict[str, str], evidence:
         elif line.startswith(("qos type-of-service ", "qos udp-port ", "qos tcp-port ", "qos device-priority ")):
             ambiguous = True
 
-    mode = re.search(r"^ *Type of Service *: *(Differentiated Services|IP Precedence|Disabled) *$", output, re.I | re.M)
+    mode = re.search(r"^ *(?:Type of Service|DSCP-based Prioritization) *: *(Differentiated Services|IP Precedence|Disabled) *$", output, re.I | re.M)
     if mode:
         setting = {"differentiated services": "DSCP (Diff-services)", "ip precedence": "IP precedence",
                    "disabled": "ToS disabled"}[mode[1].lower()]
@@ -322,32 +328,100 @@ def _global_qos(lines: list[str], output: str, queues: dict[str, str], evidence:
         evidence.qos["*"] = qos
 
 
-def _lldp(data: ParsedSwitchData, output: str, ports: dict[str, str], evidence: Evidence) -> None:
-    # Slice by the header. Both chassis ID and port description can contain
-    # spaces. Do not mistake a truncated port or system name for a peer.
+def _lldp_rows(output: str):
+    """Yield the port, chassis ID, port ID, description and name of each table row."""
+    # Slice by the header. Both chassis ID and port description can contain spaces.
     columns = None
-    unread = False
     for line in output.splitlines():
-        if match := re.search(r"(PortId)\s+(PortDescr)\s+(SysName)", line, re.I):
+        if match := _LLDP_HEADING.search(line):
             columns = match.start(1), match.start(2), match.start(3)
         elif columns and "|" in line:
-            port = ports.get(line.partition("|")[0].strip().lower())
             a, b, c = columns
-            remote, device = line[a:b].strip(), line[c:].strip()
-            if port and not device and re.fullmatch(r"(?:[0-9a-f]{2} ){5}[0-9a-f]{2}", remote, re.I):
-                # The remote port is visible. A missing system name cannot identify a peer.
-                data.neighbors.append(NeighborEntry("LLDP", port, remote_port=remote))
-                unread = True
-                continue
-            if (not port or "..." in remote or "..." in device or
-                    not re.fullmatch(r"[\w./:-]{1,64}", remote) or not re.fullmatch(r"[\w.-][\w. -]{0,127}", device)):
-                if port:
-                    data.neighbors.append(NeighborEntry("LLDP", port, issue="Incomplete neighbour report"))
-                unread = True
-                continue
-            data.neighbors.append(NeighborEntry("LLDP", port, device_id=device, remote_port=remote,
-                                                port_source="Port ID"))
-    if output and (not columns or unread):
+            port, bar, _ = line.partition("|")
+            yield port.strip(), line[len(port) + len(bar):a].strip(), line[a:b].strip(), line[b:c].strip(), line[c:].strip()
+
+
+def follow_ups(command: str, output: str) -> list[str]:
+    """Ask for the full report only on ports whose row was cut short."""
+    if command != _LLDP:
+        return []
+    # The description matters only when the port ID is a MAC address.
+    ports = [port for port, _, remote, description, device in _lldp_rows(output)
+             if re.fullmatch(_PORT, port, re.I)
+             and ("..." in remote or "..." in device or ("..." in description and " " in remote))]
+    return [f"{_LLDP} {port}" for port in dict.fromkeys(ports)][:_MAX_DETAIL]
+
+
+def _lldp_details(output: str, port: str) -> list[dict[str, str]]:
+    """Split a port's full report into its neighbours."""
+    fields = {"local port": "", "chassisid": "chassis", "portid": "remote", "sysname": "device",
+              "portdescr": "description"}
+    reports = []
+    for line in output.splitlines():
+        label, colon, value = line.partition(":")
+        label, value = label.strip().lower(), value.strip()
+        if not colon or label not in fields:
+            continue
+        if label == "local port":
+            reports.append({} if value.lower() == port.lower() else None)
+        elif reports and reports[-1] is not None and reports[-1].setdefault(fields[label], value) != value:
+            reports[-1] = None
+    return [report for report in reports if report]
+
+
+def _full_report(row: tuple[str, ...], details: list[dict[str, str]]) -> dict[str, str] | None:
+    """Return the one full report that agrees with everything visible in a shortened row."""
+    def agrees(cell, value):
+        return value.startswith(cell[:-3].rstrip()) if cell.endswith("...") else value == cell
+
+    _, chassis, remote, description, device = row
+    matches = [
+        report for report in details
+        if all(agrees(cell, report.get(key, "")) for key, cell in (
+            ("chassis", chassis), ("remote", remote), ("description", description), ("device", device)))
+    ]
+    if len(matches) != 1 or any("..." in matches[0].get(key, "") for key in ("remote", "device")):
+        return None
+    return matches[0]
+
+
+def _lldp(data: ParsedSwitchData, output: str, ports: dict[str, str], evidence: Evidence,
+          outputs: dict[str, str] | None = None) -> None:
+    # Do not mistake a truncated port or system name for a peer.
+    unread = False
+    for row in _lldp_rows(output):
+        label, _, remote, description, device = row
+        port = ports.get(label.lower())
+        if port and (detail := (outputs or {}).get(f"{_LLDP} {label}", "")):
+            if report := _full_report(row, _lldp_details(detail, label)):
+                # The report's management address stays out. A routing switch can
+                # advertise a different address from the one that was polled.
+                remote, device = report.get("remote", ""), report.get("device", "")
+                description = report.get("description", "")
+        is_mac = re.fullmatch(r"(?:[0-9a-f]{2} ){5}[0-9a-f]{2}", remote, re.I)
+        if port and not device and is_mac:
+            # The remote port is visible. A missing system name cannot identify a peer.
+            data.neighbors.append(NeighborEntry("LLDP", port, remote_port=remote))
+            unread = True
+            continue
+        named = re.fullmatch(r"[\w.-][\w. -]{0,127}", device) and "..." not in device
+        if port and named and is_mac and description and "..." not in description:
+            # As on FastIron, the port ID is a MAC address and the description
+            # names the port. The Map accepts it only if the peer has that port.
+            data.neighbors.append(NeighborEntry(
+                "LLDP", port, device_id=device, remote_port=description, port_id=remote,
+                port_source="Port ID (MAC address)", port_description=description,
+                issue="Unverified port description"))
+            continue
+        if not port or not named or "..." in remote or not re.fullmatch(r"[\w./:-]{1,64}", remote):
+            if port:
+                data.neighbors.append(NeighborEntry("LLDP", port, issue="Incomplete neighbour report"))
+            unread = True
+            continue
+        data.neighbors.append(NeighborEntry("LLDP", port, device_id=device, remote_port=remote,
+                                            port_source="Port ID"))
+    # A heading with no rows is a complete reply. Nothing was heard.
+    if output and (unread or not _LLDP_HEADING.search(output)):
         evidence.gaps.append("show lldp info remote-device has unreadable or incomplete neighbours")
 
 
@@ -368,5 +442,5 @@ def parse(data: ParsedSwitchData, config: str, outputs: dict[str, str]) -> Evide
             read = True
     if output and not read:
         evidence.gaps.append("show bandwidth output format unknown")
-    _lldp(data, outputs.get("show lldp info remote-device", ""), ports, evidence)
+    _lldp(data, outputs.get(_LLDP, ""), ports, evidence, outputs)
     return evidence

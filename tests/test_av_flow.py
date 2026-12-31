@@ -35,11 +35,11 @@ class AvFlowTests(WindowCase):
         for switch in window.space.switches[::2]:
             switch.username, switch.password = "test", "mock-login"
         page.refresh()
-        self.assertFalse(page.av_button.isEnabled())
+        self.assertEqual(page.av_button.text(), "AV poll 3 switches…")
         selection = page.table.selectionModel()
         for i in (0, 2):
             selection.select(page.table.model().index(i, 0), selection.SelectionFlag.Select | selection.SelectionFlag.Rows)
-        self.assertTrue(page.av_button.isEnabled())
+        self.assertEqual(page.av_button.text(), "AV poll 2 switches…")
         self.network = {STAGE: Replay(stage(True)), BOOTH: RuntimeError("mock-login")}
         with patch.object(AvScope, "run", return_value=None):
             page.av_button.click()

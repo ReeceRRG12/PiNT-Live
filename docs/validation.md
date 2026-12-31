@@ -40,7 +40,7 @@ The installed app ran on an Apple Silicon Mac with macOS 27.3. Models and firmwa
 
 ### Faults found
 
-These are in v2.2.1. None of them changes a VLAN, MAC or link reading.
+These are in v2.2.1. None of them changes a VLAN, MAC or link reading. **All are fixed in v2.2.2**, which was checked with made-up replies in the same layouts. Those fixes have not been repeated on the real switches.
 
 - **HP PoE ports are not read.** `show power-over-ethernet brief` has an extra last column on this switch, `Pre-std Detect`, which Live does not recognise. The switch gives no total for draw or allocation, so those totals would stay Unknown even with the ports read.
 - **Some HP neighbours are not named in an AV poll.** The table shortens the port ID, such as `02 ...`, and Live then drops the neighbour's name even when it is complete. This leaves the link between the two switches unmatched, and the Map then marks it as conflicting and VLAN traces stop there. The command for a single port gives the full details.

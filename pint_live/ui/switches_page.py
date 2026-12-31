@@ -50,7 +50,7 @@ class SwitchesPage(QWidget):
         self.retry_button = Button("Retry", "retry", on_click=retry)
         self.poll_button = Button("Poll switches", "play", "primary", on_click=poll, icon_size=15)
         self.av_button = Button("AV poll…", on_click=lambda: poll(av=True),
-                                tip_text="Select switches to collect IGMP and QoS for your AV VLANs")
+                                tip_text="Collect IGMP and QoS for your AV VLANs. Select switches to poll only those")
         self.stop_button = Button("Stop", "stop", "danger", on_click=stop, icon_size=15)
         header = row(
             column(Label("Switches", 22, SEMIBOLD), self.subtitle, spacing=2), self.retry_button,
@@ -271,12 +271,14 @@ class SwitchesPage(QWidget):
     def _show_selection(self) -> None:
         chosen = self.table.selection()
         self.av_button.setVisible(not self._polling)
-        self.av_button.setEnabled(bool(chosen))
+        listed = len(chosen) or len(self._space.switches)
+        self.av_button.setText(f"AV poll {switches(listed)}…" if listed else "AV poll…")
+        self.av_button.setEnabled(bool(listed))
         self._footer.setVisible(bool(self._space.switches))
         self._bulk.setVisible(bool(chosen))
         self._set_vendor.set_value("Vendor")
         self._chosen.setText(
-            f"{len(chosen):,} selected" if chosen else "Double-click to edit, or select switches for an AV poll")
+            f"{len(chosen):,} selected" if chosen else "Double-click to edit, or select switches to limit an AV poll")
 
     def _cells(self, switch: Switch) -> list[Cell]:
         own = bool(switch.username or switch.password or switch.enable_password)

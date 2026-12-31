@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from html import escape
 
@@ -61,6 +62,8 @@ def protected(widget: QWidget) -> bool:
 class Label(QLabel):
     """Plain text, so nothing a switch sends is ever read as markup."""
 
+    _own_copy = False       # whether copying must go through selectedText, not Qt
+
     def __init__(self, text: str = "", size: int = 13, weight=QFont.Weight.Normal, tone: str = "",
                  *, wrap: bool = False, mono: bool = False, selectable: bool = False):
         super().__init__()
@@ -73,17 +76,18 @@ class Label(QLabel):
         self.setText(text)
 
     def _copy(self):
-        if self.hasSelectedText() and self.window().confirm_plain_copy():
+        if self.hasSelectedText() and (not protected(self) or self.window().confirm_plain_copy()):
             QApplication.clipboard().setText(self.selectedText())
 
     def keyPressEvent(self, event):
-        if event.matches(QKeySequence.Copy) and protected(self):
+        if event.matches(QKeySequence.Copy) and (self._own_copy or protected(self)):
             self._copy()
             return
         super().keyPressEvent(event)
 
     def contextMenuEvent(self, event):
-        if not protected(self) or not self.textInteractionFlags() & Qt.TextSelectableByMouse:
+        if (not (self._own_copy or protected(self))
+                or not self.textInteractionFlags() & Qt.TextSelectableByMouse):
             return super().contextMenuEvent(event)
         choices = menu(self)
         choices.setAttribute(Qt.WA_DeleteOnClose)
@@ -528,8 +532,22 @@ def facts(pairs: list[tuple[str, str]]) -> QGridLayout:
     grid.setColumnStretch(1, 1)
     for line, (name, value) in enumerate(pair for pair in pairs if pair[1]):
         grid.addWidget(Label(name, 12, tone="muted"), line, 0, Qt.AlignTop)
-        grid.addWidget(Label(value, wrap=True, selectable=True), line, 1)
+        grid.addWidget(LongLabel(value), line, 1)
     return grid
+
+
+class LongLabel(Label):
+    """A wrapped value that may contain a word wider than its panel, such as a build path."""
+
+    _BREAK = "\u200b"        # invisible, and lets Qt wrap inside a long word
+    _own_copy = True         # Qt would copy the breaks too
+
+    def __init__(self, text: str):
+        breakable = re.sub(r"\S{25,}", lambda word: re.sub(r"(?<=[/_.,:;()\-])|(?<=\w{24})(?=\w)", self._BREAK, word[0]), text)
+        super().__init__(breakable, wrap=True, selectable=True)
+
+    def selectedText(self) -> str:
+        return super().selectedText().replace(self._BREAK, "")
 
 
 class Details(Card):
