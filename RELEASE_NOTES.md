@@ -4,7 +4,7 @@
 
 ## v2.2.1 (Stable) · Ruckus links, encrypted saves and review fixes
 
-Not yet released. The date and package checks will be added at release. [Download v2.2.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.1) for Windows x64, Apple Silicon or Intel Mac.
+31 December 2026. [Download v2.2.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.1) for Windows x64, Apple Silicon or Intel Mac.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
 
@@ -63,9 +63,13 @@ These fixes come from a full review of the code added between v1.6.0 and v2.2.0.
 
 ### What we tested
 
-All 1,062 offline tests passed on macOS with Python 3.14 and again with Python 3.12. Each fix has its own test. We also compared 125 public switch captures with v2.2.0, and checked links and VLAN traces in saved polls from real Ruckus switches.
+All 1,062 offline tests passed on an Apple Silicon Mac with Python 3.14 and again with Python 3.12. Each fix has its own test. We also compared 125 public switch captures with v2.2.0, and checked links and VLAN traces in saved polls from real Ruckus switches.
 
-The packaged apps have not been built or tried yet. Live switches, Windows and power loss remain untested. The exact wording of some replies, such as FDP switched off or PoE not supported, has not been confirmed on a switch. Neither has the layout of split Ruckus ports.
+The [package trial](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52950394744) passed on Windows Server 2022 x64 and on macOS 15 with Apple Silicon and Intel. Both Macs passed all 1,062 tests. Windows passed 1,060 and skipped two. One needs permission to create links and the other checks Mac file permissions. Some simulated SSH checks logged connection resets on Windows.
+
+All three packaged apps passed the startup checks. The Windows EXE also opened in a Windows 11 ARM virtual machine, and the Apple Silicon app opened from its disk image with a macOS sandbox warning. We verified the checksums, the Windows executable type, both Mac signatures and the declared macOS minimum. Apart from Live's own code, the modules in each package match v2.2.0.
+
+Physical switches, restricted logins, live traffic, manual installation, file pickers, physical Windows PCs and power loss remain untested. The exact wording of some replies, such as FDP switched off or PoE not supported, has not been confirmed on a switch. Neither has the layout of split Ruckus ports.
 
 Polls saved by v2.2.0 or earlier do not record Cisco ports that had dropped out of a port-channel. Poll again to see them.
 
