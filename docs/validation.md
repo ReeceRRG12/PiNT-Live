@@ -61,6 +61,9 @@ Dates are in UTC. Each result applies only to the version, platform and scope sh
 
 | Version | Date | Platform | Scope and evidence | Status |
 | --- | --- | --- | --- | --- |
+| 2.2.2 candidate | 31 Dec 2026 | Windows Server 2022 x64, hosted | 1,080 tests passed and two were skipped, for the same reasons as v2.2.1 below. The EXE passed its startup check. [Trial build](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52982355611) | Hosted package test |
+| 2.2.2 candidate | 31 Dec 2026 | macOS 15, Apple Silicon and Intel, hosted | 1,082 tests passed on each. Both apps passed their startup checks. [Trial build](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52982355611) | Hosted package test |
+| 2.2.2 candidate | 31 Dec 2026 | Windows 11 ARM virtual machine and an Apple Silicon Mac | The [trial packages](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52982355611) passed their startup checks. The Mac app ran from the mounted disk image, with a macOS sandbox warning. Neither was installed. | Startup check |
 | 2.2.1 | 31 Dec 2026 | Windows Server 2022 x64, hosted | 1,060 tests passed and two were skipped. One needs permission to create links, the other checks Mac file permissions. The EXE passed its startup check. [Tagged build](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52951858281) | Hosted package test |
 | 2.2.1 | 31 Dec 2026 | macOS 15, Apple Silicon and Intel, hosted | 1,062 tests passed on each. Both apps passed their startup checks. [Tagged build](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52951858281) | Hosted package test |
 | 2.2.1 candidate | 31 Dec 2026 | Windows 11 ARM virtual machine, x64 EXE | The [trial package](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52950394744) passed its startup check. | Startup check |

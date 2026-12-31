@@ -41,6 +41,16 @@ These fixes come from testing v2.2.1 on a real HP switch and a real Ruckus switc
 - A long neighbour platform no longer pushes the VLAN beside each MAC out of view.
 - The page buttons respond to accessibility tools, not only to a click or the keyboard.
 
+### What we tested
+
+All 1,082 offline tests passed on an Apple Silicon Mac with Python 3.14 and again with Python 3.12, using simulated switches.
+
+The [package trial](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52982355611) passed on Windows Server 2022 x64 and on macOS 15 with Apple Silicon and Intel. Both Macs passed all 1,082 tests. Windows passed 1,080 and skipped two. One needs permission to create links and the other checks Mac file permissions. Some simulated SSH checks logged connection resets on Windows.
+
+All three packaged apps passed the startup checks. The Windows EXE also opened in a Windows 11 ARM virtual machine, and the Apple Silicon app opened from its disk image with a macOS sandbox warning. We verified the checksums, the Windows executable type, both Mac signatures and the declared macOS minimum. Apart from Live's own code, the modules in each package match v2.2.1.
+
+This version has not been used with a real switch. Cisco switches, optics, split Ruckus ports, restricted logins, live traffic, manual installation, file pickers, physical Windows PCs, power loss and macOS 12 to 14 remain untested.
+
 ---
 
 ## v2.2.1 (Stable) · Ruckus links, encrypted saves and review fixes
