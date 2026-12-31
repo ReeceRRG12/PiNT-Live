@@ -11,6 +11,10 @@ from pint_live.models import MacEntry, ParsedSwitchData, Poll
 from pint_live.port_rows import UP
 
 MAX_CAPTURE_GAP = timedelta(minutes=5)
+# These say nothing about where a MAC address was learned. A neighbour with
+# conflicting fields is still shown on its own port.
+_UNRELATED = ("show fdp neighbors detail", "show lldp neighbors detail had", "show version", "show system",
+              "Optional collection")
 
 
 @dataclass(eq=False)
@@ -51,9 +55,9 @@ class DeviceIndex:
                         self.by_address[_key(value)].add(mac)
                 label = " · ".join(filter(None, (record.ip, record.hostname, record.ip_assignment)))
                 labels[mac][label] = None
+                # Another spelling of the name is an alias. Another address is a conflict.
                 current = addresses.lookup(mac)
-                if current and (_key(record.ip) != _key(current.ip) or
-                                (record.hostname and _key(record.hostname) != _key(current.hostname))):
+                if current and record.ip and _key(record.ip) != _key(current.ip):
                     self.conflicts.add(mac)
 
         evidence = {mac: "  /  ".join(items) for mac, items in labels.items()}
@@ -71,6 +75,7 @@ class DeviceIndex:
             for entry in switch.mac_table:
                 devices[port_key(entry.port, switch)].add(normalise_mac(entry.mac))
             stamp = switch.polled_at.astimezone() if switch.polled_at else None
+            incomplete = any(not w.startswith(_UNRELATED) for w in switch.warnings)
             for entry in switch.mac_table:
                 mac = normalise_mac(entry.mac)
                 if not mac:
@@ -86,7 +91,7 @@ class DeviceIndex:
                     reasons.append("Uplink or bundle · " + role)
                 elif row.neighbours:
                     reasons.append("Neighbour present")
-                if switch.warnings:
+                if incomplete:
                     reasons.append("Incomplete switch data")
                 if int(mac[:2], 16) & 1 or mac == "000000000000":
                     reasons.append("Group or unspecified MAC")
@@ -100,7 +105,7 @@ class DeviceIndex:
                     reasons.append("Stale within poll")
                 if hosts[switch.host.casefold()] > 1:
                     reasons.append("Repeated switch address")
-                if entry.entry_type.casefold() != "dynamic":
+                if entry.entry_type.casefold() != "dynamic" and not switch.macs_untyped:
                     reasons.append(entry.entry_type or "Learning type unknown")
                 address = evidence.get(mac, "No matching address import")
                 sight = Sighting(switch, entry, port, address,

@@ -11,9 +11,10 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from pint_live.models import InterfaceEntry, LagEntry, ParsedSwitchData, Poll, UnpolledSwitch
+from pint_live.av.topology import port_key
+from pint_live.models import InterfaceEntry, LagEntry, ParsedSwitchData, Poll, UnpolledSwitch, is_port_channel
 from pint_live.parsers.hp_aruba import firmware_revision
-from pint_live.port_rows import vlan_labels
+from pint_live.port_rows import UP, link_state, vlan_labels
 
 
 COMPARED    = "Compared"
@@ -250,10 +251,11 @@ def _compare_ports(
     vendors = {before.av.vendor, after.av.vendor}
     old_groups = {lag.interface: lag for lag in before.lags if lag.interface}
     new_groups = {lag.interface: lag for lag in after.lags if lag.interface}
-    if "Cisco IOS" in vendors:
+    cisco = "Cisco IOS" in vendors
+    if cisco:
         for ports, groups in ((old_ports, old_groups), (new_ports, new_groups)):
             for port in list(ports):
-                if re.fullmatch(r"Po\d+", port, re.I):
+                if is_port_channel(port):
                     item = ports.pop(port)
                     groups.setdefault(port, LagEntry(
                         port[2:], name=item.description, interface=port, pvid=item.pvid,
@@ -267,11 +269,13 @@ def _compare_ports(
         protocol for protocol, commands in _NEIGHBOUR_COMMANDS.items()
         if not mixed and not _missing(before, commands) and not _missing(after, commands)
     ]
-    old_seen, new_seen = _neighbours(before, protocols), _neighbours(after, protocols)
+    # Before v1.6.0 a Ruckus poll kept the neighbour's port description, not its port ID.
+    with_port = not any(re.match(r"(?:0|1\.[0-5])\.", version) for version in versions)
+    old_seen, new_seen = (_neighbours(switch, protocols, with_port) for switch in (before, after))
     macs_known = not _missing(before, _MACS) and not _missing(after, _MACS)
     old_macs = _macs(before) if macs_known else {}
     new_macs = _macs(after) if macs_known else {}
-    result.port_count = len(old_ports.keys() | new_ports.keys())
+    result.port_count = sum(not is_port_channel(port) for port in old_ports.keys() | new_ports.keys())
 
     # A LAG can have its own PVID even when it has not learned any MACs.
     # Compare shared interfaces, leaving presence and link counts to physical ports.
@@ -280,10 +284,15 @@ def _compare_ports(
     # so its lack of a warning tells us nothing about HP membership.
     hp_trunks = any(name.casefold().startswith("trk") for name in lag_names)
     lag_commands = (_CONFIG,) if hp_trunks else ("show lag", _CONFIG)
-    if "Cisco IOS" in vendors:
+    if cisco:
         lag_commands = (_BUNDLES,)
         if mixed:
             old_lags, new_lags = {}, {}
+
+    def listed(lag_id: str, port: InterfaceEntry, version: str) -> bool:
+        # Before v2.2.1 a Cisco port that was down was left out of its bundle.
+        return bool(lag_id) or not (cisco and _before_221(version) and link_state(port.link) != UP)
+
     for port in dict.fromkeys([*new_ports, *old_ports, *new_macs, *old_macs, *lag_names]):
         old, new = old_ports.get(port), new_ports.get(port)
         was_macs, now_macs = old_macs.get(port, {}), new_macs.get(port, {})
@@ -291,7 +300,7 @@ def _compare_ports(
             port, (new or old).description if new or old else lag_names.get(port, ""),
             macs_gone=[mac for mac in was_macs if mac not in now_macs],
             macs_new=[mac for mac in now_macs if mac not in was_macs],
-            is_lag=port in lag_names and not (old or new),
+            is_lag=port in lag_names and not (old or new) or is_port_channel(port),
         )
         if old and new:
             _compare_interface(old, new, before, after, found, versions)
@@ -299,11 +308,12 @@ def _compare_ports(
                 lags.get(port, ("", "")) for lags in (old_lags, new_lags)
             )
             if (old_id != new_id and _known(old_id, before, *lag_commands)
-                    and _known(new_id, after, *lag_commands)):
+                    and _known(new_id, after, *lag_commands)
+                    and listed(old_id, old, versions[0]) and listed(new_id, new, versions[1])):
                 found.add("LAG", old_lag, new_lag)
             was, now = old_seen.get(port, []), new_seen.get(port, [])
-            if set(was) != set(now):
-                found.add("Neighbour", ", ".join(was), ", ".join(now))
+            if {key for key, _ in was} != {key for key, _ in now}:
+                found.add("Neighbour", *(", ".join(label for _, label in seen) for seen in (was, now)))
         elif new and not _missing(before, "show interfaces "):
             found.add("Port", "Not present", f"Present, {new.link}")
         elif old and not _missing(after, "show interfaces "):
@@ -323,6 +333,21 @@ def _compare_ports(
 
 def _before_102(version: str) -> bool:
     return version.startswith("0.") or version in ("1.0.0", "1.0.1")
+
+
+def _before_221(version: str) -> bool:
+    return re.match(r"(?:[01]|2\.[01])\.|2\.2\.0", version) is not None
+
+
+def _maybe_trunk(port: InterfaceEntry | LagEntry, other: InterfaceEntry | LagEntry,
+                 switch: ParsedSwitchData, version: str) -> bool:
+    """Whether a Cisco trunk may be listed under its access VLAN because it is down.
+
+    Since v2.2.1 the configuration settles that, if it could be read.
+    """
+    return (isinstance(port, InterfaceEntry) and isinstance(other, InterfaceEntry)
+            and port.port[:2].isalpha() and (port.tag, other.tag) == ("No", "Yes") and link_state(port.link) != UP
+            and (_before_221(version) or _missing(switch, _CONFIG)))
 
 
 def _vlan_known(
@@ -381,6 +406,8 @@ def _compare_vlans(
     old: InterfaceEntry | LagEntry, new: InterfaceEntry | LagEntry,
     before: ParsedSwitchData, after: ParsedSwitchData, found: PortChange, versions: tuple[str, str],
 ) -> None:
+    if _maybe_trunk(old, new, before, versions[0]) or _maybe_trunk(new, old, after, versions[1]):
+        return
     # Compare VLANs by ID, so renaming one does not flag every port that uses it.
     if (old.untagged_vlan.split(" ")[0] != new.untagged_vlan.split(" ")[0]
             and _vlan_known(old, before, versions[0], tagged=False)
@@ -438,8 +465,11 @@ def _lag_members(switch: ParsedSwitchData) -> dict[str, tuple[str, str]]:
     }
 
 
-def _neighbours(switch: ParsedSwitchData, protocols: list[str]) -> dict[str, list[str]]:
-    ports: dict[str, list[str]] = {}
+def _neighbours(
+    switch: ParsedSwitchData, protocols: list[str], with_port: bool,
+) -> dict[str, list[tuple[tuple[str, ...], str]]]:
+    """Index port to each neighbour's identity and the text that describes it."""
+    ports: dict[str, list[tuple[tuple[str, ...], str]]] = {}
     for neighbour in switch.neighbors:
         if neighbour.protocol in protocols:
             device = neighbour.device_id or neighbour.platform or "Unnamed device"
@@ -447,5 +477,6 @@ def _neighbours(switch: ParsedSwitchData, protocols: list[str]) -> dict[str, lis
                 device, neighbour.remote_port,
                 f"({neighbour.management_ip})" if neighbour.management_ip else "",
             ) if part)
-            ports.setdefault(neighbour.local_port, []).append(label)
+            key = device, neighbour.management_ip, port_key(neighbour.remote_port) if with_port else ""
+            ports.setdefault(neighbour.local_port, []).append((key, label))
     return ports

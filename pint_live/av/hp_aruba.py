@@ -3,7 +3,7 @@
 import re
 from ipaddress import IPv4Address
 
-from pint_live.av.models import Evidence, Igmp, Qos
+from pint_live.av.models import THIS_SWITCH, Evidence, Igmp, Qos
 from pint_live.models import NeighborEntry, ParsedSwitchData
 from pint_live.parsers.hp_aruba import _expand_hp_port_range
 
@@ -46,9 +46,13 @@ def _igmp_setting(igmp: Igmp, line: str, ports: dict[str, str]) -> None:
 
 def _igmp_config(output: str, evidence: Evidence) -> None:
     # Querier Allowed is a setting, even when this switch won the election.
+    # Some versions put Forward with High Priority between the other two.
+    headings = " ".join(line for line in output.splitlines() if not re.match(r"\s*\d", line))
+    priority = r"\s+(?:Yes|No)" if re.search(r"Forward|Priority", headings, re.I) else ""
     read = False
     for line in output.splitlines():
-        row = re.fullmatch(r"\s*(\d{1,4})\s+\S.{0,64}?\s+(Yes|No)\s+(Yes|No)(?:\s+[123])?(?:\s+(\d{2,5}))?\s*", line, re.I)
+        row = re.fullmatch(rf"\s*(\d{{1,4}})\s+\S.{{0,64}}?\s+(Yes|No){priority}\s+(Yes|No)"
+                           r"(?:\s+[123])?(?:\s+(\d{2,5}))?\s*", line, re.I)
         if row and 1 <= int(row[1]) <= 4094:
             igmp = evidence.igmp.setdefault(row[1], Igmp())
             igmp.snooping = "Enabled" if row[2].lower() == "yes" else "Disabled"
@@ -59,8 +63,16 @@ def _igmp_config(output: str, evidence: Evidence) -> None:
         evidence.gaps.append("show ip igmp config format unknown")
 
 
-def _igmp_status(output: str, evidence: Evidence) -> None:
-    igmp = None
+def _address(text: str) -> str:
+    try:
+        address = IPv4Address(text)
+    except ValueError:
+        return ""
+    return "" if address.is_unspecified or address.is_multicast or address.is_reserved else str(address)
+
+
+def _igmp_status(output: str, evidence: Evidence, addresses: dict[str, str]) -> None:
+    igmp, vlan = None, ""
     groups = port_column = False
     read = incomplete = False
     lines = output.splitlines()
@@ -72,24 +84,25 @@ def _igmp_status(output: str, evidence: Evidence) -> None:
             # A damaged or unfamiliar heading still ends the preceding scope.
             match = re.fullmatch(r"VLAN ID\s*:\s*(\d{1,4})", line, re.I)
             if match and 1 <= int(match[1]) <= 4094:
-                igmp = evidence.igmp.setdefault(match[1], Igmp())
+                vlan = match[1]
+                igmp = evidence.igmp.setdefault(vlan, Igmp())
             else:
                 igmp = None
                 incomplete = True
             groups = False
         elif igmp is None:
             continue
-        elif match := re.fullmatch(r"Querier Address(?: \[this switch\])?\s*:\s*(\S+)", line, re.I):
-            if match[1].lower() == "none":
+        elif match := re.fullmatch(r"Querier Address(?: \[this switch\])?\s*:\s*(\S.*)", line, re.I):
+            # ProCurve can say who it is in words, and leave out its own address.
+            querier = match[1].lower()
+            if querier in ("none", "no querier detected yet"):
                 igmp.active = "None"
+            elif querier == "this switch is querier":
+                igmp.active = _address(addresses.get(vlan, "")) or THIS_SWITCH
+            elif address := _address(querier):
+                igmp.active = address
             else:
-                try:
-                    address = IPv4Address(match[1])
-                except ValueError:
-                    continue
-                if address.is_unspecified or address.is_multicast or address.is_reserved:
-                    continue
-                igmp.active = str(address)
+                continue
             read = True
             igmp.observed = "Enabled"
         elif match := re.fullmatch(rf"Ports with multicast routers\s*:\s*({_PORT_LIST}|None)", line, re.I):
@@ -193,9 +206,11 @@ def _port_policy(qos: Qos, line: str, scope: str = "Source port") -> None:
         qos.reason = "Verify the precedence of overlapping classifiers"
 
 
-def _running(config: str, ports: dict[str, str], data: ParsedSwitchData, evidence: Evidence) -> list[str]:
+def _running(config: str, ports: dict[str, str], data: ParsedSwitchData,
+             evidence: Evidence) -> tuple[list[str], dict[str, str]]:
+    """Return the global QoS lines and the switch's own address in each VLAN."""
     vlan_ports = {v.vlan_id: v.tagged_ports + v.untagged_ports for v in data.vlans}
-    global_qos = []
+    global_qos, addresses = [], {}
     vlan, interfaces = "", []
     for source in config.splitlines():
         line = " ".join(source.lower().split())
@@ -208,6 +223,8 @@ def _running(config: str, ports: dict[str, str], data: ParsedSwitchData, evidenc
                 vlan = match[1]
         elif match := re.fullmatch(rf"interface ({_PORT_LIST})", line):
             interfaces = [ports[p] for p in _expand_hp_port_range(match[1]) if p in ports]
+        elif vlan and (match := re.fullmatch(r"ip address ([\d.]+)(?: [\d.]+|/\d+)", line)):
+            addresses.setdefault(vlan, match[1])
         elif vlan and line.startswith(("ip igmp", "no ip igmp")):
             _igmp_setting(evidence.igmp.setdefault(vlan, Igmp()), line, ports)
         elif vlan and line.startswith(("qos ", "service-policy ")):
@@ -222,7 +239,7 @@ def _running(config: str, ports: dict[str, str], data: ParsedSwitchData, evidenc
     for igmp in evidence.igmp.values():
         if igmp.fast_ports:
             igmp.fast_leave = ", ".join(filter(None, (igmp.fast_leave, "Forced")))
-    return global_qos
+    return global_qos, addresses
 
 
 def _global_qos(lines: list[str], output: str, queues: dict[str, str], evidence: Evidence) -> None:
@@ -337,9 +354,9 @@ def _lldp(data: ParsedSwitchData, output: str, ports: dict[str, str], evidence: 
 def parse(data: ParsedSwitchData, config: str, outputs: dict[str, str]) -> Evidence:
     evidence = Evidence(vendor="HP/Aruba")
     ports = {item.port.lower(): item.port for item in data.ports_and_lags}
-    global_qos = _running(config, ports, data, evidence)
+    global_qos, addresses = _running(config, ports, data, evidence)
     _igmp_config(outputs.get("show ip igmp config", ""), evidence)
-    _igmp_status(outputs.get("show ip igmp", ""), evidence)
+    _igmp_status(outputs.get("show ip igmp", ""), evidence, addresses)
     queues = _queues(outputs.get("show qos queue-config", ""), evidence)
     _global_qos(global_qos, outputs.get("show qos type-of-service", ""), queues, evidence)
     output = outputs.get("show bandwidth output", "")

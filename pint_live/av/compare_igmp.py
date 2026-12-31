@@ -5,7 +5,7 @@ from collections.abc import Iterator
 
 from pint_live.av.differences import CONFIG, GAP, OBSERVED, Delta
 from pint_live.av.group_strings import port_list, valid_source
-from pint_live.av.models import Igmp
+from pint_live.av.models import THIS_SWITCH, Igmp
 from pint_live.av.topology import port_key
 from pint_live.models import ParsedSwitchData
 
@@ -57,7 +57,7 @@ def _key(field, value, switch):
     if field in ("Router ports", "Fast leave ports"):
         return _ports(value, switch)
     if field in ("Active querier", "Querier address"):
-        if token == "none" and field == "Active querier":
+        if field == "Active querier" and token in ("none", THIS_SWITCH.casefold()):
             return token
         return value if valid_source(value) else None
     if field == "Query interval":
@@ -68,7 +68,7 @@ def _key(field, value, switch):
             return _automatic(token, switch)
         if token in ("edge ports only", "forced"):
             return token
-    if field == "Querier mode" and token in ("active", "passive"):
+    if field == "Querier mode" and token in ("active", "passive", "not configured"):
         return token
     return token if token in ("enabled", "disabled") else None
 
@@ -132,12 +132,21 @@ def _incomplete(switch, kind, field):
     return False
 
 
+def _unnamed(value: str, other: str, switch: ParsedSwitchData) -> bool:
+    """ProCurve can name itself without an address. Only its configuration shows whether the other one is its own."""
+    return value == THIS_SWITCH and valid_source(other) and _incomplete(switch, CONFIG, "Active querier")
+
+
 def compare_igmp(before: ParsedSwitchData, after: ParsedSwitchData, vlan: str,
                  left: Igmp, right: Igmp) -> Iterator[Delta]:
     """Compare like evidence only. Never substitute a global value for a missing VLAN reading."""
     scope = "Global" if vlan == "*" else f"VLAN {vlan}"
     for (kind, field, old), (_, _, new) in zip(_values(left), _values(right), strict=True):
         old, new = old.strip(), new.strip()
+        if field == "Querier mode" and not (_incomplete(before, kind, field) or _incomplete(after, kind, field)):
+            # Both configurations were read in full, so a blank querier setting is not there.
+            old = old or ("" if left.querier.strip() else "Not configured")
+            new = new or ("" if right.querier.strip() else "Not configured")
         if old == new:
             continue
         a, b = _key(field, old, before), _key(field, new, after)
@@ -147,7 +156,8 @@ def compare_igmp(before: ParsedSwitchData, after: ParsedSwitchData, vlan: str,
         if field == "Router ports" and "router" in (old + new).casefold():
             detail = "Router is a switch-local report without a port number."
         if (a is None or b is None or type(a) is not type(b)
-                or _incomplete(before, kind, field) or _incomplete(after, kind, field)):
+                or _incomplete(before, kind, field) or _incomplete(after, kind, field)
+                or _unnamed(old, new, before) or _unnamed(new, old, after)):
             layer = "Configured" if kind == CONFIG else "Observed"
             why = f"{layer} evidence is missing, unclear or covers different scopes."
             yield Delta(GAP, scope, field, old or "Unknown", new or "Unknown",

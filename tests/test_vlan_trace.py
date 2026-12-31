@@ -6,7 +6,7 @@ from unittest.mock import patch
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
-from pint_live.models import NeighborEntry
+from pint_live.models import InterfaceEntry, NeighborEntry
 from pint_live.saved_poll import load_poll
 from pint_live.switch_map import build_map
 from pint_live.ui import app, theme
@@ -53,6 +53,12 @@ class TraceTests(unittest.TestCase):
             self.assertIn("Parent bundle Po7", issue.far.detail)
             self.assertIn("Last verified hop 1", path.summary)
 
+    def test_a_missing_vlan_is_named_before_a_native_mismatch(self):
+        poll = sample("native-mismatch")
+        poll.switches[2].lags[0].tagged_vlans = "30 (Control)"
+        path, = inspect(poll).paths
+        self.assertEqual(path.first_issue.fault, "Missing tag · Native VLAN mismatch")
+
     def test_first_issue_and_unverified_prefix(self):
         poll = sample("missing-tag")
         poll.switches[0].interfaces[1].state = "Blocking"
@@ -60,11 +66,46 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(path.first_issue.fault, "Blocked link")
         self.assertEqual(path.steps[2].fault, "Missing tag")
         self.assertIsNone(path.last_verified)
-        poll.switches[0].interfaces[1].state = "Connected"
+        poll.switches[0].interfaces[1].state = "Learning"
         path, = inspect(poll).paths
         self.assertEqual(path.steps[1].gap, "Forwarding unknown")
         self.assertEqual(path.first_issue.label, "Hop 2")
         self.assertIsNone(path.last_verified)
+
+    def test_connected_ports_pass_and_say_forwarding_was_not_read(self):
+        poll = sample()
+        for switch in poll.switches:        # What a Cisco or HP/Aruba poll can say.
+            for entry in switch.interfaces:
+                entry.state = "Connected"
+            for lag in switch.lags:
+                lag.state = ""
+        path, = inspect(poll).paths
+        self.assertEqual(path.last_verified.label, "Hop 2")
+        self.assertEqual({s.status for s in path.steps}, {"Evidence agrees · forwarding not read"})
+        self.assertIn("Forwarding was not read on every port", path.summary)
+        self.assertNotIn("not read", inspect(sample()).paths[0].summary)
+
+    def test_uplinks_with_only_tagged_vlans_are_verified(self):
+        poll = sample()
+        stage, core, _ = poll.switches
+        for entry in (stage.interfaces[1], core.interfaces[0]):
+            entry.untagged_vlan, entry.pvid = "", "N/A"
+        path, = inspect(poll).paths
+        self.assertEqual((path.last_verified.label, path.steps[1].status), ("Hop 2", "Evidence agrees"))
+        core.warnings.append("show running-config was cut short")
+        path, = inspect(poll).paths
+        self.assertEqual(path.steps[1].gap, "Native VLAN unknown")
+
+    def test_phones_do_not_hide_the_switch_that_did_not_answer(self):
+        poll = sample("unreadable")
+        stage = poll.switches[0]
+        for number in range(2, 16):
+            port = f"Gi1/0/{number}"
+            stage.interfaces.append(InterfaceEntry(port, "Up", "Forward", "Full", "1G", "No", "20"))
+            stage.neighbors.insert(0, NeighborEntry("LLDP", port, f"phone-{number}", med_device="Endpoint Class III"))
+        result = inspect(poll)
+        self.assertEqual([p.steps[-1].gap for p in result.paths], ["192.0.2.2 did not answer"])
+        self.assertFalse(result.limited)
 
     def test_blocked_member_keeps_parent_and_other_state(self):
         path, = inspect(sample("blocked-member")).paths
@@ -210,6 +251,32 @@ class TraceFlow(WindowCase):
         self.assertEqual((port.switch.hostname, port.entry.port), ("Hall", "Po7"))
         self.opened("loop")
         self.assertIsNone(self.page._trace_request)
+
+    def test_a_retry_behind_an_open_trace_keeps_the_ports_that_are_still_there(self):
+        poll = sample("native-mismatch")
+        poll.switches[2].lags[0].tagged_vlans = "30 (Control)"
+        self.page.set_poll(poll)
+
+        def first(form, focus):
+            form.points = list(endpoints(form.graph))
+            form.vlan.setText("20")
+            form.go.click()
+            self.assertTrue(form.source.text().endswith("Missing tag · Native VLAN mismatch · 1 vs 99"))
+            self.page.set_poll(poll)            # The retry finishes.
+
+        def again(form, focus):
+            self.assertEqual(tuple(form.points), endpoints(form.graph))
+            self.assertTrue(form.result.paths[0].reached)
+            poll.switches[0].interfaces.pop(0)
+            self.page.set_poll(poll)
+
+        def without(form, focus):
+            self.assertEqual((form.points[0], form.points[1].label), (None, "Hall / Gi1/0/8"))
+            self.assertIn("Choose both ports", form.summary.text())
+
+        for step in (first, again, without):
+            with patch.object(VlanTrace, "run", step):
+                self.page._trace()
 
     def test_searchable_ports_keyboard_and_compact_both_themes(self):
         self.polled(*sample("loop").switches)

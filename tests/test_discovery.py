@@ -211,6 +211,8 @@ Holdtime: 91 seconds"""
         core.neighbors[0] = ad
         self.assertEqual(ad.port_id, "Te1/1/1")
         self.assertIsNone(fibre_rows(self.reopen(poll))[0].peer)
+        # The other end names this port properly. The local ID alone does not.
+        poll.switches[1].neighbors.pop(0)
         self.assertFalse(topology(poll.switches)[0].peers)
 
     def test_private_med_fields_cannot_replace_an_address_or_create_an_identity(self):
@@ -239,6 +241,7 @@ Holdtime: 91 seconds"""
         booth.hostname = stage.hostname
         core.neighbors = core.neighbors[2:3]
         stage.neighbors = stage.neighbors[2:3]
+        stage.neighbors[0].protocol = "LLDP"
         core.neighbors[0].management_ip = ""
         direct, ambiguous = build_map(poll).links
         self.assertEqual((direct.status, ambiguous.status), ("One-sided", "Ambiguous peer"))

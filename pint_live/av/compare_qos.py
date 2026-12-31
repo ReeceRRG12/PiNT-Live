@@ -69,6 +69,18 @@ class _Snapshot:
         values = self.records.get(key)
         return values[0] if values and len(values) == 1 else Qos()
 
+    def unset(self, key, attr):
+        """A configuration read in full shows that trust or a policy is not there.
+
+        A bundle or global setting may still apply where a port has none of its own.
+        """
+        if attr not in ("trust", "policy") or self.incomplete(attr) or getattr(self.record(key), attr).strip():
+            return False
+        records = [r for parent in self.parents.get(key, ()) for r in self.records.get(parent, ())]
+        if key != "*":
+            records += [r for r in self.records.get("*", ()) if not r.platform_default]
+        return not any(getattr(record, attr) for record in records)
+
     def context(self, key, attr):
         """Show the other layers for inspection, never as substitute readings."""
         lines = []
@@ -168,6 +180,10 @@ def compare_qos(before: ParsedSwitchData, after: ParsedSwitchData) -> Iterator[D
                 b, b_known = _reading(right, key, attr)
                 if a == b or _normal(a) == _normal(b):
                     continue
+                if left.unset(key, attr):
+                    a, a_known = "Not configured", True
+                if right.unset(key, attr):
+                    b, b_known = "Not configured", True
                 earlier, later = left.incomplete(attr), right.incomplete(attr)
                 notes = []
                 if field == "handling":

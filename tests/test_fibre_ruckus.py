@@ -54,6 +54,38 @@ class FastIronFibreTests(unittest.TestCase):
         self.assertEqual(items[4].readings["rx"], Metric(-40, "dBm", indicator="alarm"))
         self.assertNotIn("bias", items[4].readings)
 
+    def test_no_light_shown_as_none_keeps_its_alarm(self):
+        """The public IronWare capture has NONE under Rx Power, over a Low-Alarm."""
+        item, = _read(SFP, BAR, "1/1/10   48.4179 C  -005.8888 dBm       NONE       37.400 mA",
+                      "       Normal       Normal        Low-Alarm      Normal")
+        self.assertEqual(item.readings["rx"], Metric(None, "dBm", indicator="alarm"))
+        self.assertEqual(item.readings["tx"].value, -5.8888)
+        self.assertEqual(item.note, "Rx low-alarm.")
+
+    def test_a_message_between_rows_does_not_end_the_table(self):
+        row = "31.5 C -3.71 dBm -7.12 dBm 6.999 mA"
+        for line, extra in (("Optic is not present on port 1/2/2", [("1/2/2", "absent")]),
+                            ("1/2/2 is Not Available", [("1/2/2", "unsupported")]),
+                            ("Port 1/2/2 : an unfamiliar message", [])):
+            with self.subTest(line=line):
+                items = _read(SFP, BAR, f"1/2/1 {row}", line, f"1/2/3 {row}", f"1/2/4:2 {row}")
+                self.assertEqual([(i.port, i.status) for i in items],
+                                 [("1/2/1", "present"), *extra, ("1/2/3", "present"), ("1/2/4:2", "present")])
+
+    def test_a_port_that_cannot_be_monitored_needs_no_heading(self):
+        for line in ("1/2/2 is Not Available", "1/2/2 Not Available", "Port 1/2/2 : Not Available"):
+            with self.subTest(line=line):
+                self.assertEqual([(i.port, i.status) for i in _read(line)], [("1/2/2", "unsupported")])
+
+    def test_rows_under_an_unknown_heading_are_reported_and_never_guessed(self):
+        """The two power columns share a unit, so only the heading tells them apart."""
+        row = "31.5 C -3.71 dBm -7.12 dBm 6.999 mA"
+        swapped = SFP.replace("Tx Power Rx Power", "Rx Power Tx Power")
+        first, second = _read(SFP, f"1/2/1 {row}", swapped, f"1/2/3 {row}")
+        self.assertEqual((first.port, first.status), ("1/2/1", "present"))
+        self.assertEqual((second.port, second.status, second.readings), ("1/2/3", "unknown", {}))
+        self.assertIn("Unrecognised", second.note)
+
     def test_sfp_without_voltage_or_flags_is_only_measured(self):
         item, = _read(SFP, BAR, "2/1/18 31.5 C -3.71 dBm -7.12 dBm 6.999 mA")
         self.assertNotIn("voltage", item.readings)
@@ -139,4 +171,5 @@ class FastIronFibreTests(unittest.TestCase):
         self.assertEqual(result, {
             "1/2/1": "10GE SR 300m (SFP +)", "1/2/2": "40GE-SR4 100m (QSFP+)",
             "1/2/3": "100GBASE-ER4 40km (QSFP28)", "1/2/4": "1GE M-SX(SFP)",
+            "1/2/8:1": "10GE SR 300m (SFP +)",      # Part of a split port, never the whole of 1/2/8.
         })

@@ -7,15 +7,16 @@ from unittest.mock import patch
 from openpyxl import load_workbook
 
 from pint_live.arp import ArpEntry, ArpTable, load_arp_xlsx
+from pint_live.av.topology import topology
 from pint_live.device_finder import DeviceIndex
 from pint_live.dhcp import load_dhcp_file
 from pint_live.exporters.excel import export
-from pint_live.models import MacEntry, NeighborEntry
+from pint_live.models import FDP_EMPTY, MacEntry, NeighborEntry
 from pint_live.saved_poll import load_poll
 from pint_live.ui import app, theme
 from pint_live.ui.find_device import FindDevice
 from scripts.device_example import CAMERA, PRINTER, sample, write
-from tests.qt import WindowCase, qt, text_of, wait_until
+from tests.qt import WindowCase, qt, text_of, wait_until, while_open
 
 
 class DeviceTests(TestCase):
@@ -105,6 +106,46 @@ class DeviceTests(TestCase):
         self.assertEqual(len(rows), 3)
         self.assertFalse(any(r.likely for r in rows))
 
+    def test_only_a_gap_that_affects_the_location_counts(self):
+        poll = sample()
+        edge = poll.switches[1]
+        for warning in (FDP_EMPTY, "show fdp neighbors detail had incomplete or conflicting neighbour details",
+                        "show version returned nothing", "Optional collection cancelled."):
+            with self.subTest(warning=warning):
+                edge.warnings = [warning]
+                self.assertTrue(DeviceIndex(poll, None).search(CAMERA)[0][0].likely)
+        for warning in ("show mac address-table stopped at a page break", "show running-config was refused",
+                        "show lldp neighbors detail was refused"):
+            with self.subTest(warning=warning):
+                edge.warnings = [warning]
+                self.assertFalse(any(r.likely for r in DeviceIndex(poll, None).search(CAMERA)[0]))
+
+    def test_another_spelling_of_a_name_is_an_alias(self):
+        table = ArpTable(entries=[ArpEntry("192.0.2.40", CAMERA, "cam-lobby")])
+        table.extend(ArpTable(entries=[ArpEntry("192.0.2.40", CAMERA, "cam-lobby.site.example")]))
+        for query in ("192.0.2.40", "cam-lobby", "cam-lobby.site.example"):
+            with self.subTest(query=query):
+                rows, summary = DeviceIndex(sample(), table).search(query)
+                self.assertTrue(rows[0].likely)
+                self.assertNotIn("Conflicting", summary)
+                self.assertIn("192.0.2.40 · cam-lobby · ", rows[0].address)
+                self.assertIn("192.0.2.40 · cam-lobby.site.example · ", rows[0].address)
+
+    def test_hp_tables_have_no_type_column(self):
+        poll = sample()
+        for switch in poll.switches:
+            for entry in switch.mac_table:
+                entry.entry_type = ""
+        self.assertTrue(DeviceIndex(poll, None).search(CAMERA)[0][0].likely)
+        edge = poll.switches[1]
+        edge.mac_table.append(MacEntry(PRINTER, "Gi1/0/3", "20", ""))
+        rows, _ = DeviceIndex(poll, None).search(CAMERA)
+        self.assertIn("Shared segment", rows[1].reason)
+        end = next(e for e in topology(poll.switches) if e.switch is edge and e.port == "Gi1/0/3")
+        self.assertEqual(end.shared("20"), "2 learned MACs in VLAN 20")
+        edge.mac_table[-1].entry_type = "Static"        # A table that does have types.
+        self.assertEqual(end.shared("20"), "")
+
     def test_shared_segment_and_neighbour_are_explained(self):
         poll = sample()
         edge = poll.switches[1]
@@ -168,6 +209,23 @@ class DeviceFlow(WindowCase):
         self.assertEqual(steps, ["", "camera"])
         self.assertFalse(self.logins)
 
+    def test_closing_the_window_from_address_data_ends_the_search(self):
+        write(self.folder)
+        self.choose_file(self.folder / "one-edge.json")
+        self.window.open_poll()
+        opened = []
+
+        def choose(form, focus):
+            opened.append(form)
+            form.imports.click()
+            return form._result
+
+        with patch.object(FindDevice, "run", choose), patch.object(
+                self.window, "address_data", lambda: self.window.close()):
+            self.window.results._find_device()
+        self.assertFalse(self.window.isVisible())
+        self.assertEqual(len(opened), 1)
+
     def test_both_themes_failed_switch_and_reopened_poll(self):
         write(self.folder)
         self.choose_file(self.folder / "one-edge.json")
@@ -194,6 +252,22 @@ class DeviceFlow(WindowCase):
             self.assertFalse(form.map.isEnabled() or form.port.isEnabled())
             form.close()
         self.assertFalse(self.logins)
+
+    def test_the_buttons_stay_in_a_window_that_shrinks(self):
+        self.polled(*sample().switches)
+        self.window.resize(1440, 900)
+        form = FindDevice(self.window, self.window.space)
+        fits = []
+
+        def shrink():
+            for size in ((1440, 900), (1000, 560), (1300, 700)):
+                self.window.resize(*size)
+                qt.processEvents()
+                fits.append(self.window.rect().contains(form.panel.geometry()))
+            form.close_with(None)
+
+        while_open(form, shrink)
+        self.assertEqual(fits, [True] * 3)
 
     def test_results_and_map_open_correct_edge_and_bundle(self):
         self.polled(*sample().switches)

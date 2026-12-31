@@ -133,7 +133,7 @@ def faceplate(switch: ParsedSwitchData) -> list[list[str]]:
     """A colour for each port, in blocks that share a unit and module."""
     colours = {UP: "success", DOWN: "scroll", DISABLED: "border", UNKNOWN_LINK: "warning"}
     blocks: dict[str, list[str]] = {}
-    for entry in switch.interfaces:
+    for entry in switch.physical_ports:
         blocks.setdefault(re.sub(r"\d+$", "", entry.port), []).append(colours[link_state(entry.link)])
     return list(blocks.values())
 
@@ -172,7 +172,8 @@ def port_details(port: PortRow, query: str, most: int = 200) -> list:
         parts.append(section("Fibre health", facts(fibre)))
     lag = port.lag or port.member_of
     if lag is not None:
-        members = [f"{name} ({lag.member_states[name]})" if name in lag.member_states else name for name in lag.members]
+        members = [f"{name} ({lag.member_states[name]})" if name in lag.member_states else name
+                   for name in [*lag.members, *lag.outside]]
         parts.append(section(lag_name(lag), facts([("Type", lag.mode), ("Members", ", ".join(members))])))
     vlans = [("Untagged", entry.untagged_vlan), ("Tagged", entry.tagged_vlans.replace(", ", "\n"))]
     if entry.voice_vlan:
@@ -336,16 +337,16 @@ class ResultsPage(QWidget):
         space = self._space
         switches = space.results
         self._rows = [(switch, port_rows(switch, space.addresses)) for switch in switches]
-        ports = [entry for switch in switches for entry in switch.interfaces]
+        ports = [entry for switch in switches for entry in switch.physical_ports]
         states = Counter(link_state(entry.link) for entry in ports)
         up, unknown = states[UP], states[UNKNOWN_LINK]
         self.stats["switches"].number.setText(f"{len(switches):,}")
-        incomplete = sum(bool(switch.warnings or switch.av.gaps or switch.power.incomplete or switch.fibre.incomplete)
+        incomplete = sum(bool(switch.problems or switch.av.gaps or switch.power.incomplete or switch.fibre.incomplete)
                          for switch in switches)
         self.stats["switches"].note.setText(f"{incomplete} incomplete" if incomplete else "")
         self.stats["switches"].note.set_tone("warning")
         self.stats["ports"].number.setText(f"{len(ports):,}")
-        lags = sum(len(switch.lags) for switch in switches)
+        lags = sum(len(switch.lags) + len(switch.interfaces) - len(switch.physical_ports) for switch in switches)
         self.stats["ports"].note.setText(f"and {count(lags, 'LAG')}" if lags else "")
         self.stats["up"].number.setText(f"{up:,}")
         percent = f"{up / len(ports):.0%}" if ports else ""
@@ -406,6 +407,8 @@ class ResultsPage(QWidget):
             if destination == "addresses":
                 query = form.search.text()
                 self.window().address_data()
+                if not self.window().isVisible():
+                    return      # Closed from that sheet. Another one would keep the app running unseen.
                 continue
             if destination == "map":
                 self.window().show_map_port(sight.switch, sight.port)
@@ -520,7 +523,7 @@ class ResultsPage(QWidget):
         self.fold_button.setEnabled(not self._query)
 
     def _group(self, switch: ParsedSwitchData, ports: list[PortRow]) -> Group:
-        states = Counter(link_state(entry.link) for entry in switch.interfaces)
+        states = Counter(link_state(entry.link) for entry in switch.physical_ports)
         counts = [(f"{states[UP]} up", "success"), (f"{states[DOWN]} down", "muted")]
         if states[DISABLED]:
             counts.append((f"{states[DISABLED]} disabled", "faint"))
@@ -529,7 +532,7 @@ class ResultsPage(QWidget):
         return Group(
             key=id(switch), title=switch_name(switch), item=switch, rows=ports, counts=counts,
             notes=[note for note in (switch.host if switch.hostname else "", switch.model, switch.firmware) if note],
-            warning="; ".join(switch.warnings), blocks=faceplate(switch),
+            warning="; ".join(switch.problems), blocks=faceplate(switch),
         )
 
     def _fold(self) -> None:

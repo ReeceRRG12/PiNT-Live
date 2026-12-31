@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from openpyxl import load_workbook
 
@@ -88,7 +88,11 @@ class PowerTests(unittest.TestCase):
         reply = "Power Capacity: Total is 370000 mWatts. Current Free is 90000 mWatts."
         session.send_command_timing.side_effect = [reply, reply + "\nSwitch#"]
         session.strip_prompt.return_value = reply
-        self.assertFalse(collect_power("Ruckus", session, lambda: False).pools)
+        session.read_channel.return_value = ""
+        with patch("pint_live.collectors.ruckus._OPTIONAL_LIMIT", 0):
+            data = collect_power("Ruckus", session, lambda: False)
+        self.assertFalse(data.pools)
+        self.assertEqual(data.samples[0].outcome, "Timed out")
         data = collect_power("Ruckus", session, lambda: False)
         self.assertEqual(data.pools[0].free, 90000)
         self.assertIsNone(data.pools[0].allocated)

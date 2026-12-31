@@ -7,6 +7,7 @@ from copy import deepcopy
 from datetime import datetime
 from time import monotonic
 
+from pint_live.collectors.ruckus import read_short
 from pint_live.core.enable import EnableError
 from pint_live.core.host_keys import HostKeyError
 from pint_live.core.session import SwitchTarget, open_session
@@ -57,7 +58,9 @@ def _worker(channel, target: SwitchTarget, device_type: str) -> None:
             if not command:
                 return
             try:
-                reply = connection.send_command(command, read_timeout=5)
+                # FastIron 09.x can confuse the prompt that send_command waits for.
+                reply = (read_short(connection, command, 5) if device_type == "ruckus_fastiron"
+                         else connection.send_command(command, read_timeout=5))
                 timestamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
                 sample = parse_counters(device_type, port, reply, timestamp)
             except Exception:

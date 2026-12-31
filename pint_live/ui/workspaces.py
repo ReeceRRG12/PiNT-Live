@@ -1,5 +1,6 @@
 """Session boundaries for opening, saving and locking encrypted workspaces."""
 
+from datetime import datetime
 from pathlib import Path
 
 from pint_live.core.workspace import Switch, Workspace
@@ -110,7 +111,9 @@ class EncryptedWorkspaces:
         targets = self.targets()
         if not (targets or w.space.results):
             return False
-        options = forms.ask_save(w, poll_count=len(w.space.results), targets=targets)
+        # A new copy keeps the list that the open workspace already holds, unless it is left out on purpose.
+        options = forms.ask_save(w, poll_count=len(w.space.results), targets=targets,
+                                 include_targets=self.protected and bool(self.saved_targets))
         if not options:
             return False
         include_poll, include_targets, password, confirmation = options
@@ -122,7 +125,8 @@ class EncryptedWorkspaces:
                          "Keep the original and use a verified poll, or save the switch list alone.")
             return False
         folder = w._folder
-        path = w._save_as("Save a new encrypted copy", "workspace", "pintlive", WORKSPACES)
+        path = w._save_as("Save a new encrypted copy", f"pint_live_workspace_{datetime.now():%Y%m%d_%H%M%S}",
+                          "pintlive", WORKSPACES)
         w._folder = folder
         if not path:
             return False
@@ -145,7 +149,8 @@ class EncryptedWorkspaces:
             self.saved_targets = targets
         self.protected = True
         w._show_state()
-        w.toast.say("Encrypted copy saved. Earlier files remain unchanged.")
+        left_out = "" if include_targets or not targets else " The switch list was left out."
+        w.toast.say(f"Encrypted copy saved.{left_out} Earlier files remain unchanged.")
         return True
 
     def open(self):

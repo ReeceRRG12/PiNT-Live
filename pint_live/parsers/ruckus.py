@@ -1,6 +1,7 @@
 """Parsers for Ruckus ICX (FastIron OS) CLI output."""
 
 import re
+from collections.abc import Iterator
 from ipaddress import ip_address
 from typing import Optional
 
@@ -34,9 +35,14 @@ def _parse_version(output: str, data: ParsedSwitchData) -> None:
 # 1/1/1   Up      Forward Full 1G    None  No  1    0   cc4e.24ab.cdef
 # 1/1/48  Up      Forward Full 1G    1     No  1    0   cc4e.24ab.cdef uplink-sw2
 # lg1     Up      Forward Full 2G    1     Yes N/A  0   cc4e.24ab.cdef
+#
+# A breakout cable splits port 1/2/4 into 1/2/4:1 to 1/2/4:4.
+
+_FULL_PORT = r"\d+/\d+/\d+(?::\d)?"
+_PORT = rf"(?:{_FULL_PORT}|\d+(?:/\d+)?)"
 
 _INTF_RE = re.compile(
-    r"^(?P<port>\d+(?:/\d+){0,2}|lg(?P<lag_id>\d+))\s+"
+    rf"^(?P<port>{_PORT}|lg(?P<lag_id>\d+))\s+"
     r"(?P<link>\S+)\s+"
     r"(?P<state>\S+)\s+"
     r"(?P<duplex>\S+)\s+"
@@ -57,7 +63,7 @@ def _parse_interfaces(output: str, data: ParsedSwitchData) -> None:
     for line in output.splitlines():
         m = _INTF_RE.match(line.strip())
         if not m:
-            if not incomplete and re.match(r"^\s*(?:\d+(?:/\d+){0,2}|lg\d+)(?:\s|$)", line, re.I):
+            if not incomplete and re.match(r"^\s*(?:\d+(?:/\S+)?|lg\d+)(?:\s|$)", line, re.I):
                 data.warnings.append("show interfaces brief had an unreadable port row")
                 incomplete = True
             continue
@@ -143,8 +149,8 @@ _VLAN_HDR_RE  = re.compile(
     re.IGNORECASE,
 )
 _PORT_LIST_RE = re.compile(
-    r"(?<!\S)(?:e(?:the)?\s+(\d+(?:/\d+){0,2})|(\d+/\d+/\d+))(?=\s|$)"
-    r"(?:\s+to\s+(\d+(?:/\d+){0,2})(?=\s|$)|(?!\s+to\b))", re.IGNORECASE,
+    rf"(?<!\S)(?:e(?:the)?\s+({_PORT})|({_FULL_PORT}))(?=\s|$)"
+    rf"(?:\s+to\s+({_PORT})(?=\s|$)|(?!\s+to\b))", re.IGNORECASE,
 )
 _HOSTNAME_RE  = re.compile(r'^hostname\s+["\']?(.+?)["\']?$', re.IGNORECASE)
 _LAG_SHOW_HDR_RE = re.compile(
@@ -161,10 +167,15 @@ def _expand_port_range(start: str, end: Optional[str]) -> list[str]:
         return [start]
     s_parts = start.split("/")
     e_parts = end.split("/")
+    (first, _, sub), (last, _, last_sub) = s_parts[-1].partition(":"), e_parts[-1].partition(":")
     # Only expand if slot and module match
-    if s_parts[:-1] != e_parts[:-1]:
+    if s_parts[:-1] != e_parts[:-1] or bool(sub) != bool(last_sub):
         return [start, end]
-    return ["/".join([*s_parts[:-1], str(p)]) for p in interface_numbers(s_parts[-1], e_parts[-1])]
+    ports = ["/".join([*s_parts[:-1], str(p)]) for p in interface_numbers(first, last)]
+    if not sub or not ports:
+        return ports
+    parts = [f"{port}:{n}" for port in ports for n in range(1, 5)]
+    return parts[parts.index(start):parts.index(end) + 1] if {start, end} <= set(parts) else [start, end]
 
 
 def _parse_port_list(line: str) -> list[str]:
@@ -197,7 +208,7 @@ def _parse_lag_output(output: str, data: ParsedSwitchData) -> None:
         stripped = line.strip().lstrip("- ").strip()
         if wrapped_ports and line[:1].isspace():
             continuation = stripped.replace(",", " ").strip()
-            if re.fullmatch(r"\d+/\d+/\d+(?:\s+\d+/\d+/\d+)*", continuation):
+            if re.fullmatch(rf"{_FULL_PORT}(?:\s+{_FULL_PORT})*", continuation):
                 current.members.extend(p for p in continuation.split() if p not in current.members)
                 continue
         wrapped_ports = False
@@ -228,7 +239,7 @@ def _parse_lag_output(output: str, data: ParsedSwitchData) -> None:
         elif stripped.startswith("Port") and "[Sys P]" in stripped:
             reading_member_table = False
         elif reading_member_table:
-            member = re.match(r"^(\d+/\d+/\d+)\s+(Up|Down)\b", stripped, re.IGNORECASE)
+            member = re.match(rf"^({_FULL_PORT})\s+(Up|Down)\b", stripped, re.IGNORECASE)
             if member:
                 current.member_states[member.group(1)] = member.group(2).capitalize()
                 if member.group(1) not in current.members:
@@ -432,6 +443,25 @@ def _clean_neighbor_value(value: str) -> str:
     return value
 
 
+def _unwrapped(output: str) -> Iterator[str]:
+    """Older versions wrap long quoted text, with a backslash at the end of each line."""
+    text = ""
+    for line in output.splitlines():
+        if text:
+            if line[:1].isspace() and not re.match(r"\s*[+-]\s", line):
+                line = text + line.strip()
+            else:
+                yield text
+            text = ""
+        # A value that ends here also has its closing quote. LLDP allows 255 characters.
+        if re.search(r':\s*".*\\\s*$', line) and len(line) < 1024:
+            text = line.rstrip()[:-1]
+        else:
+            yield line
+    if text:
+        yield text
+
+
 def _parse_neighbors(output: str, protocol: str, data: ParsedSwitchData) -> None:
     """FastIron can list several Neighbor blocks under one Local port heading."""
     local_port = ""
@@ -480,7 +510,7 @@ def _parse_neighbors(output: str, protocol: str, data: ParsedSwitchData) -> None
         ))
         current.clear()
 
-    for line in output.splitlines():
+    for line in _unwrapped(output):
         # MED inventory and location subfields can also say "Address".
         # Only explicit LLDP headings may resume identity parsing.
         if re.match(r"^\s*[+-]\s*MED\b", line, re.I):
@@ -511,6 +541,9 @@ def _parse_neighbors(output: str, protocol: str, data: ParsedSwitchData) -> None
             # A repeated identity can start another neighbour without a heading.
             if key in {"chassis_id", "device_id", "system_name"} and key in current:
                 flush()
+            if key == "capabilities" and label.lower().startswith("enabled"):
+                current[key] = value    # A host may support bridging without doing it.
+                continue
             if not key or not value:
                 continue
             if key == "management_ip":

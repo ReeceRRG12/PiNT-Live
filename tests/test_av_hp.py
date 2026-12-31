@@ -69,6 +69,23 @@ def _switch(config=_CONFIG, outputs=None):
 
 
 class ProCurveTests(unittest.TestCase):
+    def test_high_priority_column_is_not_read_as_igmp_enabled(self):
+        # The layout in HP's 2510G and ArubaOS-Switch guides, on one line and wrapped.
+        headings = ("  VLAN ID    VLAN NAME    IGMP Enabled Forward with High Priority Querier\n",
+                    "                          IGMP     Forward with   Querier\n"
+                    "  VLAN ID    VLAN NAME    Enabled  High Priority  Allowed\n")
+        for heading in headings:
+            with self.subTest(heading=heading):
+                evidence = hp_aruba.Evidence()
+                hp_aruba._igmp_config(" IGMP Service\n\n" + heading + """  ---------- ------------ ------------ ----------- -------
+  1          DEFAULT_VLAN Yes          No          No
+  22         VLAN-2       Yes          Yes         Yes
+  33         VLAN-3       No           No          No
+""", evidence)
+                self.assertEqual({vid: (i.snooping, i.querier) for vid, i in evidence.igmp.items()}, {
+                    "1": ("Enabled", "Disabled"), "22": ("Enabled", "Enabled"), "33": ("Disabled", "Disabled")})
+                self.assertEqual(evidence.gaps, [])
+
     def test_config_and_election_are_separate(self):
         self.assertEqual(set(_OUTPUTS), set(hp_aruba.COMMANDS))
         switch = _switch()
@@ -104,6 +121,23 @@ Querier Address : None
         audio = switch.av.igmp["110"]
         self.assertEqual((audio.interval, audio.active, audio.groups), ("125 s", "192.0.2.2", ["239.2.1.1"]))
         self.assertEqual(switch.av.igmp["120"].active, "None")
+
+    def test_a_switch_that_names_itself_as_the_querier_or_finds_none(self):
+        """ProCurve uses these words where later versions show an address or None."""
+        for config, words, active in (
+            ("vlan 110\n   ip address 192.0.2.20 255.255.255.0\n   exit\n", "This switch is Querier", "192.0.2.20"),
+            ("vlan 110\n   ip address dhcp-bootp\n   exit\n", "This switch is Querier", "This switch"),
+            ("vlan 120\n   ip address 192.0.2.20/24\n   exit\n", "This switch is Querier", "This switch"),
+            ("", "No Querier detected yet", "None"),
+            ("", "Something else", ""),
+        ):
+            with self.subTest(words=words, config=config):
+                switch = _switch(config, {"show ip igmp": f"VLAN ID : 110\nQuerier Address : {words}"})
+                self.assertEqual(switch.av.igmp["110"].active, active)
+                self.assertEqual(bool(switch.av.gaps), not active)
+        poll = Poll([_switch(outputs={**_OUTPUTS, "show ip igmp": "VLAN ID : 110\nQuerier Address : No Querier detected yet"})],
+                    av_vlans=["110"], expect_querier=["110"])
+        self.assertIn((FAULT, "No active querier seen"), [(f.level, f.check) for f in analyse(poll).findings])
 
     def test_queue_and_bandwidth_tables_are_settings_not_observed_traffic(self):
         qos = _switch().av.qos

@@ -67,15 +67,58 @@ class VlanEvidenceTests(unittest.TestCase):
         self.port.voice_vlan = "20 (Users)"
         self.port.tag, self.port.tagged_vlans = "No", ""
         self.assertEqual(self.read().membership, "Tagged")
-        for raw in ("Connected", "Up", "", "Learning", "Monitoring"):
+        for raw in ("Up", "", "Learning", "Monitoring"):
             self.port.state = raw
             self.assertEqual(self.read().state, "Unknown")
+        self.port.state = "Connected"       # All that a Cisco or HP poll can say.
+        self.assertEqual(self.read().state, "Connected")
         self.port.state = "Discarding"
         self.assertEqual(self.read().state, "Blocked")
         self.port.link, self.port.state = "Down", "Down"
         self.assertEqual(self.read().state, "Down")
         self.port.state = "Forward"
         self.assertEqual(self.read().state, "Conflict")
+
+    def test_access_port_in_another_vlan_is_excluded(self):
+        self.port.tag, self.port.tagged_vlans = "No", ""
+        self.port.untagged_vlan, self.port.pvid = "30 (AV)", "30"
+        self.port.voice_vlan = ""
+        self.assertEqual(self.read().membership, "Excluded")
+        self.assertEqual(self.read("30").membership, "Untagged")
+        self.port.voice_vlan = None         # IOS may still carry VLAN 20 for phones.
+        self.assertEqual(self.read().membership, "Unknown")
+        self.port.port = "1/1/1"            # Ruckus and HP have no such setting to miss.
+        self.assertEqual(self.read().membership, "Excluded")
+        self.port.pvid = self.port.tag = ""     # HP reports neither.
+        self.assertEqual(self.read().membership, "Excluded")
+        self.switch.warnings.append("show running-config was cut short")
+        self.assertEqual(self.read().membership, "Unknown")
+
+    def test_a_complete_configuration_can_show_there_is_no_native_vlan(self):
+        self.port.port, self.port.untagged_vlan = "1/2/1", ""
+        for pvid, tag in (("N/A", "Yes"), ("None", "Yes"), ("", "")):      # HP reports neither.
+            with self.subTest(pvid=pvid):
+                self.port.pvid, self.port.tag = pvid, tag
+                self.assertEqual(self.read().membership, "Tagged")
+                self.assertTrue(self.read().no_native)
+        self.port.pvid = "1"                # The switch names one, the configuration does not.
+        self.assertFalse(self.read().no_native)
+        self.port.pvid = "N/A"
+        self.switch.warnings.append("show running-config was cut short")
+        self.assertFalse(self.read().no_native)
+
+    def test_bundle_without_its_own_vlans_needs_members_that_agree(self):
+        lag = self.bundle()
+        lag.interface = lag.link = lag.state = lag.untagged_vlan = lag.tagged_vlans = ""
+        lag.members = ["1/2/1", "1/2/2"]
+        for entry, name in zip(self.switch.interfaces, lag.members):
+            entry.port, entry.tag, entry.pvid, entry.tagged_vlans = name, "Yes", "N/A", "20 (Users), 30 (AV)"
+        evidence = self.read()
+        self.assertEqual((evidence.membership, evidence.state, evidence.no_native, evidence.warning),
+                         ("Tagged", "Forwarding", True, ""))
+        self.assertIn("VLANs reported by all members", evidence.detail)
+        self.switch.interfaces[1].tagged_vlans = "30 (AV)"
+        self.assertEqual(self.read().membership, "Unknown")
 
     def bundle(self):
         self.port.untagged_vlan = self.port.tagged_vlans = self.port.pvid = ""
@@ -113,6 +156,17 @@ class VlanEvidenceTests(unittest.TestCase):
         lag.state = "Blocking"
         selected = self.read(selected=self.port.port)
         self.assertIn("Parent bundle Po3 · Blocked", selected.warning)
+
+    def test_a_member_need_not_repeat_the_native_vlan_of_its_bundle(self):
+        lag = self.bundle()
+        self.switch.av.vendor = "Cisco IOS"
+        for entry in self.switch.interfaces:
+            entry.tag, entry.tagged_vlans = "Yes", "20, 30"
+        self.assertEqual((self.read().membership, self.read().native, self.read().warning), ("Tagged", "1", ""))
+        self.port.untagged_vlan = "99"
+        self.assertEqual(self.read().membership, "Conflict")
+        self.port.untagged_vlan = lag.untagged_vlan = ""
+        self.assertIn("native setting unknown", self.read().warning)
 
     def test_missing_member_and_disagreeing_states(self):
         lag = self.bundle()

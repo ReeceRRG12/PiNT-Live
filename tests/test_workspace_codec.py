@@ -228,11 +228,62 @@ class PayloadTests(unittest.TestCase):
                    reason="input AUDIO-IN preserves DSCP 34/46/56")
         av["qos"] = {"Gi1/0/1": qos}
         self.assertPollPreserved(poll)
-        for field in ("handling", "observed_handling", "policy", "reason"):
+        for field in ("handling", "observed_handling", "policy"):
             with patch.dict(qos, {field: "unexpected"}):
                 self.assertPollRefused(poll)
-        av["gaps"] = ["unreviewed command timed out"]
-        self.assertPollRefused(poll)
+        with patch.dict(qos, reason="Template AV-EDGE · DSCP treatment unresolved"):
+            self.assertPollPreserved(poll)
+
+    def test_notes_are_checked_by_shape_and_not_by_wording(self):
+        poll = poll_document(poe_example.sample())
+        poll["switches"].append(poll_document(fibre_example.sample())["switches"][0])
+        poll["switches"].append(poll_document(multicast_example.sample())["switches"][0])
+        switch, optics, av = poll["switches"][0], poll["switches"][-2], poll["switches"][-1]
+        power = switch["power"]
+        places = ((switch["warnings"], None), (power["notes"], None), (power["pools"][0], "note"),
+                  (power["ports"][0], "note"), (optics["fibre"]["optics"][0], "note"), (av["av"]["gaps"], None))
+        for holder, key in places:
+            for text, allowed in (
+                    ("show running-config may hide settings (privilege level 1)", True),
+                    ("Tx power Low-Alarm. Stage left · Gi1/0/1", True),
+                    ("x" * 4096, True), ("x" * 4097, False), ("two\nlines", False), ("bell\x07", False)):
+                with self.subTest(place=key or "list", text=text[:30]):
+                    before = holder[key] if key else None
+                    if key:
+                        holder[key] = text
+                    else:
+                        holder.append(text)
+                    try:
+                        (self.assertPollPreserved if allowed else self.assertPollRefused)(poll)
+                    finally:
+                        if key:
+                            holder[key] = before
+                        else:
+                            holder.pop()
+
+    def test_a_poll_keeps_whatever_host_was_typed_but_the_switch_list_does_not(self):
+        poll = poll_document(map_example.sample())
+        poll["switches"][0]["host"] = "core_sw1"
+        poll["unpolled"] = [{"host": "192.0.2.256", "reason": "Refused"}]
+        self.assertPollPreserved(poll)
+        for host in ("", "bad\nname"):
+            with patch.dict(poll["unpolled"][0], host=host):
+                self.assertPollRefused(poll)
+        rows = [targets()[0], {"host": "core_sw1", "vendor": "Ruckus"}, {"host": "192.0.2.256", "vendor": "Ruckus"}]
+        self.assertEqual(codec.schema.refused_host(rows), "core_sw1")
+        self.assertEqual(codec.schema.refused_host(targets()), "")
+        with self.assertRaises(codec.InvalidData):
+            codec.seal(PHRASE, PHRASE, targets=rows)
+
+    def test_a_large_site_fits_and_a_poll_over_the_limit_says_so(self):
+        poll = poll_document(map_example.sample())
+        entry = {"mac": "0200.0000.0001", "port": "1/1/1", "vlan": "20", "entry_type": "Dynamic"}
+        poll["switches"][0]["mac_table"] = [entry] * 30_000       # Over the 250,000 items allowed in v2.2.0.
+        self.assertPollPreserved(poll)
+        for limit, value in (("MAX_BYTES", 1024 * 1024), ("MAX_ITEMS", 1000)):
+            with patch.object(wire, limit, value):
+                with self.assertRaisesRegex(codec.InvalidData, "Too large for an encrypted copy. The limit is"):
+                    codec.seal(PHRASE, PHRASE, poll=poll)
 
 
 class BoundedJsonTests(unittest.TestCase):

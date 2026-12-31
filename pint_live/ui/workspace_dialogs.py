@@ -14,6 +14,7 @@ from pint_live.ui import dialogs
 from pint_live.ui.widgets import SEMIBOLD, Button, Field, Label, Sheet, Toggle, column, row, rule, scrolling
 from pint_live.ui.wording import count
 from pint_live.workspace_codec import MAX_PASSWORD, WorkspaceError
+from pint_live.workspace_schema import refused_host
 from pint_live.workspace_files import SaveUncertain, WorkspaceCancelled
 
 
@@ -97,10 +98,12 @@ class _ContentsForm(dialogs.Form):
 
 
 class _Save(_ContentsForm):
-    def __init__(self, parent, poll_count, targets):
+    def __init__(self, parent, poll_count, targets, include_targets=False):
+        include_targets = include_targets and bool(targets)
+        self._refused_host = refused_host(targets)
         self.poll = Toggle(f"Historical poll  ·  {count(poll_count, 'result')}", on=poll_count > 0)
         self.poll.setEnabled(poll_count > 0)
-        self.targets = Toggle(f"Switches list  ·  {count(len(targets), 'target')}")
+        self.targets = Toggle(f"Switches list  ·  {count(len(targets), 'target')}", on=include_targets)
         self.targets.setEnabled(bool(targets))
         self.entries = _entries(targets)
         self.reviewed = Toggle("I’ve checked every host and vendor for this site")
@@ -123,7 +126,7 @@ class _Save(_ContentsForm):
                   "Keep your previous copies. This only protects the new file.", tone="warning", wrap=True),
             action="Save encrypted copy",
         )
-        self._toggle_review(False)
+        self._toggle_review(include_targets)
         self.targets.toggled.connect(self._toggle_review)
 
     def _toggle_review(self, chosen):
@@ -134,6 +137,9 @@ class _Save(_ContentsForm):
     def accept(self):
         if not self.poll.isChecked() and not self.targets.isChecked():
             return self.refuse("Choose a poll, a switch list or both.", self.poll if self.poll.isEnabled() else self.targets)
+        if self.targets.isChecked() and self._refused_host:
+            return self.refuse(f"An encrypted copy cannot list {self._refused_host:.60}. Correct it in Switches, "
+                               "or leave out the list.", self.targets)
         if self.targets.isChecked() and not self.reviewed.isChecked():
             return self.refuse("Check all hosts and vendors before including the list.", self.entries)
         text = self.passphrase.text()
@@ -145,8 +151,9 @@ class _Save(_ContentsForm):
         self.close_with(True)
 
 
-def ask_save(parent, *, poll_count: int, targets: list[dict]) -> tuple[bool, bool, str, str] | None:
-    form = _Save(parent, poll_count, targets)
+def ask_save(parent, *, poll_count: int, targets: list[dict],
+             include_targets: bool = False) -> tuple[bool, bool, str, str] | None:
+    form = _Save(parent, poll_count, targets, include_targets)
     try:
         if form.run(form.poll if poll_count else form.targets):
             return (form.poll.isChecked(), form.targets.isChecked(),

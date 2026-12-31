@@ -155,6 +155,22 @@ class FindingsTests(unittest.TestCase):
         switch.interfaces.clear()
         self.assertFalse(any(f.vlan == "30" for f in _faults(poll)))
 
+    def test_two_queriers_on_one_vlan_are_a_suspected_fault(self):
+        poll = sample(healthy=True)
+        for first, second, expected in (
+            ("192.0.2.1", "192.0.2.1", (OBS, "Active querier seen")),
+            ("192.0.2.1", "192.0.2.9", (FAULT, "Different active queriers")),
+            ("This switch", "This switch", (FAULT, "Different active queriers")),
+            ("This switch", "192.0.2.1", (OBS, "Active querier seen")),     # It may be the same one.
+            ("192.0.2.1", "", (OBS, "Active querier seen")),
+        ):
+            with self.subTest(first=first, second=second):
+                for switch, active in zip((poll.switches[0], poll.switches[-1]), (first, second)):
+                    switch.av.igmp["20"].active = active
+                finding, = [f for f in analyse(poll).findings if f.vlan == "20" and "querier" in f.check]
+                self.assertEqual((finding.level, finding.check), expected)
+                self.assertEqual("share a broadcast domain" in finding.next_check, expected[0] == FAULT)
+
     def test_timeout_keeps_the_poll_and_never_exposes_driver_text(self):
         ios, hp, icx = stage(True), booth(True), core(True)
         ios["show ip igmp snooping querier detail"] = TimeoutError("private-marker")
@@ -245,6 +261,22 @@ class AvWorkbookTests(unittest.TestCase):
         self.assertEqual([item for r in records for item in r[14].splitlines()], groups)
         self.assertFalse(any("show mls" in str(cell.value) for row in sheet for cell in row))
         self.assertIn("AV evidence incomplete", book["Summary"]["L2"].value)
+
+    def test_a_long_port_list_is_never_cut_inside_a_number(self):
+        """Gi1/0/39 cut to Gi1/0/3 would name another port."""
+        for prefix in ("", "Po2, ", "Te1/1/1, "):
+            with self.subTest(prefix=prefix):
+                poll = sample()
+                ports = prefix + ", ".join(f"Gi1/0/{n}" for n in range(1, 49))
+                group = f"239.69.1.1 ({ports})"
+                poll.switches[0].av.igmp["20"].groups = [group]
+                book = load_workbook(export(poll, self.folder / "cut.xlsx"))
+                self.addCleanup(book.close)
+                pieces = [row[14] for row in book["IGMP"].iter_rows(values_only=True)
+                          if str(row[0]).startswith("STAGE") and row[2] == "20" and "Gi1/0/" in str(row[14])]
+                self.assertEqual(len(pieces), 2)
+                self.assertTrue(pieces[0].endswith(","))
+                self.assertEqual(" ".join(pieces), group)
 
     def test_invalid_scope_in_a_saved_poll_is_rejected(self):
         poll = sample(True)

@@ -9,7 +9,7 @@ from pint_live.parsers.common import complete_table
 COMMAND = "show optic"
 MODEL_COMMAND = "show media"
 
-_PORT = r"([1-9][0-9]?/[1-9][0-9]?/[1-9][0-9]{0,2})"
+_PORT = r"([1-9][0-9]?/[1-9][0-9]?/[1-9][0-9]{0,2}(?::[1-4])?)"
 _MEDIA = re.compile(rf"Port {_PORT} ?: Type ?: (.+)", re.I)
 # Restrict the media field to recognisable optical types. No serial, free-form
 # description, part-number line, vendor name or unqualified copper cable.
@@ -26,7 +26,9 @@ _LANES = {
     "chan " + " ".join(f"{field} #{i}" for i in range(1, 5)): key
     for field, key in (("rx power", "rx"), ("tx power", "tx"), ("tx bias", "bias"))
 }
-_CELL = re.compile(r"(?:([+-]?[0-9]{1,4}(?:\.[0-9]{1,6})?) ?(°?C|volts?|V|dBm|mA)|N/A|Not Available)(?: |$)", re.I)
+_CELL = re.compile(r"(?:([+-]?[0-9]{1,4}(?:\.[0-9]{1,6})?) ?(°?C|volts?|V|dBm|mA)|N/A|None|Not Available)(?: |$)", re.I)
+_HEADING = re.compile(r"\b(?:temperature|voltage|power|current)\b", re.I)
+_UNREAD = "Unrecognised or incomplete FastIron optical table."
 _FLAGS = {"low-alarm": "alarm", "high-alarm": "alarm", "low-warn": "warning",
           "high-warn": "warning", "normal": "normal", "n/a": ""}
 _MESSAGES = {
@@ -130,8 +132,7 @@ def _rows(lines, index, port, timestamp, model, keys, values):
         # multi-lane port into a single physical pair.
         incomplete = True
     if incomplete:
-        return [Optic(port, COMMAND, timestamp, status="unknown", model=model,
-                      note="Unrecognised or incomplete FastIron optical table.")], index
+        return [Optic(port, COMMAND, timestamp, status="unknown", model=model, note=_UNREAD)], index
     module = _record(port, timestamp, model, summary)
     for key, (level, flag) in alerts.items():
         module.module_alerts[key] = level
@@ -153,7 +154,7 @@ def parse(command: str, reply: str, timestamp: str) -> list[Optic]:
         return []
     lines = [" ".join(raw.split()) for raw in complete_table(reply).splitlines()
              if raw.strip() and not re.fullmatch(r"[ +=-]+", raw.strip())]
-    results = {}
+    results, unread = {}, []
     keys, model = None, ""
     index = 0
     while index < len(lines):
@@ -165,20 +166,29 @@ def parse(command: str, reply: str, timestamp: str) -> list[Optic]:
         if line.lower() in _HEADERS:
             keys = _HEADERS[line.lower()]
             continue
-        if keys and (match := re.fullmatch(rf"{_PORT} (.+)", line)) and match[2].lower() != "not available":
-            port = match[1]
-            records, index = _rows(lines, index, port, timestamp, model, keys, match[2])
-            model = ""
+        for pattern, status in _MESSAGES.items():
+            if match := re.fullmatch(pattern, line, re.I):
+                port = match[1]
+                records = [Optic(port, command, timestamp, status=status)]
+                break
         else:
-            keys, model = None, ""
-            for pattern, status in _MESSAGES.items():
-                if match := re.fullmatch(pattern, line, re.I):
-                    port = match[1]
-                    records = [Optic(port, command, timestamp, status=status)]
-                    break
-            else:
+            if not (match := re.fullmatch(rf"{_PORT} (.+)", line)):
+                # A message can sit between two rows. Only another heading can
+                # change what the columns mean.
+                model = ""
+                if _HEADING.search(line):
+                    keys = None
                 continue
+            port = match[1]
+            if not keys:
+                unread.append(port)
+                continue
+            records, index = _rows(lines, index, port, timestamp, model, keys, match[2])
+        model = ""
         if results.setdefault(port, records) != records:
             results[port] = [Optic(port, command, timestamp, status="unknown",
                                    note="Conflicting FastIron optical reports for this port.")]
+    # With nothing else readable, the reply as a whole is reported as unrecognised.
+    for port in unread if results else ():
+        results.setdefault(port, [Optic(port, command, timestamp, status="unknown", note=_UNREAD)])
     return [record for records in results.values() for record in records]

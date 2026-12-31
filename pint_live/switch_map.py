@@ -6,7 +6,7 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
-from pint_live.av.topology import DeviceIndex, End, grouped_ports, name, port_index, port_key
+from pint_live.av.topology import Cables, DeviceIndex, End, grouped_ports, name, port_index, port_key
 from pint_live.models import NeighborEntry, ParsedSwitchData, Poll, UnpolledSwitch
 
 
@@ -60,10 +60,11 @@ class Link:
     issue: str
     reports: list[tuple[Switch, NeighborEntry]] = field(default_factory=list)
     shared: bool = False
+    beyond: bool = False        # LLDP names another switch on this cable.
 
     @property
     def drawable(self):
-        return self.local is not None and self.target is not None and (
+        return self.local is not None and self.target is not None and not self.beyond and (
             self.remote is not None or (self.target.unknown and self.issue == "One-sided · peer unknown")
         )
 
@@ -116,22 +117,24 @@ def build_map(poll: Poll) -> SwitchMap:
     seen = set()
     destinations = defaultdict(set)
     outgoing = defaultdict(set)
-    unresolved = set()
+    unresolved = defaultdict(set)
     ambiguous = set()
-    legacy = re.match(r"^1\.[0-5]\.", poll.app_version)
+    legacy = re.match(r"^(?:0|1\.[0-5])\.", poll.app_version)
     # Establish physical pairs before grouping by bundle. An FDP sighting can
     # accompany the exact pair in either direction, never supply the reverse.
     direct_pairs = set()
+    cables = Cables({node: node.record for node in switches if not node.unknown})
     reports = ((switches[i], n) for i, record in enumerate(poll.switches) for n in record.neighbors)
-    for source, report in sorted(reports, key=lambda pair: pair[1].via_fdp):
+    for source, report in sorted(reports, key=lambda pair: (pair[1].via_fdp, pair[1].protocol == "CDP")):
         local, local_issue = source.lookup(report.local_port)
         matches, issue = devices.resolve(report)
         target = switches[next(iter(matches))] if len(matches) == 1 else None
         remote = None
-        if report.discovery_limit:
-            issue = report.discovery_limit
-        elif report.issue:
-            issue = report.issue
+        limit = report.limit
+        if report.describes_port and target and target.lookup(report.remote_port)[0]:
+            limit = ""
+        if limit:
+            issue = limit
         elif target is source:
             target, issue = None, "Self report"
         elif target and target.unknown:
@@ -144,10 +147,18 @@ def build_map(poll: Poll) -> SwitchMap:
         opposite = target, far
         if report.via_fdp:
             if local and remote and frozenset((physical, opposite)) not in direct_pairs:
-                unresolved.add(opposite)
+                unresolved[opposite].add(None)
+                unresolved[physical].add(None)
                 remote, issue = None, "Direct link unverified"
             elif target and target.unknown and not report.issue:
                 issue = "Direct link unverified · peer unknown"
+        doubt = ""
+        if local and report.protocol == "CDP" and not report.contradicts_itself:
+            doubt = cables.doubt(local, source, remote, target)
+        if doubt == cables.BEYOND or (doubt and remote):
+            issue = doubt
+        if local and target and report.protocol == "LLDP" and not report.contradicts_itself:
+            cables.add(local, source, remote, target)
         if local and remote:
             key = frozenset((local, remote))
         else:
@@ -164,12 +175,15 @@ def build_map(poll: Poll) -> SwitchMap:
             continue
         link.reports.append((source, report))
         seen.add(signature)
+        if doubt == cables.BEYOND:
+            link.beyond = True
+            continue
         if local and remote:
             if report.via_fdp:
                 continue
             direct_pairs.add(frozenset((physical, opposite)))
             if (legacy and not report.port_source and report.protocol == "LLDP"
-                    and re.fullmatch(r"[0-9]+/[0-9]+(?:/[0-9]+)?", report.local_port)):
+                    and re.fullmatch(r"[0-9]+/[0-9]+(?:/[0-9]+(?::[0-9])?)?", report.local_port)):
                 # Older FastIron reports may have substituted a description
                 # for a port ID. Keep the sighting visible with a warning.
                 link.issue = "Unverified legacy port source"
@@ -182,13 +196,15 @@ def build_map(poll: Poll) -> SwitchMap:
             if issue == "Ambiguous peer" and report.remote_port and not report.via_fdp:
                 ambiguous.add(physical)
             else:
-                unresolved.add(physical)
+                unresolved[physical].add(None if report.contradicts_itself else target)
 
     # Do not treat two physical claims on the same socket as two confirmed
     # cables. Count the advertised members separately inside a logical LAG.
     for port, links_at_port in destinations.items():
         reciprocal = {peer for peer in outgoing[port] if port in outgoing.get(peer, ())}
-        if len(reciprocal) > 1 or port in unresolved or (reciprocal and port in ambiguous):
+        # A report that names the same peer without its port is not a rival.
+        peers = {link.target if port[0] is link.source else link.source for link in links_at_port}
+        if len(reciprocal) > 1 or unresolved[port] - peers or (reciprocal and port in ambiguous):
             for link in links_at_port:
                 link.shared = True
         elif len(links_at_port) > 1:

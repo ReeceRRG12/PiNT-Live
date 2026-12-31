@@ -57,6 +57,12 @@ class CiscoFibreTests(unittest.TestCase):
         })
         self.assertEqual(optic.readings["rx"].assessment, "Within limits")
 
+    def test_four_part_port_names_on_a_stacked_chassis(self):
+        optics = _read(RX + "Te1/1/0/1 -10.23 -2.0 -3.1 -13.1 -15.3\nHu2/6/0/15 -4.1 -2.0 -3.1 -13.1 -15.3\n")
+        self.assertEqual([o.port for o in optics], ["Te1/1/0/1", "Hu2/6/0/15"])
+        inventory = 'NAME: "Te1/1/0/1", DESCR: "SFP-10GBase-LR"\nPID: SFP-10G-LR , VID: V02 , SN: Private\n'
+        self.assertEqual(models(inventory), {"Te1/1/0/1": "SFP-10G-LR"})
+
     def test_module_and_numbered_lanes_have_distinct_evidence(self):
         reply = (TEMP + "Fo6/0/3 33.9 80 70 5 0\n" +
                  BIAS.replace("Port ", "Port Lane ") + "Fo6/0/3 2 6.4 12 11 4 2\n" +

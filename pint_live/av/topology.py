@@ -23,7 +23,7 @@ def name(switch: ParsedSwitchData) -> str:
 def port_key(port: str, switch: ParsedSwitchData | None = None) -> str:
     """Use the target's naming convention, including on received reports."""
     port = re.sub(r"\s+", "", port)
-    if match := re.fullmatch(r"(ethernet|ethe|eth|et|e)(\d+/\d+(?:/\d+)?)", port, re.I):
+    if match := re.fullmatch(r"(ethernet|ethe|eth|et|e)(\d+/\d+(?:/\d+(?::\d)?)?)", port, re.I):
         prefix, number = match[1].lower(), match[2]
         if prefix == "et":
             return "et" + number
@@ -35,6 +35,11 @@ def port_key(port: str, switch: ParsedSwitchData | None = None) -> str:
                     re.match(r"(?i)^et(?:hernet)?\d", row.port) for row in switch.interfaces))):
                 return "et" + number
         return number
+    # FastIron's own description of port 1/2/1 is 10GigabitEthernet1/2/1.
+    if switch and (match := re.fullmatch(
+            r"(?:\d+(?:\.\d+)?)?(?:gigabit|fast)ethernet(\d+/\d+(?:/\d+(?::\d)?)?)", port, re.I)):
+        if any(row.port == match[1] for row in switch.interfaces):
+            return match[1]
     return _normalize_port(port).casefold()
 
 
@@ -135,8 +140,9 @@ class End:
         return any(self.vlan_source(row).carries(vlan) for row in self.rows)
 
     def shared(self, vlan):
+        untyped = self.switch.macs_untyped
         macs = {m.mac for r in self.rows for m in r.macs
-                if m.vlan == vlan and m.entry_type.casefold() == "dynamic"}
+                if m.vlan == vlan and (untyped or m.entry_type.casefold() == "dynamic")}
         if len(macs) > 1:
             return f"{len(macs)} learned MACs in VLAN {vlan}"
         if self.bridge or self.peers:
@@ -240,6 +246,35 @@ def port_index(switch: ParsedSwitchData, ends: list[End]) -> dict[str, End | Non
     return ports
 
 
+class Cables:
+    """Which switch LLDP puts at the other end of each port or bundle.
+
+    LLDP stops at the first switch. FastIron passes CDP on unread by default, so
+    Ciscos can list each other across it.
+    """
+    ALONE = "CDP only · direct link unverified"
+    BEYOND = "Seen through another switch"
+
+    def __init__(self, switches: dict):
+        self.named = defaultdict(set)
+        self.fastiron = {key for key, s in switches.items() if s.av.vendor == "Ruckus"
+                         or any(re.fullmatch(r"\d+/\d+/\d+", i.port) for i in s.interfaces)}
+
+    def add(self, local, source, remote, target):
+        self.named[local].add(target)
+        if remote:
+            self.named[remote].add(source)
+
+    def doubt(self, local, source, remote, target) -> str:
+        """What stops a CDP report from naming the switch on this cable."""
+        near, far = self.named.get(local, set()), self.named.get(remote, set())
+        if target in near or source in far:
+            return ""
+        if (near | far) & self.fastiron:
+            return self.BEYOND
+        return self.ALONE if self.fastiron else ""
+
+
 def topology(switches: list[ParsedSwitchData]) -> list[End]:
     devices = DeviceIndex(switches)
     ends = []
@@ -251,42 +286,52 @@ def topology(switches: list[ParsedSwitchData]) -> list[End]:
 
     claims = defaultdict(set)
     candidates = []
-    for index, switch in enumerate(switches):
-        for neighbour in switch.neighbors:
-            near = index, port_key(neighbour.local_port, switch)
-            local = ports[index].get(near[1])
-            if not local:
-                continue
-            if neighbour.discovery_limit:
-                # A phone may also advertise bridge capability. It cannot
-                # turn its own port into an uplink or validate another claim.
-                claims[near].add(None)
-                continue
-            matches, _ = devices.resolve(neighbour)
-            if not neighbour.via_fdp and (
-                re.search(r"\b(?:bridge|switch|router|[BSR])\b", neighbour.capabilities, re.I) or matches
-            ):
-                local.bridge = True
-                local.protocols.add(neighbour.protocol)
-            if neighbour.issue or len(matches) != 1 or index in matches:
-                claims[near].add(None)
-                continue
-            target = next(iter(matches))
+    cables = Cables(dict(enumerate(switches)))
+    reports = ((index, n) for index, switch in enumerate(switches) for n in switch.neighbors)
+    for index, neighbour in sorted(reports, key=lambda pair: pair[1].protocol == "CDP"):
+        near = index, port_key(neighbour.local_port, switches[index])
+        local = ports[index].get(near[1])
+        if not local:
+            continue
+        if neighbour.discovery_limit:
+            # A phone may also advertise bridge capability. It cannot
+            # turn its own port into an uplink or validate another claim.
+            claims[near].add(None)
+            continue
+        matches, _ = devices.resolve(neighbour)
+        target = next(iter(matches)) if len(matches) == 1 else None
+        if not neighbour.via_fdp and (
+            re.search(r"\b(?:bridge|switch|router|[BSR])\b", neighbour.capabilities, re.I) or matches
+        ):
+            local.bridge = True
+            local.protocols.add(neighbour.protocol)
+        known = target not in (None, index) and not neighbour.contradicts_itself
+        far = other = None
+        if known:
             far = target, port_key(neighbour.remote_port, switches[target])
-            other = ports[target].get(far[1])
-            if other is None:
-                claims[near].add(None)
-                continue
-            claims[near].add(far)
-            claims[far].add(near)
-            # An indirect sighting can expose a conflict, never create a peer.
-            if not neighbour.via_fdp:
-                candidates.append((near, far, local, other, neighbour.protocol))
+            if not neighbour.limit or neighbour.describes_port:
+                other = ports[target].get(far[1])
+        doubt = ""
+        if neighbour.protocol == "LLDP" and known:
+            cables.add(local, index, other, target)
+        elif neighbour.protocol == "CDP" and not neighbour.contradicts_itself:
+            doubt = cables.doubt(local, index, other, target)
+        if doubt == cables.BEYOND:
+            continue
+        if not other:
+            claims[near].add((target, None) if known else None)
+            continue
+        claims[near].add(far)
+        claims[far].add(near)
+        # An indirect sighting can expose a conflict, never create a peer.
+        if not neighbour.via_fdp and not doubt:
+            candidates.append((near, far, local, other, neighbour.protocol))
 
     # Preserve the bridge observation but withhold a particular peer when
     # reports disagree about a physical socket. LAG members remain distinct.
+    # A report that names the same peer without its port is not a rival.
     for near, far, local, other, protocol in candidates:
-        if len(claims[near]) == len(claims[far]) == 1:
+        if claims[near] <= {far, (far[0], None)} and claims[far] <= {near, (near[0], None)}:
             local.peers.add(other)
             other.peers.add(local)
             other.protocols.add(protocol)

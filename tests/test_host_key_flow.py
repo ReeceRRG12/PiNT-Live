@@ -11,8 +11,9 @@ from PySide6.QtWidgets import QScrollArea
 
 from pint_live import update_settings
 from pint_live.core.host_keys import HostKeyError, HostKeyPolicy, save_approved
-from pint_live.core.session import SwitchTarget
+from pint_live.core.session import SessionError, SwitchTarget
 from pint_live.exporters.excel import export
+from pint_live.poll_errors import LOGIN_REFUSED
 from pint_live.saved_poll import save_poll
 from pint_live.ui import app, dialogs, theme
 from pint_live.ui.av import AvScope
@@ -76,6 +77,22 @@ class HostKeyFlowTests(WindowCase):
         self.assertEqual([switch.host for switch in self.window.space.results], approved)
         self.assertEqual(len(self.window.space.failed), 18)
         self.assertEqual(set(paramiko.HostKeys(str(self.file)).keys()), set(approved))
+
+    def test_an_approved_retry_that_fails_does_not_hide_what_was_read(self):
+        hosts = ["192.0.2.1", "192.0.2.2", "192.0.2.3"]
+        save_approved([self._review(host) for host in hosts[:2]])
+        self.network = {host: MadeUpSwitch(host) for host in hosts[:2]}
+        self.network[hosts[2]] = SessionError(LOGIN_REFUSED)
+        with patch.object(dialogs, "review_host_keys", side_effect=lambda _, pending: set(pending)), \
+                patch.object(self.window.toast, "say") as say:
+            self.start_poll(*hosts)
+            self.finish_poll()
+            say.assert_not_called()
+            self.assertIs(self.window._stack.currentWidget(), self.window.results)
+            self.assertEqual((len(self.window.space.results), len(self.window.space.failed)), (2, 1))
+            self.window.retry()         # This one is a poll of its own.
+            self.finish_poll()
+            self.assertIn("No switch could be read", say.call_args.args[0])
 
     def test_changed_keys_are_separate_and_return_cancels_by_default(self):
         first = paramiko.ECDSAKey.generate()

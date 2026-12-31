@@ -5,6 +5,7 @@ from datetime import datetime
 
 from netmiko.exceptions import ReadTimeout
 
+from pint_live.collectors.ruckus import read_optional
 from pint_live.core.polling import PollCancelled, collection_warnings
 from pint_live.parsers import power_cisco, power_hp, power_ruckus
 from pint_live.parsers.common import paged, read_refusal
@@ -38,12 +39,7 @@ def collect_power(vendor, connection, stop_requested, *, data=None) -> PowerData
             # One bounded read per command. A missing FastIron prompt must
             # not leave a partial table looking like a complete switch total.
             if driver is power_ruckus:
-                reply = connection.send_command_timing(
-                    command, last_read=3.0, read_timeout=30, strip_prompt=False)
-                prompt = re.escape(connection.base_prompt)
-                if not re.search(r"(?m)^[ \t]*" + prompt + r"[#>]\s*\Z", reply):
-                    raise ReadTimeout()
-                reply = connection.strip_prompt(reply)
+                reply = read_optional(connection, command)
             else:
                 reply = connection.send_command(command, read_timeout=30)
             if stop_requested():

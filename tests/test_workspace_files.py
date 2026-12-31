@@ -173,6 +173,17 @@ class WorkspaceFiles(unittest.TestCase):
             self.save()
         self.assertEqual(self.path.read_bytes(), _FAKE)
         self.assertEqual(self.path.stat().st_nlink, 2)
+        # The copy is complete. Only Live's own staging name was left behind.
+        self.assertEqual(read_workspace(self.path, _PASSWORD), {"targets": _TARGETS})
+        os.link(self.path, self.folder / "third.pintlive")
+        with self.assertRaises(WorkspaceError):
+            read_workspace(self.path, _PASSWORD)
+
+    def test_a_leftover_staging_name_must_be_the_same_file(self):
+        self.mock_codec()
+        self.path.write_bytes(_FAKE)
+        os.link(self.path, self.folder / "alias.pintlive")
+        (self.folder / (".pint-" + "0" * 32 + ".tmp")).write_bytes(_FAKE)
         with self.assertRaises(WorkspaceError):
             read_workspace(self.path, _PASSWORD)
 
@@ -247,7 +258,7 @@ class WorkspaceFiles(unittest.TestCase):
         for path in (self.path, alias):
             with self.assertRaises(WorkspaceError):
                 read_workspace(path, _PASSWORD)
-        with self.assertRaises(WorkspaceError):
+        with self.assertRaisesRegex(WorkspaceError, "link to another file. Choose a new filename"):
             ensure_plain_destination(alias)
 
     @unittest.skipIf(os.name == "nt", "Creating Windows symlinks can require privileges.")
@@ -269,6 +280,9 @@ class WorkspaceFiles(unittest.TestCase):
                     with self.assertRaises(WorkspaceError):
                         ensure_plain_destination(path)
             opened.assert_not_called()
+            for path in (alias, dangling):
+                with self.assertRaisesRegex(WorkspaceError, "link to another file. Choose a new filename"):
+                    ensure_plain_destination(path)
 
     def test_plain_exports_do_not_require_workspace_storage_support(self):
         from pint_live.output import pending_output

@@ -10,6 +10,9 @@ from pint_live.models import InterfaceEntry, LagEntry, ParsedSwitchData
 from pint_live.port_rows import vlan_labels
 
 
+_NATIVE_UNREAD = "Allowed VLAN, native setting unknown"
+
+
 @dataclass(frozen=True)
 class PortEvidence:
     membership: str
@@ -17,6 +20,11 @@ class PortEvidence:
     state: str
     detail: str
     warning: str = ""
+    no_native: bool = False     # Read in full, with no untagged VLAN on the port.
+
+
+def _incomplete(switch: ParsedSwitchData) -> bool:
+    return any(re.search(r"running.config|vlan|privilege", w, re.I) for w in switch.warnings)
 
 
 def _valid(vid: str, switch: ParsedSwitchData) -> bool:
@@ -76,19 +84,29 @@ def _membership(entry: InterfaceEntry | LagEntry, switch: ParsedSwitchData, vid:
             return "Unknown", native, "Native VLAN known, allowed list missing"
     if allowed:
         if ios and not native:
-            return "Unknown", "", "Allowed VLAN, native setting unknown"
+            return "Unknown", "", _NATIVE_UNREAD
         return "Tagged", native, ""
     if voice_match:
         return "Tagged", native, ""
-    if tags:
-        if any(re.search(r"running.config|vlan|privilege", w, re.I) for w in switch.warnings):
+    # An access port has only its own VLAN, and on IOS perhaps a voice VLAN.
+    voice_unread = isinstance(entry, InterfaceEntry) and voice is None and entry.port[:2].isalpha()
+    if tags or (native and not trunk and not voice_unread):
+        if _incomplete(switch):
             return "Unknown", native, "Incomplete VLAN evidence"
         return "Excluded", native, ""
     return "Unknown", native, "VLAN membership unknown"
 
 
+def _no_native(entry: InterfaceEntry | LagEntry, switch: ParsedSwitchData) -> bool:
+    """A complete configuration lists every untagged VLAN, so none listed means none."""
+    return not (entry.untagged_vlan or _valid(entry.pvid, switch) or _incomplete(switch))
+
+
 def _state(link: str, state: str, reported: str = "") -> str:
-    """Link up and IOS connected do not establish forwarding."""
+    """Link up and IOS connected do not establish forwarding.
+
+    Connected is all that Cisco and HP/Aruba polls can say. Live reads no spanning tree there.
+    """
     values = {value.casefold() for value in (link, state, reported)}
     down = values & {"down", "disabled", "disable", "err-dis", "err-disabled", "notconnect", "suspended"}
     blocked = values & {"block", "blocked", "blocking", "discard", "discarding", "blk"}
@@ -99,7 +117,9 @@ def _state(link: str, state: str, reported: str = "") -> str:
         return "Down"
     if blocked:
         return "Blocked"
-    return "Forwarding" if forward else "Unknown"
+    if forward:
+        return "Forwarding"
+    return "Connected" if "connected" in values else "Unknown"
 
 
 def _display(value: str) -> str:
@@ -139,14 +159,21 @@ def describe(end: End, vlan: str, port: str = "") -> PortEvidence:
                   f"{_description(entry)}")
         if warning:
             detail += "\n" + warning
-        return PortEvidence(membership, native, state, detail, warning)
+        return PortEvidence(membership, native, state, detail, warning, _no_native(entry, switch))
 
     # The inventory can derive the parent link from its members. Use the actual
     # LAG fields so an absent parent status stays unknown, even on reopened polls.
     warnings = []
     selected_member = selected.entry if selected and selected.member_of else None
-    own_vlan = selected_member is not None and not (lag.untagged_vlan or lag.tagged_vlans)
-    membership, native, warning = _membership(selected_member if own_vlan else lag, switch, vlan)
+    own_vlan = not (lag.untagged_vlan or lag.tagged_vlans)
+    vlans = lag
+    if own_vlan:
+        # Older FastIron has no row for the LAG. Use its members if they all agree.
+        entries = [r.entry for r in end.rows if r.member_of]
+        if len({(e.untagged_vlan, e.tagged_vlans, e.tag, e.pvid) for e in entries}) == 1:
+            vlans = entries[0]
+        vlans = selected_member or vlans
+    membership, native, warning = _membership(vlans, switch, vlan)
     if warning:
         warnings.append(warning)
     state = _state(lag.link, lag.state)
@@ -171,7 +198,7 @@ def describe(end: End, vlan: str, port: str = "") -> PortEvidence:
             continue
         if selected_member is member:
             lines.append(f"Selected member {name} · {_description(member)}")
-        if own_vlan or not (member.tagged_vlans or member.untagged_vlan):
+        if vlans is not lag or not (member.tagged_vlans or member.untagged_vlan):
             continue
         mode, access, issue = _membership(member, switch, vlan)
         if mode == "Conflict" or (mode != "Unknown" and membership not in ("Unknown", mode)):
@@ -181,10 +208,14 @@ def describe(end: End, vlan: str, port: str = "") -> PortEvidence:
             native = ""
             membership = "Conflict"
             warnings.append(f"Member {name} differs from parent native VLAN")
+        if issue == _NATIVE_UNREAD and native:
+            continue                            # IOS lists only what a member sets itself. The rest is the parent's.
         if issue and (mode == "Conflict" or member.tagged_vlans or not access):
             warnings.append(f"{name} · {issue}")
     if members:
         lines.append("Members (link/state) " + ", ".join(members))
+    if vlans is not lag and not selected_member:
+        lines.append(f"VLANs reported by all members · {_description(vlans)}")
 
     if selected_member:
         if state in ("Down", "Blocked", "Conflict"):
@@ -194,9 +225,9 @@ def describe(end: End, vlan: str, port: str = "") -> PortEvidence:
             lines.append(f"VLAN evidence from parent {source}")
     elif states:
         known = set(states.values())
-        if known == {"Forwarding"} and state == "Unknown" and not warnings:
-            state = "Forwarding"
-            lines.append("Forwarding reported by all members")
+        if known in ({"Forwarding"}, {"Connected"}) and state == "Unknown" and not warnings:
+            state, = known
+            lines.append(f"{state} reported by all members")
         elif known <= {"Down", "Blocked"}:
             state = "Conflict" if state == "Forwarding" else ("Blocked" if "Blocked" in known else "Down")
     for status in ("Blocked", "Down", "Unknown", "Conflict"):
@@ -206,4 +237,4 @@ def describe(end: End, vlan: str, port: str = "") -> PortEvidence:
     warning = " · ".join(warnings)
     if warning:
         lines.append(warning)
-    return PortEvidence(membership, native, state, "\n".join(lines), warning)
+    return PortEvidence(membership, native, state, "\n".join(lines), warning, _no_native(vlans, switch))

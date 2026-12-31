@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from netmiko import ConnectHandler, NetmikoAuthenticationException, NetmikoTimeoutException
-from netmiko.exceptions import ReadTimeout
-from paramiko.ssh_exception import IncompatiblePeer, NoValidConnectionsError
+from netmiko.exceptions import ReadException, ReadTimeout, WriteException
+from paramiko.ssh_exception import IncompatiblePeer, NoValidConnectionsError, SSHException
 
 from pint_live import poll_errors as reasons
 from pint_live.core.enable import EnableError, open_with_enable
@@ -65,6 +65,10 @@ def _failure_message(device_type: str, exc: Exception) -> str:
         return reasons.CLOSED
     if detail == "No existing session":
         return reasons.BUSY
+    # Netmiko wraps every SSH failure up to the login. The rest come from a session that had opened.
+    if cause is exc and (isinstance(exc, (ReadException, WriteException, SSHException))
+                         or detail == "Socket is closed"):
+        return reasons.DROPPED
     return reasons.CONNECT_FAILED
 
 

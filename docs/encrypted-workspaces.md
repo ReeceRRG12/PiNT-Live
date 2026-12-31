@@ -1,10 +1,10 @@
 # Encrypted workspaces
 
-**Available from PiNT Live v2.2.0.** Earlier versions cannot open encrypted workspaces.
+**Available from PiNT Live v2.2.0.** Earlier versions cannot open encrypted workspaces. Open a copy in the version that saved it or a newer one. v2.2.0 can refuse copies saved by v2.2.1.
 
 ## Save a copy
 
-1. Choose **Workspace → Save encrypted copy**. A historical poll is selected by default when results exist. To include the current switch list, check every host and vendor first. The poll and list can belong to different sites. You can save either section or both.
+1. Choose **Workspace → Save encrypted copy**. A historical poll is selected by default when results exist. To include the current switch list, check every host and vendor first. The list starts selected if the open workspace already holds one. The poll and list can belong to different sites. You can save either section or both.
 2. Enter and confirm a unique passphrase of at least 16 characters and at most 1,024 UTF-8 bytes. Case, spaces and Unicode spelling matter. Use a password manager and keep the passphrase separate from the file. **There is no reset or recovery key.**
 3. Pick a new, neutral filename ending in `.pintlive` in a private local folder. PiNT Live checks the encrypted bytes and authenticates them before creating the final name. Keep a separate backup and test that you can open it.
 
@@ -32,6 +32,6 @@ While **Workspace open** is shown, **Save** creates another encrypted copy. **Lo
 
 The v1 envelope uses the `cryptography` library with Argon2id (64 MiB, three passes, four lanes) and AES-256-GCM. Each copy has a new 16-byte salt and 12-byte nonce. The header is authenticated. Authentication failure gives the same message for a wrong passphrase and damaged ciphertext. Check the exact passphrase or try a known-good backup. Opening an authentic copy cannot identify the author or tell you whether it is the latest version.
 
-The encrypted payload is limited to 16 MiB, with at most 4,096 targets. Choose a trusted local folder that supports hard links, with local NTFS required on Windows. Existing names, links and unsupported destinations are refused. Do not use a shared folder that others can modify. The app stages ciphertext only. There is no autosave or automatic recovery. If the outcome is uncertain after a storage error, keep the last good copy and verify the new file before relying on it. An interrupted save can leave a temporary encrypted file or two names for the same file. A second hard link is not an independent backup.
+The encrypted payload is limited to 16 MiB, with at most 4,096 targets. Choose a trusted local folder that supports hard links, with local NTFS required on Windows. Existing names, links and unsupported destinations are refused. Do not use a shared folder that others can modify. The app stages ciphertext only. There is no autosave or automatic recovery. If the outcome is uncertain after a storage error, keep the last good copy and verify the new file before relying on it. An interrupted save can leave a temporary encrypted file or two names for the same file. The saved copy still opens, and you can then delete the leftover `.pint-….tmp` file. A second hard link is not an independent backup.
 
 [Synthetic package trials](https://github.com/ReeceRRG12/PiNT-Live/actions/runs/52856539510) checked all six platform directions and the permissions of newly created files. Physical devices, real customer files and power loss remain unverified.

@@ -15,6 +15,12 @@ class EnableError(Exception):
 # The drivers' default password patterns also match '% No password set'.
 # Never send a secret into the shell in response to that message.
 _PASSWORD = r"\bpassword[ \t]*:"
+# FastIron goes straight to # when the switch has no enable password.
+_NO_PASSWORD = r"No password has been assigned[^\n]*\n(?:.*\n)?.*#\s*\Z"
+
+
+class _Privileged(Exception):
+    """In enable mode already, without a password."""
 
 
 def _enable_once(connection, enable, vendor: str, secret: str) -> str:
@@ -39,6 +45,9 @@ def _enable_once(connection, enable, vendor: str, secret: str) -> str:
             if challenged:
                 raise ValueError("Repeated password prompt")
             challenged = True
+        elif vendor == "ruckus_fastiron" and re.search(_NO_PASSWORD, reply, re.I):
+            # The driver would type the enable password as a command here.
+            raise _Privileged
         elif vendor == "ruckus_fastiron" and "ssword" in reply.lower():
             # Netmiko 4.8 FastIron checks for 'ssword' even on return to the
             # prompt and retries 'Error: Incorrect password' up to three times.
@@ -50,6 +59,8 @@ def _enable_once(connection, enable, vendor: str, secret: str) -> str:
     connection.normalize_cmd = normalize_command
     try:
         return enable(check_state=False, pattern=pattern)
+    except _Privileged:
+        return ""
     except (ValueError, NetmikoBaseException, SSHException, OSError, EOFError):
         # At a repeated password prompt the driver times out. Do not
         # submit 'exit' or 'logout' as another password on disconnect.

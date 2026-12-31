@@ -5,6 +5,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from pint_live.av.cisco_ios import parse as parse_av
 from pint_live.collectors import cisco_ios as cisco_raw, hp_aruba as hp_raw
 from pint_live.compare import (
     COMPARED, ONLY_AFTER, ONLY_BEFORE, UNKNOWN, compare_polls,
@@ -57,6 +58,20 @@ def _changes(result):
 
 
 class PortChangeTests(unittest.TestCase):
+    def test_an_older_poll_with_a_described_port_is_not_a_neighbour_change(self):
+        def polls(old, new, version):
+            before, after = _poll(_switch(ports=[_port()])), _poll(_switch(ports=[_port()]))
+            before.app_version, after.app_version = version, "2.2.1"
+            for poll, port in ((before, old), (after, new)):
+                poll.switches[0].neighbors = [NeighborEntry("LLDP", "1/1/1", "CORE", "192.0.2.9", port)]
+            return compare_polls(before, after).switches[0]
+        # Before v1.6.0 this field held the neighbour's port description.
+        for old in ("GigabitEthernet1/0/1", "Uplink to ICX"):
+            self.assertEqual(polls(old, "Gi1/0/1", "1.5.0").changed, [])
+        self.assertEqual(polls("GigabitEthernet1/0/1", "Gi1/0/1", "2.0.0").changed, [])
+        self.assertEqual(_changes(polls("Gi1/0/1", "Gi1/0/2", "2.0.0")),
+                         [("1/1/1", "Neighbour", "CORE Gi1/0/1 (192.0.2.9)", "CORE Gi1/0/2 (192.0.2.9)")])
+
     def test_voice_vlan_compares_settings_by_id_and_skips_unknowns(self):
         def read(voice):
             return _switch(ports=[_port("Gi1", voice_vlan=voice)])
@@ -364,6 +379,60 @@ class UnknownTests(unittest.TestCase):
                                  ("suspended", ("Link", "Up", "Down"))):
             with self.subTest(status=status):
                 self.assertEqual(_changes(_compare(read("connected"), read(status))), [("Gi1/0/2", *expected)])
+
+    def test_a_lost_cisco_member_has_not_left_its_bundle(self):
+        own = " switchport trunk allowed vlan 10,20\n switchport mode trunk\n"
+        config = f"interface Port-channel1\n{own}!\n" + "".join(
+            f"interface GigabitEthernet1/0/{n}\n{own} channel-group 1 mode active\n!\n" for n in (1, 2)) + "end"
+
+        def read(flag, status, privilege=15):
+            switch = cisco_ios.parse(cisco_raw.RawSwitchData(
+                "192.0.2.1", privilege_output=f"Current privilege level is {privilege}", running_config_output=config,
+                interfaces_output=f"Gi1/0/1 connected trunk full 1000\nGi1/0/2 {status} full 1000\nPo1 connected trunk full 1000\n"))
+            switch.av = parse_av(switch, config, {"show etherchannel summary": f"1 Po1(SU) LACP Gi1/0/1(P) Gi1/0/2({flag})"})
+            return switch
+
+        def older(switch, version="2.2.0"):
+            """The same reading as v2.2.0 saved it, without the lost member or its trunk mode."""
+            port, lag = switch.interfaces[1], switch.lags[0]
+            if port.link != "Up":
+                port.tag, port.pvid, port.untagged_vlan, port.tagged_vlans = "No", "1", "1", ""
+                lag.members.remove(port.port)
+                lag.member_states.pop(port.port)
+            poll = _poll(switch)
+            poll.app_version = version
+            return poll
+
+        whole, lost = ("P", "connected trunk"), ("D", "notconnect 1")
+        link = [("Gi1/0/2", "Link", "Up", "Down")]
+        result = _compare(read(*whole), read(*lost))
+        self.assertEqual((_changes(result), result.port_count), (link, 2))
+        for before, after, expected in (
+            (older(read(*whole)), _poll(read(*lost), at=AFTER), link),
+            (older(read(*whole)), older(read(*lost)), link),
+            (older(read(*lost)), _poll(read(*lost), at=AFTER), []),
+        ):
+            after.switches[0].polled_at = AFTER
+            with self.subTest(before=before.app_version, after=after.app_version):
+                self.assertEqual(_changes(compare_polls(before, after).switches[0]), expected)
+        # A port running on its own is up, but the bundle has lost it.
+        self.assertEqual(_changes(_compare(read(*whole), read("I", "connected trunk"))),
+                         [("Gi1/0/2", "LAG", "LAG 1", "—")])
+        # The setting is out of reach at a lower privilege level.
+        hidden = read(*lost, privilege=5)
+        hidden.interfaces[1].tag, hidden.interfaces[1].pvid, hidden.interfaces[1].untagged_vlan = "No", "1", "1"
+        hidden.interfaces[1].tagged_vlans = ""
+        self.assertEqual(_changes(_compare(read(*whole), hidden)), link)
+
+    def test_a_port_channel_is_not_counted_as_a_port(self):
+        def read(status):
+            return cisco_ios.parse(cisco_raw.RawSwitchData(
+                "192.0.2.1", running_config_output="end\n",
+                interfaces_output=f"Gi1/0/1 {status} 10 full 1000\nPo1 {status} 10 full 1000\n"))
+
+        result = _compare(read("connected"), read("notconnect"))
+        self.assertEqual(result.port_count, 1)
+        self.assertEqual([(port.port, port.is_lag) for port in result.changed], [("Gi1/0/1", False), ("Po1", True)])
 
     def test_hp_trunk_membership_needs_evidence_when_configuration_was_refused(self):
         def read(config, suffix=""):

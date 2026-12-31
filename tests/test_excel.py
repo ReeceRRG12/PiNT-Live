@@ -9,9 +9,14 @@ from unittest.mock import patch
 from openpyxl import load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
+from pint_live import poll_errors
 from pint_live.arp import ArpEntry, ArpTable
 from pint_live.exporters.excel import export
-from pint_live.models import InterfaceEntry, LagEntry, MacEntry, NeighborEntry, ParsedSwitchData
+from pint_live.fibre import FibreSample
+from pint_live.models import (
+    InterfaceEntry, LagEntry, MacEntry, NeighborEntry, ParsedSwitchData, Poll, UnpolledSwitch,
+)
+from pint_live.poe import PowerSample
 
 
 def _interface(**overrides) -> InterfaceEntry:
@@ -30,6 +35,43 @@ def _linked_sheet(workbook, cell):
 
 
 class ExcelExportTests(unittest.TestCase):
+    def test_summary_names_unfinished_optional_reads_and_failed_switches(self):
+        stamp = "2026-12-31T09:00:00+00:00"
+        switches = [ParsedSwitchData(f"192.0.2.{n}", interfaces=[_interface()]) for n in range(1, 6)]
+        fine, power, optics, skipped, warned = switches
+        power.power.samples = [PowerSample("show inline power", stamp, "Timed out")]
+        optics.fibre.samples = [FibreSample("show optic", stamp, "Access refused")]
+        skipped.fibre.samples = [FibreSample("Fibre health", stamp, "Skipped after incomplete PoE read")]
+        warned.warnings = ["show mac-address was refused"]
+        warned.power.samples = [PowerSample("show inline power", stamp, "Read")]
+        poll = Poll(switches, [UnpolledSwitch("=192.0.2.256", poll_errors.NAME_UNKNOWN)])
+        with tempfile.TemporaryDirectory() as folder:
+            workbook = load_workbook(export(poll, Path(folder) / "book.xlsx"))
+        rows = list(workbook["Summary"].iter_rows(min_row=2, values_only=True))
+        self.assertEqual([row[11] for row in rows], [
+            None, "Incomplete: PoE: show inline power (Timed out)", "Incomplete: Fibre health: show optic (Access refused)",
+            "Incomplete: Fibre health: Skipped after incomplete PoE read",
+            "Incomplete: show mac-address was refused; PoE: some readings are missing",
+            f"Not polled: {poll_errors.NAME_UNKNOWN}"])
+        self.assertEqual(rows[-1][:11], ("=192.0.2.256", "=192.0.2.256", *[None] * 9))
+        self.assertEqual(workbook["Summary"].cell(7, 1).data_type, "s")
+
+    def test_totals_leave_out_port_channels_and_lost_members_are_shown(self):
+        """An ordinary Cisco poll lists its port-channels among the ports."""
+        one, two = "Gi1/0/1", "Gi1/0/2"
+        ports = [_interface(port=one), _interface(port=two, link="Down"), _interface(port="Po1")]
+        lags = [LagEntry(str(number), interface=f"Po{number}", members=members, member_states={one: "Up"} | second)
+                for number, (members, second) in enumerate((
+                    ([one, two], {two: "Up"}), ([one, two], {two: "Down"}), ([one], {two: "Standalone"}), ([one], {}),
+                ), start=1)]
+        with tempfile.TemporaryDirectory() as folder:
+            workbook = load_workbook(export([ParsedSwitchData("192.0.2.1", interfaces=ports, lags=lags)],
+                                            Path(folder) / "book.xlsx"))
+        self.assertEqual([cell.value for cell in workbook["Summary"][2]][4:8], [2, 1, 1, 0])
+        self.assertEqual([(row[7], row[8]) for row in workbook["192.0.2.1 LAGs"].iter_rows(min_row=3, values_only=True)], [
+            ("Gi1/0/1, Gi1/0/2", "2/2"), ("Gi1/0/1, Gi1/0/2", "1/2"),
+            ("Gi1/0/1, Gi1/0/2 (Standalone)", "1/2"), ("Gi1/0/1", "1/1")])
+
     def test_sheet_names_are_valid_unique_and_navigation_resolves(self):
         names = [
             "Summary", "summary", "Site:West/[]?*\\", "'quoted'", "O'Brien",
@@ -299,6 +341,29 @@ class ExcelExportTests(unittest.TestCase):
                     self.assertEqual(
                         column("IP address"), [f"ip-{mac}" if mac in hosts else "" for mac in macs],
                     )
+
+    def test_a_long_vlan_list_continues_on_more_rows_without_losing_one(self):
+        """Excel holds 32,767 characters in a cell, and openpyxl cuts the rest without a word."""
+        vlans = [f"{n} (BUILDING-{n:04}-FLOOR-1-AV-CONTROL)" for n in range(100, 1300)]
+        text = ", ".join(vlans)
+        self.assertGreater(len(text), 32_767)
+        switch = ParsedSwitchData(
+            "192.0.2.10", "CORE", interfaces=[_interface(port="1/1/1", tagged_vlans=text), _interface(port="1/1/2")],
+            mac_table=[MacEntry("0200.0000.0001", "1/1/1", "100", "Dynamic")],
+            lags=[LagEntry("1", "UPLINK", members=["1/1/1"], interface="lg1", tagged_vlans=text)])
+        with tempfile.TemporaryDirectory() as folder:
+            workbook = load_workbook(export([switch], Path(folder) / "book.xlsx"))
+        for title, header, key, name in (("CORE", 4, "Interface", "1/1/1"), ("CORE", 4, "Interface", "lg1"),
+                                         ("CORE LAGs", 2, "LAG ID", "1")):
+            with self.subTest(title=title, name=name):
+                heads, *rows = workbook[title].iter_rows(min_row=header, values_only=True)
+                rows = [dict(zip(heads, row)) for row in rows]
+                own = [row for row in rows if row[key] == name]
+                self.assertEqual(len(own), 2)
+                self.assertEqual([v for row in own for v in row["Tagged VLANs"].split(", ")], vlans)
+        rows = [row for row in workbook["CORE"].iter_rows(min_row=5, values_only=True) if row[0] == "1/1/1"]
+        self.assertEqual([row[7] for row in rows], ["0200.0000.0001", None])    # One MAC, listed once.
+        self.assertEqual(sum(row[0] == "1/1/2" for row in workbook["CORE"].iter_rows(values_only=True)), 1)
 
     def test_long_output_does_not_rescan_the_sheet_for_every_line(self):
         # ``max_row`` reads every cell, which made large exports take half a minute.

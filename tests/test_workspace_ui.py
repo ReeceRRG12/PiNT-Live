@@ -415,6 +415,22 @@ class WorkspaceWindow(WindowCase):
         self.assertIs(self.w.space, initial)
         self.assertEqual(initial.switches[0].host, "left.example.invalid")
 
+    def test_a_new_copy_keeps_the_open_list_and_says_when_it_is_left_out(self):
+        self.polled(parsed())
+        self.w.space.switches = [Switch(**row) for row in TARGETS]
+        self.choose_file(self.path)
+        with patch.object(forms, "ask_save", return_value=(True, True, PHRASE, PHRASE)) as prompt:
+            self.ctrl.save()
+            self.assertFalse(prompt.call_args.kwargs["include_targets"])
+            first = self.files.return_value.selectFile.call_args.args[0]
+            self.assertRegex(first, r"^pint_live_workspace_\d{8}_\d{6}\.pintlive$")
+            self.assertNotIn("left out", self.w.toast._text.text())
+            self.choose_file(self.folder / "two.pintlive")
+            prompt.return_value = (True, False, PHRASE, PHRASE)
+            self.ctrl.save()
+            self.assertTrue(prompt.call_args.kwargs["include_targets"])
+        self.assertIn("The switch list was left out.", self.w.toast._text.text())
+
     def test_save_before_lock_must_cover_all_pending_changes(self):
         self.polled(parsed())
         self.ctrl.protected = True

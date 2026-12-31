@@ -10,6 +10,7 @@ from pint_live.core.polling import PollCancelled
 
 _PAUSE_LIMIT = 30       # seconds of silence allowed part-way through a command
 _READ_LIMIT = 120       # seconds allowed for one command
+_OPTIONAL_LIMIT = 30    # and for one PoE or optic command
 
 
 @dataclass
@@ -24,13 +25,13 @@ class RawSwitchData:
     running_config_output: str = ""
 
 
-def _read_to_prompt(connection, output: str, stop_requested) -> tuple[str, bool]:
+def _read_to_prompt(connection, output: str, stop_requested, limit=_READ_LIMIT) -> tuple[str, bool]:
     """Read on until the output ends with the prompt, and say whether it did."""
     prompt = re.compile(r"(?m)^[ \t]*" + re.escape(connection.base_prompt) + r"[#>]\s*\Z")
     started = heard = time.monotonic()
     while not prompt.search(output):
         now = time.monotonic()
-        if now - heard > _PAUSE_LIMIT or now - started > _READ_LIMIT:
+        if now - heard > _PAUSE_LIMIT or now - started > limit:
             return output, False
         if stop_requested():
             raise PollCancelled()
@@ -40,6 +41,38 @@ def _read_to_prompt(connection, output: str, stop_requested) -> tuple[str, bool]
             output += more
             heard = time.monotonic()
     return output, True
+
+
+def read_optional(connection, command: str) -> str:
+    """One bounded read. Without its final prompt a reply may be only part of a table."""
+    started = time.monotonic()
+    reply = connection.send_command_timing(
+        command, last_read=3.0, read_timeout=_OPTIONAL_LIMIT, strip_prompt=False)
+    reply, finished = _read_to_prompt(
+        connection, reply, lambda: False, _OPTIONAL_LIMIT - (time.monotonic() - started))
+    if not finished:
+        raise ReadTimeout()
+    return connection.strip_prompt(reply)
+
+
+def read_short(connection, command: str, limit: float) -> str:
+    """Read one short reply. A timed watch of several ports cannot spare three quiet seconds each.
+
+    The answer lies between the command's own echo and the next prompt. Anything
+    before that is left over from logging in.
+    """
+    deadline = time.monotonic() + limit
+    reply = connection.send_command_timing(
+        command, last_read=0.5, read_timeout=limit, strip_prompt=False, strip_command=False)
+    while True:
+        _, echo, rest = reply.rpartition(command)
+        answer, _, prompt = rest.rstrip().rpartition("\n")
+        if echo and answer.strip() and prompt.endswith(("#", ">")):
+            return answer
+        if time.monotonic() >= deadline:
+            raise ReadTimeout()
+        time.sleep(0.1)
+        reply += connection.read_channel()
 
 
 def collect(connection, host: str, stop_requested=lambda: False) -> RawSwitchData:

@@ -75,6 +75,15 @@ class MapIntegrityTests(unittest.TestCase):
         self.assertTrue(self.core.neighbors[-1].issue)
         self._first_unpaired()
 
+    def test_every_version_that_could_substitute_a_description_is_marked(self):
+        self._rename("1/1/20")
+        for version, status in (("0.9.0", True), ("0.9.4", True), ("1.0.0", True), ("1.5.0", True),
+                                ("1.6.0", False), ("2.2.1", False), ("10.5.0", False)):
+            with self.subTest(version=version):
+                self.poll.app_version = version
+                found = [l.status for l in build_map(self.poll).links]
+                self.assertEqual("Unverified legacy port source" in found, status)
+
     def test_ios_truncated_claim_blocks_only_its_physical_socket(self):
         for cdp, partial in ((False, "Local Intf: Te1/1/1"), (True, "Device ID: Other\nInterface: Te1/1/1,")):
             with self.subTest(cdp=cdp):

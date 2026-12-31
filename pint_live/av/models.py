@@ -2,13 +2,15 @@
 
 from dataclasses import dataclass, field
 
+THIS_SWITCH = "This switch"      # won the election, with no address shown for the VLAN
+
 
 @dataclass
 class Igmp:
     snooping: str = ""           # configured "Enabled" / "Disabled"
     observed: str = ""           # operational "Enabled" / "Disabled"
     querier: str = ""            # configured, including address if known
-    active: str = ""             # observed IPv4 or "None" only for explicit absence
+    active: str = ""             # observed IPv4, THIS_SWITCH, or "None" only for explicit absence
     interval: str = ""           # configured query interval
     observed_interval: str = ""
     routers: str = ""            # configured router ports

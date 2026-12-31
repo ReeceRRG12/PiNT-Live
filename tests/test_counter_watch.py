@@ -85,6 +85,37 @@ class CounterWatchTests(unittest.TestCase):
                 self.assertNotIn("private-login", repr(channel.send.call_args_list))
                 connection.disconnect.assert_called_once()
 
+    def test_ruckus_is_read_to_its_prompt_without_waiting_for_a_learned_one(self):
+        """FastIron can leave a late prompt from logging in, and can pause within a reply."""
+        port = _SAMPLE.replace("GigabitEthernet1/0/1", "GigabitEthernet1/1/1").replace(" (connected)", "")
+        command = "show interfaces ethernet 1/1/1"
+        for first, later in (
+            (f"{command}\n{port}\nSSH@EDGE#", []),
+            (f"Disable page display mode\nSSH@EDGE#{command}\n{port}\nSSH@EDGE#", []),
+            ("Disable page display mode\nSSH@EDGE#", [f"{command}\r\n", f"{port[:70]}", f"{port[70:]}\r\nSSH@EDGE#"]),
+        ):
+            with self.subTest(first=first), patch.object(watch, "open_session") as connect, \
+                    patch("pint_live.collectors.ruckus.time.sleep"):
+                connection = connect.return_value
+                connection.send_command_timing.return_value = first
+                connection.read_channel.side_effect = later
+                channel = Mock()
+                channel.recv.side_effect = ["1/1/1", EOFError()]
+                watch._worker(channel, _target(), "ruckus_fastiron")
+                sample = channel.send.call_args.args[0]
+                self.assertEqual((sample.status, sample.crc), ("ok", 8))
+                connection.send_command.assert_not_called()
+
+    def test_a_ruckus_reply_that_never_ends_is_a_failed_read(self):
+        with patch.object(watch, "open_session") as connect, patch("pint_live.collectors.ruckus.time") as clock:
+            clock.monotonic.side_effect = [0, 1, 6]
+            connect.return_value.send_command_timing.return_value = f"show interfaces ethernet 1/1/1\n{_SAMPLE}"
+            connect.return_value.read_channel.return_value = ""
+            channel = Mock()
+            channel.recv.side_effect = ["1/1/1", EOFError()]
+            watch._worker(channel, _target(), "ruckus_fastiron")
+        self.assertEqual(channel.send.call_args.args[0].status, "error")
+
     def test_untrusted_key_and_login_fail_closed_once(self):
         for exc, label in [(HostKeyError("private-login"), "host key"),
                            (watch.EnableError("private-enable"), "enable"),

@@ -81,16 +81,19 @@ def _payload(data):
 
 
 def _pack(poll, targets):
+    message = "Unsupported or invalid workspace content."
     try:
         payload = wire.encode({"schema": 1, "writer": schema.__version__,
                                "poll": poll, "targets": targets})
+    except wire.TooLarge:
+        message = f"Too large for an encrypted copy. The limit is {wire.MAX_BYTES // 2**20} MiB."
     except (TypeError, ValueError, RuntimeError, OverflowError):
         pass
     else:
         # Validate the exact detached bytes, never a mutable source after checking.
         _payload(payload)
         return payload
-    raise InvalidData("Unsupported or invalid workspace content.")
+    raise InvalidData(message)
 
 
 def seal(passphrase, confirmation, *, poll=None, targets=None):

@@ -22,7 +22,7 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 - **Mixed-vendor polling in one run** — each switch can be set to **Ruckus**, **Cisco IOS / IOS-XE**, or **HP/Aruba ProCurve** independently, with the correct command set used for each
 - **Shared and individual logins** include an optional enable password. Set overrides for a single switch or several at once.
 - **Resilient polling** keeps successful results and retries an ordinary read timeout once. A refused enable password is never retried automatically.
-- **Collection notes** flag detected refusals, incomplete replies and limited Cisco privileges in Results and on the Excel Summary.
+- **Collection notes** flag detected refusals, incomplete replies and limited Cisco privileges in Results and on the Excel Summary. The Summary also lists unfinished PoE and optic reads and any switch that failed to poll.
 - **Live progress**: watch each switch connect, be read and finish, with the reason beside any that fail
 - **Everything about a port in one place**: select it to see its VLANs, LAG, neighbour and every device on it
 - **[Find a device](#find-a-device)** traces MAC, IP and hostname evidence offline.
@@ -49,21 +49,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v2.2.0 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.0). No Python installation needed.
+[**Download PiNT Live v2.2.1 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.1). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v2.2.0-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v2.2.0-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v2.2.0-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v2.2.1-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v2.2.1-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-v2.2.1-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
 These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. Live-switch and real Windows DHCP export validation remain outstanding.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v2.2.0 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v2.2.1 manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -109,7 +109,7 @@ The launch and appearance preferences are stored separately in `%APPDATA%\PiNT L
 
 Open **Map** after polling or opening a saved poll. Drag to pan, scroll or use **+** and **−** to zoom, and choose **Fit** to bring every switch back into view. Search by switch, address, port or protocol. Select a line or switch, or use the arrow keys in **Links and switches**. Press Return to move into the port details. Expand a bundle with the right arrow, then choose **Show in Results** or press Return on a port. This clears Results filters and opens the correct switch.
 
-- A solid line means both ends reported the same port pair through eligible LLDP or CDP reports. A dashed line means one-sided or partial evidence. Expand **neighbour reports** to see who reported what.
+- A solid line means both ends reported the same port pair through eligible LLDP or CDP reports. A dashed line means one-sided or partial evidence. If the poll includes a Ruckus switch, a pair seen only over CDP is dashed too, because Ruckus switches can pass CDP through. Expand **neighbour reports** to see who reported what.
 - Search **FDP** for mixed FastIron reports or **LLDP-MED** for advertised voice and power evidence. These readings alone cannot confirm a switch link. See [neighbour evidence and coverage limits](docs/discovery.md).
 - Members of the same pair of bundles share a line. Separate parallel links stay separate. A member's state comes from the saved interface or membership record. A reported bundle alone cannot confirm a physical pairing.
 - A switch that did not answer remains unknown. Missing peers, ambiguous names and unmatched ports stay in the list without a guessed connection. A missing reply cannot tell you whether a cable is present.
@@ -135,8 +135,8 @@ Open **Map → Trace a VLAN**. Choose **From** and **To** by searching the loade
 
 Read from **Start** (the selected ingress) to **End** (the selected egress). Each numbered hop shows the outgoing port on one switch and the incoming port on the next. Select a row for both sets of readings. **Show outgoing** and **Show incoming** return to the exact map locations. Choose **Show in Results** there to see the inventory. Reopen the trace to inspect the other end. Opening a different poll clears the selection.
 
-- **Last verified hop** marks the end of the continuous evidence from the start. Live checks reciprocal reports, tagged or untagged membership, the native VLAN on each side and explicit forwarding state. A link that is merely up or connected leaves forwarding unknown. A raw PVID remains visible even when an untagged assignment cannot be established.
-- **First issue** identifies the first supported inconsistency on the selected route. Check both ends before changing a trunk. A native mismatch can coexist with matching tags for the requested VLAN. A blocked member is shown separately from the state of the whole bundle. Parent readings are labelled.
+- **Last verified hop** marks the end of the continuous evidence from the start. Live checks reciprocal reports, tagged or untagged membership, the native VLAN on each side and the forwarding state. Cisco and HP/Aruba polls say that a port is connected but not whether spanning tree forwards on it, so those hops read **Evidence agrees · forwarding not read**. A link that is merely up leaves forwarding unknown. A raw PVID remains visible even when an untagged assignment cannot be established.
+- **First issue** identifies the first supported inconsistency on the selected route. Check both ends before changing a trunk. A native mismatch can coexist with matching tags for the requested VLAN. If the VLAN is missing at one end as well, both are named. A blocked member is shown separately from the state of the whole bundle. Parent readings are labelled.
 - **Previous** and **Next** compare alternative routes or separate gaps. One-sided reports leave a gap. Ambiguous links and a switch that did not answer cannot join two paths. The search considers up to 12 routes, 16 links per route, 1,024 visits and 4,096 link inspections. It flags loops and limits. Agreement in a snapshot cannot establish packet delivery.
 
 Generate six synthetic examples with `.venv/bin/python -m scripts.vlan_example .local/vlan-180`. Open a JSON file, choose **Stage Gi1/0/1** to **Hall Gi1/0/8**, and trace **20**.
@@ -222,7 +222,7 @@ Choose **Compare → AV comparison** when either poll contains AV evidence. The 
 - **Configuration** compares IGMP settings and QoS policies at the same scope. A global setting, a bundle and a physical member can each have their own policy. Look at the parent shown in the detail before interpreting a member override.
 - **Observed** compares operational readings such as the elected querier and router ports. A configured querier address cannot establish who won an election.
 - **Membership** compares group snapshots on the same switch and VLAN. A port listed only in the earlier poll may have aged out. Check the source and receivers before drawing conclusions about delivery.
-- **Coverage** explains unread switches, missing settings, incompatible scopes and incomplete group reports. These notes can appear even for two identical files and do not count as changes. An ordinary poll has no AV readings.
+- **Coverage** explains unread switches, settings that could not be read, incompatible scopes and incomplete group reports. These notes can appear even for two identical files and do not count as changes. If both configurations were read in full, a DSCP trust, QoS policy or querier setting that has gone counts as a change. An ordinary poll has no AV readings.
 
 For a [synthetic walkthrough](docs/av.md#compare-two-av-polls), run `.venv/bin/python -m scripts.av_compare_example .local/av-200`. Open `after.json`, compare with `before.json` and look for CORE’s VLAN 20 snooping change. Then open `members-after.json` and compare with `members-before.json`. Hall lists Gi1/0/9 only in the earlier snapshot of 239.20.0.1 on VLAN 20.
 
@@ -329,7 +329,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v2.2.0 is stable.** Save polls and reviewed switch lists in encrypted workspaces. See the [release notes](RELEASE_NOTES.md).
+**v2.2.1 is stable.** It restores links between Ruckus switches, lets more polls be saved in encrypted workspaces and fixes other faults found in a full review. See the [release notes](RELEASE_NOTES.md).
 
 Ruckus enable, HP/Aruba Operator and restricted Cisco logins still need field checks.
 

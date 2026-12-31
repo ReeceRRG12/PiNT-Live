@@ -29,7 +29,7 @@ class FindDevice(Form):
                             Column("MAC", 135, 158), Column("Address data", 140, 200, drop=2),
                             Column("Polled at", 160, 215, drop=1)], _cells, "Device sightings")
         self.table.set_compact(True)
-        area = QWidget()
+        self.area = QWidget()
         missing = ", ".join(s.host for s in space.unpolled[:3])
         if len(space.unpolled) > 3:
             missing += f" and {len(space.unpolled) - 3} more"
@@ -44,13 +44,18 @@ class FindDevice(Form):
         layout = column(row(self.search, self.imports, self.port, self.map), Label(note, wrap=True),
                         self.summary, self.table, rule(), detail_area, spacing=10)
         layout.setStretch(3, 1)
-        area.setLayout(layout)
-        area.setFixedHeight(min(600, window.height() - 180))
-        super().__init__(window, "Find a device", "", area, width=min(1240, window.width() - 48),
+        self.area.setLayout(layout)
+        self.area.setFixedHeight(min(600, window.height() - 180))
+        super().__init__(window, "Find a device", "", self.area, width=min(1240, window.width() - 48),
                          action="Done", cancel="")
         self.search.textChanged.connect(self.refresh)
         self.table.picked.connect(self.inspect)
         self.refresh()
+
+    def resizeEvent(self, event):
+        self.panel.setFixedWidth(min(1240, self.width() - 48))
+        self.area.setFixedHeight(min(600, self.height() - 180))
+        super().resizeEvent(event)
 
     def keyPressEvent(self, event):
         if self.search.hasFocus() and event.key() in (Qt.Key_Return, Qt.Key_Enter):

@@ -16,7 +16,7 @@ from pint_live.fibre_report import fibre_rows
 from pint_live.port_history import readings
 from pint_live.suspect import assess_ports
 from pint_live.av.report import FAULT, OBS, UNKNOWN, analyse
-from pint_live.models import MacEntry, ParsedSwitchData, Poll
+from pint_live.models import MacEntry, ParsedSwitchData, Poll, UnpolledSwitch
 from pint_live.output import pending_output
 from pint_live.poe import PowerPool, headroom
 from pint_live.port_rows import DISABLED, DOWN, UNKNOWN_LINK, UP, link_state
@@ -231,7 +231,11 @@ def _write_interfaces_sheet(
         # A busy uplink can hold more MACs than one cell allows. Continue on
         # further rows for the same port rather than losing the remainder.
         # Keep the new columns at the end so existing spreadsheet references still work.
-        for *addresses, vlans in _split_to_fit(*address_columns, mac_vlans):
+        learned = _split_to_fit(*address_columns, mac_vlans)
+        tagged = _split_to_fit(intf.tagged_vlans.split(", "))
+        for index in range(max(len(learned), len(tagged))):
+            *addresses, vlans = learned[index] if index < len(learned) else [[]] * len(learned[0])
+            carried, = tagged[min(index, len(tagged) - 1)]
             _append_literal_row(ws, [
                 intf.port,
                 intf.link if intf.link.strip() else "Unknown",
@@ -239,7 +243,7 @@ def _write_interfaces_sheet(
                 intf.duplex,
                 intf.speed,
                 intf.untagged_vlan,
-                intf.tagged_vlans,
+                ", ".join(carried),
                 *(", ".join(values) for values in addresses),
                 ", ".join(n.protocol for n in neighbors),
                 ", ".join(n.device_id for n in neighbors),
@@ -278,20 +282,21 @@ def _write_lags_sheet(wb: Workbook, data: ParsedSwitchData) -> str:
     for lag in sorted(data.lags, key=lambda item: int(item.lag_id)):
         up_count = sum(state.lower() == "up" for state in lag.member_states.values())
         known_count = len(lag.member_states)
-        member_health = f"{up_count}/{known_count}" if known_count and set(lag.member_states) == set(lag.members) else "Unknown"
-        _append_literal_row(ws, [
-            lag.lag_id,
-            lag.name,
-            lag.mode,
-            "Deployed" if lag.deployed else "Configured",
-            lag.interface,
-            lag.trunk_type,
-            lag.lacp_key,
-            ", ".join(lag.members),
-            member_health,
-            lag.untagged_vlan,
-            lag.tagged_vlans,
-        ], style)
+        member_health = f"{up_count}/{known_count}" if known_count and set(lag.member_states) >= set(lag.members) else "Unknown"
+        for carried, in _split_to_fit(lag.tagged_vlans.split(", ")):
+            _append_literal_row(ws, [
+                lag.lag_id,
+                lag.name,
+                lag.mode,
+                "Deployed" if lag.deployed else "Configured",
+                lag.interface,
+                lag.trunk_type,
+                lag.lacp_key,
+                ", ".join([*lag.members, *(f"{port} ({lag.member_states[port]})" for port in lag.outside)]),
+                member_health,
+                lag.untagged_vlan,
+                ", ".join(carried),
+            ], style)
 
     _set_col_widths(ws, widths)
     ws.freeze_panes = "A3"
@@ -340,10 +345,20 @@ def _write_raw_outputs_sheet(wb: Workbook, data: ParsedSwitchData) -> str:
 # Summary sheet
 # ---------------------------------------------------------------------------
 
+def _optional_notes(data: ParsedSwitchData):
+    """Name each PoE or optic read that stopped. Their own sheets hold the detail."""
+    for sheet, part in (("PoE", data.power), ("Fibre health", data.fibre)):
+        if part.incomplete:
+            failed = [s.outcome if s.command == sheet else f"{s.command} ({s.outcome})"
+                      for s in part.samples if s.outcome != "Read"]
+            yield f"{sheet}: {', '.join(failed) or 'some readings are missing'}"
+
+
 def _write_summary_sheet(
     wb: Workbook,
     all_data: list[ParsedSwitchData],
     sheet_links: list[dict[str, str | None]],
+    unpolled: list[UnpolledSwitch] = (),
 ) -> None:
     ws = wb["Summary"]
 
@@ -360,8 +375,9 @@ def _write_summary_sheet(
 
     style = _style(ws, border=BORDER, alignment=Alignment(vertical="center"), font=Font(size=10))
     for row_idx, (data, links) in enumerate(zip(all_data, sheet_links), start=2):
-        counts = Counter(link_state(i.link) for i in data.interfaces)
-        notes = list(data.warnings)
+        ports = data.physical_ports
+        counts = Counter(link_state(i.link) for i in ports)
+        notes = [*data.problems, *_optional_notes(data)]
         if unknown := counts[UNKNOWN_LINK]:
             notes.append(f"Unknown link state on {unknown} {'port' if unknown == 1 else 'ports'}")
         _append_literal_row(ws, [
@@ -369,7 +385,7 @@ def _write_summary_sheet(
             data.host,
             data.model,
             data.firmware,
-            len(data.interfaces),
+            len(ports),
             counts[UP],
             counts[DOWN],
             counts[DISABLED],
@@ -381,6 +397,8 @@ def _write_summary_sheet(
         _add_sheet_link(ws.cell(row=row_idx, column=9), links["main"])
         _add_sheet_link(ws.cell(row=row_idx, column=10), links["raw"])
         _add_sheet_link(ws.cell(row=row_idx, column=11), links["lag"])
+    for switch in unpolled:
+        _append_literal_row(ws, [switch.host, switch.host, *[""] * 9, f"Not polled: {switch.reason}"], style)
 
     _set_col_widths(ws, widths)
     ws.freeze_panes = "A2"
@@ -409,8 +427,13 @@ def _av_chunks(value, width):
     limit = 15
     current, height = [], 0
     for line in (value or "Unknown").splitlines():
-        for start in range(0, max(1, len(line)), span * limit):
-            piece = line[start:start + span * limit]
+        rest = [line]
+        while rest:
+            piece, room = rest.pop(), span * limit
+            if len(piece) > room:
+                # Part of a port or VLAN number can read as another one, so end on a whole item.
+                cut = piece.rfind(",", 0, room) + 1 or piece.rfind(" ", 0, room) + 1 or room
+                piece, rest = piece[:cut], [piece[cut:].lstrip(" ")]
             lines = max(1, (len(piece) + span - 1) // span)
             if height + lines > limit:
                 yield "\n".join(current), height
@@ -680,7 +703,7 @@ def export(
             raw_sheet = _write_raw_outputs_sheet(wb, data)
         sheet_links.append({"main": main_sheet, "raw": raw_sheet, "lag": lag_sheet})
 
-    _write_summary_sheet(wb, all_data, sheet_links)
+    _write_summary_sheet(wb, all_data, sheet_links, poll.unpolled if poll else ())
     for col, title in enumerate(diagnostics, (15 if has_av else 13) + int(has_power)):
         summary = wb["Summary"]
         _header_style(summary.cell(1, col), title)

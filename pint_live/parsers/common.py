@@ -18,11 +18,12 @@ def paged(output: str) -> bool:
     return any(re.fullmatch(r"--\s*more\s*--", line.strip(), re.I) for line in output.splitlines())
 
 
-_PREFIX = r"^(?:% *)?(?:error: *)?"
+_PREFIX = r"^(?:% *)?(?:error *[:-] *)?"
 _DENIED = re.compile(
     _PREFIX + r"(?:(?:command |aaa )?(?:access|permission|authori[sz]ation) (?:is )?(?:denied|failed)|"
     r"insufficient privileges?|privilege level too low|no access to this command|"
-    r"(?:(?:you|user|command|this command) )?(?:are |is )?not (?:authori[sz]ed|permitted))\b", re.I)
+    r"(?:this )?command requires (?:a )?higher privilege|"
+    r"(?:(?:you|user(?: \S+)?|command|this command) )?(?:are |is )?not (?:authori[sz]ed|permitted|allowed))\b", re.I)
 _BAD_COMMAND = re.compile(
     _PREFIX + r"(?:(?:invalid|unknown|ambiguous|incomplete|unrecogni[sz]ed|unsupported) "
     r"(?:input|command|port|interface)|command not (?:found|supported)|not supported)\b", re.I)

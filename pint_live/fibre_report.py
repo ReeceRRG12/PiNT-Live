@@ -13,7 +13,7 @@ from pint_live.switch_map import build_map
 
 # Compare at capture time, so reopening a saved poll never changes its result.
 MAX_SKEW = 300
-_PHYSICAL = re.compile(r"(?:(?:\d+/)?[a-z]\d+|(?:gi|fa|te|tw|fi|fif|twe|fo|hu|et)?\d+(?:/\d+){0,3})", re.I)
+_PHYSICAL = re.compile(r"(?:(?:\d+/)?[a-z]\d+|(?:gi|fa|te|tw|fi|fif|twe|fo|fou|hu|et)?\d+(?:/\d+){0,3}(?::\d)?)", re.I)
 
 
 def assessment(optic, polled_at):
@@ -73,6 +73,8 @@ def _peers(network):
     outgoing = defaultdict(set)
     claims = defaultdict(set)
     for link in network.links:
+        if link.beyond:
+            continue
         for sender, report in link.reports:
             receiver = link.target if sender is link.source else link.source
             local = sender, port_key(report.local_port, sender.record)

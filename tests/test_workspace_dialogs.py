@@ -109,6 +109,29 @@ class WorkspaceDialogs(WindowCase):
         result = self.drive(save, forms.ask_save, poll_count=2, targets=TARGETS)
         self.assertEqual(result, (True, False, limit, limit))
 
+    def test_a_kept_list_starts_ticked_and_still_needs_a_review(self):
+        def save(sheet):
+            self.assertTrue(sheet.targets.isChecked())
+            self.assertTrue(sheet.entries.isVisible())
+            self.assertFalse(sheet.reviewed.isChecked())
+            self.refused(sheet, "hosts and vendors")
+            sheet.close_with()
+        self.assertIsNone(self.drive(save, forms.ask_save, poll_count=2, targets=TARGETS, include_targets=True))
+
+        def empty(sheet):
+            self.assertFalse(sheet.targets.isChecked())
+            sheet.close_with()
+        self.drive(empty, forms.ask_save, poll_count=2, targets=[], include_targets=True)
+
+    def test_a_host_the_list_cannot_hold_is_named_before_the_passphrase(self):
+        def save(sheet):
+            sheet.targets.click()
+            self.refused(sheet, "core_sw1")
+            sheet.targets.click()
+            self.refused(sheet, "at least 16 characters")
+            sheet.close_with()
+        self.drive(save, forms.ask_save, poll_count=2, targets=[*TARGETS, {"host": "core_sw1", "vendor": "Ruckus"}])
+
     def test_targets_only_need_deliberate_review_in_both_themes(self):
         def save(sheet):
             self.assertFalse(sheet.poll.isEnabled())

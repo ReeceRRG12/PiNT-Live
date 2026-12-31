@@ -14,6 +14,7 @@ SSH_REFUSED = "The connection was refused. Is SSH enabled on the switch?"
 TELNET_REFUSED = "The connection was refused. Is Telnet enabled on the switch?"
 NO_ROUTE = "Could not connect: No route to host"
 CLOSED = "The switch closed the connection before login. Are all its sessions in use?"
+DROPPED = "The switch closed the session after login. Are all its sessions in use?"
 BUSY = "The switch answered but did not finish setting up SSH. It may be busy."
 INCOMPATIBLE = "The switch and client could not agree on SSH algorithms."
 LOGIN_REFUSED = "The login was refused. Check the username and password."
@@ -35,7 +36,7 @@ ENABLE_WARNING = "Could not confirm enable mode. Some data may be missing."
 _REVIEWED = frozenset({
     POLL_FAILED, AV_FAILED, NOT_STARTED, STOPPED, READ_TIMEOUT, NO_INTERFACES,
     CONNECT_FAILED, CONNECT_TIMEOUT, NAME_UNKNOWN, SSH_REFUSED, TELNET_REFUSED,
-    NO_ROUTE, CLOSED, BUSY, INCOMPATIBLE, LOGIN_REFUSED, KEY_READ_FAILED, KEY_STALE,
+    NO_ROUTE, CLOSED, DROPPED, BUSY, INCOMPATIBLE, LOGIN_REFUSED, KEY_READ_FAILED, KEY_STALE,
     INVALID_HOST, ADDRESS_CHANGED, KEY_CHANGED, NEW_KEY, KEY_FAILED,
     NEEDS_ENABLE, ENABLE_FAILED, ENABLE_REFUSED, ENABLE_WARNING,
     # Short reasons from older saved polls.

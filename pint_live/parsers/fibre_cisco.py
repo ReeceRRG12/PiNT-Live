@@ -8,7 +8,7 @@ from pint_live.parsers.cisco_ios import _normalize_port
 COMMAND = "show interfaces transceiver detail"
 MODEL_COMMAND = "show inventory"
 
-_PORT = re.compile(r"(Fa|Gi|Te|Tw|Fi|Twe|Fif|Et|Fo|Hu)((?:(?:0|[1-9][0-9]?)/){1,2}(?:0|[1-9][0-9]{0,2}))", re.I)
+_PORT = re.compile(r"(Fa|Gi|Te|Tw|Fi|Twe|Fif|Et|Fo|Fou|Hu)((?:(?:0|[1-9][0-9]?)/){1,3}(?:0|[1-9][0-9]{0,2}))", re.I)
 _OTHER_INTERFACE = re.compile(r"[a-zA-Z]{1,24}[0-9][0-9/.:]{0,15}")
 _NAME = re.compile(r'NAME:\s*"([^"]{1,48})",\s*DESCR:\s*"[^"]*"', re.I)
 _PID = re.compile(r'PID:\s*([a-z0-9][a-z0-9+._-]{0,47})\s*,\s*VID:.*', re.I)

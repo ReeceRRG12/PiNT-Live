@@ -30,7 +30,10 @@ class CounterTests(unittest.TestCase):
             ("cisco_ios", "Gi2/0/7", "show interfaces Gi2/0/7"),
             ("cisco_xe", "TenGigabitEthernet1/1/2", "show interfaces TenGigabitEthernet1/1/2"),
             ("cisco_ios", "Fa0/9", "show interfaces Fa0/9"),
+            ("cisco_ios", "Fif1/0/3", "show interfaces Fif1/0/3"),
+            ("cisco_xe", "FourHundredGigE1/0/31", "show interfaces FourHundredGigE1/0/31"),
             ("ruckus_fastiron", "1/2/3", "show interfaces ethernet 1/2/3"),
+            ("ruckus_fastiron", "1/2/3:4", "show interfaces ethernet 1/2/3:4"),
             ("hp_procurve", "2/A12", "show interfaces 2/A12"),
             ("hp_procurve", "B7", "show interfaces B7"),
             ("hp_procurve", "22", "show interfaces 22"),
@@ -49,13 +52,27 @@ class CounterTests(unittest.TestCase):
         for driver, port in (("cisco_ios", "Gi1/0/2"), ("ruckus_fastiron", "1/2/4"), ("hp_procurve", "A2")):
             for bad in ("", "all", "1-4", "Port-channel1", "Po2", "lg2", "Trk3", "Vlan12", "Loopback0",
                         "1/2/３", "Gi1/0/2.20", "Gi1/0/22/2", " " + port, port + "\n", port + "\t",
-                        port + " | include CRC", port + ",8", port + "-11", port + "\nshow version"):
+                        port + " | include CRC", port + ",8", port + "-11", port + "\nshow version",
+                        port + ":5", port + ":12", port + ":1 to " + port + ":4"):
                 with self.subTest(driver=driver, port=bad):
                     self.assertIsNone(counter_command(driver, bad))
         self.assertIsNone(counter_command("unlisted", "1/2/3"))
         sample = parse_counters("hp_procurve", "Trk1", "unused", STAMP)
         self.assert_missing(sample, "unsupported")
         self.assertEqual(sample.command, "")
+
+    def test_a_port_the_switch_shut_down_can_still_be_read(self):
+        body = "\n  61 input errors, 4 CRC, 2 frame, 1 ignored\n  7 output errors, 9 collisions"
+        for driver, port, heading in (
+            ("ruckus_fastiron", "1/2/3", "GigabitEthernet1/2/3 is ERR-DISABLED (bpduguard), line protocol is down"),
+            ("ruckus_fastiron", "1/2/3", "GigabitEthernet1/2/3 is ERR-DISABLED, line protocol is down"),
+            ("ruckus_fastiron", "1/2/3:4", "10GigabitEthernet1/2/3:4 is up, line protocol is up"),
+            ("cisco_ios", "Fif1/0/3", "FiftyGigE1/0/3 is down, line protocol is down (err-disabled)"),
+        ):
+            with self.subTest(heading=heading):
+                sample = parse_counters(driver, port, heading + body, STAMP)
+                self.assertEqual((sample.status, sample.crc, sample.input_errors), ("ok", 4, 61))
+        self.assert_missing(parse_counters("ruckus_fastiron", "1/2/3:4", "GigabitEthernet1/2/3 is up, line protocol is up" + body, STAMP))
 
     def test_cisco_totals_and_named_input_queue_drops(self):
         with patch("socket.socket", side_effect=AssertionError):

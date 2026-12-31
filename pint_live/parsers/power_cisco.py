@@ -12,7 +12,7 @@ _CELL = r"([0-9]{1,9}(?:\.[0-9]{1,6})?|n/a|-{1,3})"
 _STANDALONE = re.compile(
     rf"available: *{_CELL}\((w|watts)\) used: *{_CELL}\(\2\) remaining: *{_CELL}\(\2\)"
 )
-_INTERFACE = re.compile(r"(?:Fa|Gi|Te|Tw|Fi|Twe|Ap|Et|Fo|Hu)[0-9]{1,2}/(?:[0-9]{1,2}/)?[0-9]{1,3}", re.I)
+_INTERFACE = re.compile(r"(?:Fa|Gi|Te|Tw|Fi|Twe|Ap|Et|Fo|Hu)(?:[0-9]{1,2}/){1,3}[0-9]{1,3}", re.I)
 _STATES = {"on", "off", "faulty", "power-deny", "power-denied", "errdisable", "err-disabled"}
 _POLICE = {
     # IOS places Interface on either line of the two-line header.
@@ -24,7 +24,7 @@ _POLICE = {
 def _pool_name(port: str, pools: set[str]) -> str:
     if pools == {"Switch"}:
         return "Switch"
-    match = re.search(r"([0-9]+)/[0-9]+/[0-9]+$", port)
+    match = re.fullmatch(r"[A-Za-z]+([0-9]+)(?:/[0-9]+){2,3}", port)
     if match and (name := f"Member {match[1]}") in pools:
         return name
     return ""
@@ -40,7 +40,7 @@ def _port(fields: list[str], police: bool) -> PowerPort | None:
     port = PowerPort(name, "W", status, denied=status in {"power-deny", "power-denied"})
     if police:
         if (len(fields) != 7 or fields[3] not in {"none", "log", "errdisable"}
-                or fields[4] not in {"ok", "log", "errdisable", "n/a"}):
+                or fields[4] not in {"ok", "log", "errdisable", "overdrawn", "n/a"}):
             return None
         # Oper Power is the measured reading, even when policing is disabled.
         port.draw = mw(fields[6], "W")

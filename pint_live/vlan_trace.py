@@ -13,6 +13,7 @@ MAX_HOPS = 16
 MAX_PATHS = 12
 MAX_VISITS = 1024
 MAX_STEPS = 4096
+NATIVE_MISMATCH = "Native VLAN mismatch"
 
 
 @dataclass(frozen=True)
@@ -47,8 +48,14 @@ class Step:
     gap: str = ""
 
     @property
+    def unread(self):
+        """The ports are connected, but this vendor's poll has no forwarding state."""
+        return any(e and e.state == "Connected" for e in (self.near, self.far))
+
+    @property
     def status(self):
-        return self.fault or self.gap or "Evidence agrees"
+        agrees = "Evidence agrees" + (" · forwarding not read" if self.unread else "")
+        return self.fault or self.gap or agrees
 
 
 @dataclass
@@ -84,7 +91,8 @@ class Path:
             return f"{text}. {where} · {gap.gap}"
         if len(self.steps) == 2:
             return "Both ports are on the same switch. No inter-switch hop to check."
-        return f"{text}. No inconsistency seen in these readings."
+        note = " Forwarding was not read on every port." if any(s.unread for s in self.steps) else ""
+        return f"{text}. No inconsistency seen in these readings.{note}"
 
 
 @dataclass
@@ -121,10 +129,12 @@ def _compare(a, b=None):
         return "Link down", ""
     if any(e.membership == "Conflict" or e.state == "Conflict" for e in sides):
         return "", "Conflicting port evidence"
-    if b and a.native and b.native and a.native != b.native:
-        return "Native VLAN mismatch", ""
+    mismatch = NATIVE_MISMATCH if b and a.native and b.native and a.native != b.native else ""
     if any(e.membership == "Excluded" for e in sides):
-        return ("Missing tag" if b else "VLAN excluded"), ""
+        # This stops the VLAN being traced, so name it first.
+        return " · ".join(filter(None, ("Missing tag" if b else "VLAN excluded", mismatch))), ""
+    if mismatch:
+        return mismatch, ""
     if b and {a.membership, b.membership} == {"Tagged", "Untagged"}:
         return "Tagged / untagged mismatch", ""
     for e in sides:
@@ -132,9 +142,9 @@ def _compare(a, b=None):
             return "", e.warning
         if e.membership == "Unknown":
             return "", "VLAN membership unknown"
-        if e.state != "Forwarding":
+        if e.state not in ("Forwarding", "Connected"):
             return "", "Forwarding unknown"
-    if b and not (a.native and b.native):
+    if b and not all(e.native or e.no_native for e in sides):
         return "", "Native VLAN unknown"
     return "", ""
 
@@ -149,7 +159,9 @@ def _routes(graph, start, finish):
     gaps = defaultdict(list)
     for link in graph.links:
         if link.issue or link.shared or not link.local or not link.remote or not link.target:
-            gaps[link.source].append(link)
+            # A phone is not a way on, nor is a switch that lies past the next one.
+            if link.issue != "LLDP-MED endpoint" and not link.beyond:
+                gaps[link.source].append(link)
             continue
         adjacent[link.source].append((link, link.target))
         adjacent[link.target].append((link, link.source))

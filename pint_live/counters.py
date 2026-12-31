@@ -56,10 +56,11 @@ _IOS = ("cisco_ios", "cisco_xe")
 _NAMES = {
     "fa": "fastethernet", "gi": "gigabitethernet", "te": "tengigabitethernet",
     "tw": "twogigabitethernet", "fi": "fivegigabitethernet", "twe": "twentyfivegige",
-    "fo": "fortygigabitethernet", "hu": "hundredgige", "et": "ethernet",
+    "fo": "fortygigabitethernet", "fif": "fiftygige", "hu": "hundredgige", "fou": "fourhundredgige",
+    "et": "ethernet",
 }
 _CISCO_PORT = re.compile(r"([A-Za-z]{2,22})((?:(?:0|[1-9][0-9]?)/){1,2}(?:0|[1-9][0-9]{0,2}))")
-_ICX_PORT = re.compile(r"(?:0|[1-9][0-9]?)/[1-9][0-9]?/[1-9][0-9]{0,2}")
+_ICX_PORT = re.compile(r"(?:0|[1-9][0-9]?)/[1-9][0-9]?/[1-9][0-9]{0,2}(?::[1-4])?")
 _HP_PORT = re.compile(r"(?:[1-9][0-9]?/)?[A-Za-z]?[1-9][0-9]{0,2}")
 
 
@@ -94,7 +95,8 @@ def counter_command(device_type: str, port: str) -> str | None:
 
 _CLEAR = re.compile(r'Last clearing of "show interface" counters (never|[0-9]{1,6}:[0-5][0-9]:[0-5][0-9])', re.I)
 _PAGER = re.compile(r"--\s*more\s*--|press (?:any key|space) to continue", re.I)
-_HEADER = re.compile(r"([0-9.A-Za-z]{1,25} ?[0-9/]{1,12}) is (?:administratively down|up|down|disabled|err-disabled), "
+_HEADER = re.compile(r"([0-9.A-Za-z]{1,25} ?[0-9/]{1,12}(?::[0-9])?) is "
+                     r"(?:administratively down|up|down|disabled|err-disabled)(?: \([^()]*\))?, "
                      r"line protocol is (?:up|down)(?: \([^()]*\))?", re.I)
 _HP_HEADER = re.compile(r"Status and Counters - Port Counters for port (\S+)", re.I)
 

@@ -141,6 +141,8 @@ class CiscoParserTests(unittest.TestCase):
             ("Fi1/0/1", "FiveGigabitEthernet1/0/1"),
             ("Te1/1/1", "TenGigabitEthernet1/1/1"),
             ("Twe1/0/1", "TwentyFiveGigE1/0/1"),
+            ("Fif1/0/1", "FiftyGigE1/0/1"),
+            ("Fou1/0/1", "FourHundredGigE1/0/1"),
             ("Ap1/0/1", "AppGigabitEthernet1/0/1"),
         ]:
             with self.subTest(name=name):
@@ -276,6 +278,22 @@ class CiscoParserTests(unittest.TestCase):
             " switchport mode trunk\n!\n"
         )
         self.assertEqual(parse(_raw(config)).interfaces[0].untagged_vlan, "20 (NATIVE)")
+
+    def test_a_trunk_that_is_down_is_not_read_as_an_access_port(self):
+        """Some models list its access VLAN until it connects."""
+        trunk = ("interface GigabitEthernet1/0/2\n switchport trunk allowed vlan 10,30\n switchport mode trunk\n")
+        for status in ("notconnect", "disabled", "err-disabled"):
+            with self.subTest(status=status):
+                raw = _raw(trunk + "!\nend")
+                raw.interfaces_output = raw.interfaces_output.replace("notconnect ", status + " ")
+                port = parse(raw).interfaces[1]
+                self.assertEqual((port.tag, port.pvid, port.untagged_vlan, port.tagged_vlans), ("Yes", "", "1", "10, 30"))
+        cut = parse(_raw(trunk)).interfaces[1]
+        self.assertEqual((cut.tag, cut.untagged_vlan, cut.tagged_vlans), ("Yes", "", ""))
+        raw.interfaces_output = raw.interfaces_output.replace("err-disabled", "connected")
+        self.assertEqual(parse(raw).interfaces[1].untagged_vlan, "20", "a connected port shows the mode it uses")
+        access = parse(_raw(trunk.replace("mode trunk", "mode access") + "!\nend")).interfaces[1]
+        self.assertEqual((access.tag, access.untagged_vlan, access.tagged_vlans), ("No", "20", ""))
 
     def test_status_access_vlan_survives_missing_or_inactive_configuration(self):
         for config in (

@@ -1,11 +1,11 @@
 """Optional final reads on the existing connection. Never retain raw CLI output."""
 
 from datetime import datetime
-import re
 
 from netmiko.exceptions import ReadTimeout
 
 from pint_live.av.topology import port_key
+from pint_live.collectors.ruckus import read_optional
 from pint_live.core.polling import PollCancelled, collection_warnings
 from pint_live.fibre import FibreData, FibreSample
 from pint_live.parsers import fibre_cisco, fibre_hp, fibre_ruckus
@@ -71,10 +71,7 @@ def collect_fibre(vendor, connection, stop_requested, *, data=None):
         timestamp = _now()
         try:
             if driver is fibre_ruckus:
-                reply = connection.send_command_timing(command, last_read=3, read_timeout=30, strip_prompt=False)
-                if not re.search(r"(?m)^[ \t]*" + re.escape(connection.base_prompt) + r"[#>]\s*\Z", reply):
-                    raise ReadTimeout()
-                reply = connection.strip_prompt(reply)
+                reply = read_optional(connection, command)
             else:
                 reply = connection.send_command(command, read_timeout=30)
             timestamp = _now()

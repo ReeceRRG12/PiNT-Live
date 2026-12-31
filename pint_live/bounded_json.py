@@ -5,7 +5,7 @@ import re
 
 MAX_BYTES = 16 * 1024 * 1024
 MAX_DEPTH = 32
-MAX_ITEMS = 250_000   # Includes keys and container nodes
+MAX_ITEMS = 4_000_000   # Includes keys and container nodes. A real poll reaches MAX_BYTES first.
 MAX_TEXT = 64 * 1024
 MAX_NUMBER = 64
 MIN_INT, MAX_INT = -(1 << 63), (1 << 64) - 1
@@ -14,9 +14,18 @@ _ATOM = re.compile(r'[^ \r\n\t\[\]{},:"]{1,65}')
 _SPACE = re.compile(r'[ \t\r\n]+')
 
 
+class TooLarge(ValueError):
+    """Nothing wrong with the content except its size."""
+
+
 def check(ok):
     if not ok:
         raise ValueError("Invalid workspace data")
+
+
+def _fits(ok):
+    if not ok:
+        raise TooLarge("Workspace data over the size limit")
 
 
 def _text(value):
@@ -40,16 +49,17 @@ class _Writer:
         self.out = bytearray()
 
     def emit(self, part):
-        check(len(part) <= MAX_BYTES - len(self.out))
+        _fits(len(part) <= MAX_BYTES - len(self.out))
         self.out.extend(part)
 
     def write(self, value, depth):
         self.remaining -= 1
-        check(self.remaining >= 0)
+        _fits(self.remaining >= 0)
         kind = type(value)
         if kind is list or kind is dict:
             obj = kind is dict
-            check(depth < MAX_DEPTH and len(value) * (2 if obj else 1) <= self.remaining)
+            check(depth < MAX_DEPTH)
+            _fits(len(value) * (2 if obj else 1) <= self.remaining)
             self.emit(b'{' if obj else b'[')
             for i, item in enumerate(value.items() if obj else value):
                 if i:

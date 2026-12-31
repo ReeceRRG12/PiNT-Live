@@ -243,9 +243,10 @@ class MapCanvas(QGraphicsView):
             self.fit()
 
     def wheelEvent(self, event):
+        # One notch of a wheel is 120. A trackpad sends many small steps instead.
         delta = event.angleDelta().y() or event.pixelDelta().y()
         if delta:
-            self.zoom(1.2 if delta > 0 else 1 / 1.2)
+            self.zoom(1.2 ** (delta / 120))
         event.accept()
 
     def mousePressEvent(self, event):

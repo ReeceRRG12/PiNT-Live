@@ -9,7 +9,7 @@ from pint_live.ui.table import Cell, Column, Table
 from pint_live.ui.widgets import (
     Button, ElidedLabel, Field, Label, SearchField, column, row, rule, scrolling,
 )
-from pint_live.vlan_trace import Point, choices, trace
+from pint_live.vlan_trace import NATIVE_MISMATCH, Point, choices, trace
 
 
 class PortPicker(Form):
@@ -100,12 +100,17 @@ class VlanTrace(Form):
         self._clear()
         if previous:
             start, finish, vlan, index = previous
-            self.points = [start, finish]
+            self.points = [self._here(start), self._here(finish)]
             self.vlan.setText(vlan)
             self.calculate()
             if index:
                 self._show(index)
         self._buttons()
+
+    def _here(self, point):
+        """The same port on this map. A retry can finish behind an open trace and draw a new one."""
+        same = [p for p in self.ports if p.title == point.title]
+        return next((p for p in same if p.node.record is point.node.record), same[0] if len(same) == 1 else None)
 
     def eventFilter(self, watched, event):
         if watched is not self.vlan:
@@ -186,7 +191,7 @@ class VlanTrace(Form):
     def _inspect(self, step):
         self.current = step
         message = f"{step.source} · {step.status}" if step else ""
-        if step and step.fault == "Native VLAN mismatch":
+        if step and NATIVE_MISMATCH in step.fault:
             message += f" · {step.near.native} vs {step.far.native}"
         self.source.setText(message)
         self.near.setEnabled(bool(step and step.outgoing))

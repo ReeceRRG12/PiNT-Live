@@ -88,7 +88,10 @@ def _neighbours(data: ParsedSwitchData, output: str, cdp: bool) -> bool:
         address = _ip(field(r"IP(?:v4)?(?: address)?", r"[\d.]+"))
         if local:
             issue = "" if remote and (name or address) else "Incomplete neighbour report"
-            incomplete |= bool(issue)
+            # A device may send no name. That leaves its own report short, not the whole table.
+            nameless = not cdp and remote and re.search(
+                r"(?im)^[ \t]*System Name[ \t]*[-:][ \t]*(?:not advertised)?[ \t]*\n", block)
+            incomplete |= bool(issue) and not nameless
             data.neighbors.append(NeighborEntry(
                 "CDP" if cdp else "LLDP", _normalize_port(local), name, address,
                 _normalize_port(remote), platform=platform, capabilities=capabilities,
@@ -99,8 +102,13 @@ def _neighbours(data: ParsedSwitchData, output: str, cdp: bool) -> bool:
     return not incomplete and (found or bool(re.search(r"(?i)total .*entries.*:\s*0\b", output)))
 
 
+# What follows each port in the summary. A lost member is still part of the bundle.
+# The second group keep their own settings, so they cannot inherit Po policy.
+_IN_BUNDLE = {"P": "Up", "bndl": "Up", "D": "Down", "s": "Suspended", "susp": "Suspended", "w": "Waiting"}
+_OUTSIDE = {"I": "Standalone", "H": "Hot standby", "hot-sby": "Hot standby", "u": "Unsuitable"}
+
+
 def _bundles(data: ParsedSwitchData, output: str, config: str, trunks: set[str]) -> bool:
-    """Only P or bndl establishes active membership. Standalone or suspended ports cannot inherit Po policy."""
     channels = {}
     channel = None
     for line in output.splitlines():
@@ -113,10 +121,12 @@ def _bundles(data: ParsedSwitchData, output: str, config: str, trunks: set[str])
         elif not re.match(rf"^\s+{_PORT}\(", line):
             channel = None
         if channel:
-            for member in re.findall(rf"({_PORT})\((?:P|bndl)\)", line):
+            for member, flags in re.findall(rf"({_PORT})\(([A-Za-z-]+)\)", line):
                 name = _normalize_port(member)
-                channel.members.append(name)
-                channel.member_states[name] = "Up"
+                flag = flags.rstrip("d") or flags       # d marks the default port, as in Pd
+                if flag in _IN_BUNDLE:
+                    channel.members.append(name)
+                channel.member_states[name] = _IN_BUNDLE.get(flag) or _OUTSIDE.get(flag, "Unknown")
 
     # Reuse the existing trunk parser if a Po is absent from the status table.
     # A summary alone does not establish switchport mode or VLAN membership.
@@ -165,7 +175,7 @@ def _group_ports(text: str) -> tuple[list[str], bool]:
     complete = True
     for token in re.split(r"[,\s]+", text.strip(" ,")):
         port = _normalize_port(token)
-        if re.fullmatch(r"(?:Gi|Te|Fa|Fo|Hu|Tw|Twe|Fi|Ap|Po|Eth?|Ethernet)"
+        if re.fullmatch(r"(?:Gi|Te|Fa|Fo|Fou|Hu|Tw|Twe|Fi|Fif|Ap|Po|Eth?|Ethernet)"
                         r"\d{1,5}(?:/\d{1,5}){0,3}(?:\.\d{1,4})?", port, re.I):
             ports.append(port)
         else:

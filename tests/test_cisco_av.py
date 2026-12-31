@@ -48,6 +48,15 @@ class CiscoAVTests(unittest.TestCase):
         av._bundles(data, "6 Po6(SU) LACP Gi8(bndl) Gi9(hot-sby) Gi10(bndl-sby)", "", set())
         self.assertEqual(data.lags[0].members, ["Gi8"])
 
+    def test_a_lost_member_stays_in_the_bundle_and_a_separate_port_does_not(self):
+        data = ParsedSwitchData("lab")
+        av._bundles(data, "6 Po6(SU) LACP Gi1(Pd) Gi2(D) Gi3(s) Gi4(susp)\n   Gi5(w) Gi6(I) Gi7(H) Gi8(hot-sby)", "", set())
+        lag, = data.lags
+        self.assertEqual(lag.members, ["Gi1", "Gi2", "Gi3", "Gi4", "Gi5"])
+        self.assertEqual(lag.outside, ["Gi6", "Gi7", "Gi8"])
+        self.assertEqual(list(lag.member_states.values()), [
+            "Up", "Down", "Suspended", "Suspended", "Waiting", "Standalone", "Hot standby", "Hot standby"])
+
     def test_cdp_fields(self):
         data = ParsedSwitchData("lab")
         text = ("Device ID: meeting-3(A19)\nPlatform: lab, Capabilities: Router Source-Route-Bridge\n"

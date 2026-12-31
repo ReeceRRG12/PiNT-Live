@@ -2,7 +2,7 @@
 
 import unittest
 
-from pint_live.models import NeighborEntry, ParsedSwitchData
+from pint_live.models import FDP_EMPTY, NeighborEntry, ParsedSwitchData
 from pint_live.parsers.fdp import parse_fdp
 
 
@@ -111,20 +111,40 @@ Holdtime: 44 seconds
 
     def test_missing_or_invalid_detail_remains_unverified(self):
         for reply in (_FOUNDRY.split(_PORT)[0], _CISCO.replace("192.0.2.9", "invalid address"),
-                      _CISCO.replace("122 seconds", "0 seconds"), _FOUNDRY.replace("Eth 1/2/3", "unreadable")):
+                      _CISCO.replace("122 seconds", "0 seconds"), _FOUNDRY.replace("Eth 1/2/3", "\x07")):
             with self.subTest(reply=reply):
                 data = parse(reply)
                 row, = data.neighbors
                 self.assertTrue(row.issue)
                 self.assertTrue(data.warnings)
                 self.assertNotIn("invalid address", repr(row))
-                self.assertNotIn("unreadable", repr(row))
+                self.assertNotIn("\\x07", repr(row))
+
+    def test_neighbours_keep_their_own_wording(self):
+        for old, new, field in (
+                ("Eth 1/2/3", "10GigabitEthernet1/2/1", "remote_port"), ("Eth 1/2/3", "enp3s0", "remote_port"),
+                ("Eth 1/2/3", "bridge/ether1", "remote_port"), ("Gallery", "Rack #2", "device_id"),
+                ("FastIron Router", "Debian GNU/Linux 12 (bookworm), x86_64", "platform")):
+            with self.subTest(value=new):
+                data = parse(_FOUNDRY.replace(old, new))
+                row, = data.neighbors
+                self.assertEqual((getattr(row, field), row.issue, data.warnings), (new, "", []))
+        row, = parse(_FOUNDRY.replace("Gallery", "Rack\x1b[2J" + "x" * 300)).neighbors
+        self.assertTrue(row.device_id.startswith("Rack[2Jxx"))
+        self.assertEqual(len(row.device_id), 128)
 
     def test_explicit_empty_and_unavailable_are_different(self):
-        empty = parse("No entries found.")
-        self.assertEqual((empty.neighbors, empty.warnings), ([], []))
-        for reply in ("", "% Access denied", "Device ID: Rack", "Device ID   Local Int   Holdtm",
-                      "FDP is disabled", _FOUNDRY + "--More--", "unknown output"):
+        for reply in ("No entries found.", "No neighbors"):
+            empty = parse(reply)
+            self.assertEqual((empty.neighbors, empty.warnings), ([], []))
+        # FDP is off by default. Keep a note for Compare, but the switch is not incomplete.
+        for reply in ("", "\n", "FDP is disabled", "Error: FDP is not enabled",
+                      "Foundry Discovery Protocol is not enabled on this device"):
+            with self.subTest(reply=reply):
+                off = parse(reply)
+                self.assertEqual((off.neighbors, off.warnings, off.problems), ([], [FDP_EMPTY], []))
+        for reply in ("% Access denied", "Device ID: Rack", "Device ID   Local Int   Holdtm",
+                      _FOUNDRY + "--More--", "unknown output"):
             with self.subTest(reply=reply):
                 data = parse(reply)
                 self.assertFalse(data.neighbors)

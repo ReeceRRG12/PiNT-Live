@@ -40,8 +40,21 @@ def wait_until(ready, seconds=10):
 
 def while_open(sheet, act):
     """Run a dialog, do something once it is up, and return what it was closed with."""
-    QTimer.singleShot(0, act)
-    return sheet.run()
+    failed = []
+
+    def acting():
+        try:
+            act()
+        except BaseException as error:
+            # Qt would print this and leave the dialog open, so the tests would never end.
+            failed.append(error)
+            sheet.close_with(None)
+
+    QTimer.singleShot(0, acting)
+    result = sheet.run()
+    if failed:
+        raise failed[0]
+    return result
 
 
 def rows(table):

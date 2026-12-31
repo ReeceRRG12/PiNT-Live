@@ -49,7 +49,10 @@ class _Switch:
                     raise self.reject
                 self.reply += self.reject
         elif command == "enable":
-            self.waiting = "username" if "Name" in self.challenge else "password"
+            if self.challenge.endswith("#"):
+                self.prompt = "#"       # No enable password is set.
+            else:
+                self.waiting = "username" if "Name" in self.challenge else "password"
             self.reply += "enable\n" + self.challenge
         elif command == "logout":
             self.reply += "Do you want to log out?"
@@ -159,6 +162,16 @@ class EnableTests(unittest.TestCase):
             self._open(switch, "ruckus_fastiron", "wrong-enable")
         self.assertEqual(switch.writes.count("enable"), 1)
         self.assertEqual(switch.writes.count("wrong-enable"), 1)
+
+    def test_ruckus_without_an_enable_password_reaches_the_privileged_prompt(self):
+        for driver in ("ruckus_fastiron", "ruckus_fastiron_telnet"):
+            for secret in ("", "unused-enable"):
+                with self.subTest(driver=driver, secret=secret):
+                    switch = _Switch(challenge="No password has been assigned yet...\nLab#")
+                    with self._open(switch, driver, secret):
+                        self.assertEqual(switch.prompt, "#")
+                        self.assertEqual(switch.writes.count("enable"), 1)
+                        self.assertNotIn("unused-enable", switch.writes)
 
     def test_no_password_message_does_not_send_the_secret_to_the_shell(self):
         for driver, reply in [

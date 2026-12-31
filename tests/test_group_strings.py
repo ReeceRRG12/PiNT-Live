@@ -9,6 +9,8 @@ class GroupStringTests(unittest.TestCase):
     def test_legacy_vendor_formats(self):
         for text, ports in (
             ("239.1.2.3 (Gi1/0/1, Po2)", ("Gi1/0/1", "Po2")),
+            ("239.1.2.3 (Fif1/0/1, FourHundredGigE1/0/2)", ("Fif1/0/1", "FourHundredGigE1/0/2")),
+            ("239.1.2.3 on 1/2/4:1", ("1/2/4:1",)),
             ("239.1.2.3 on 1/1/2", ("1/1/2",)),
             ("239.1.2.3 on lg6", ("lg6",)),
             ("239.1.2.3 on Trk1,A2", ("Trk1", "A2")),

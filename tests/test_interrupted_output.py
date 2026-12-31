@@ -1,4 +1,5 @@
 """Regression checks for interrupted output files."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +34,21 @@ class SaveTests(unittest.TestCase):
                 export(sample(), path)
             self.assertEqual(path.read_bytes(), b"original")
             self.assertEqual(list(path.parent.iterdir()), [path])
+
+    @unittest.skipIf(os.name == "nt", "Windows files take their permissions from the folder.")
+    def test_a_report_on_a_share_can_be_opened_by_others_unless_it_was_private(self):
+        before = os.umask(0o022)
+        self.addCleanup(os.umask, before)
+        with tempfile.TemporaryDirectory() as directory:
+            for write, name in ((save_poll, "poll.json"), (export, "report.xlsx")):
+                with self.subTest(name=name):
+                    path = Path(directory) / name
+                    write(sample(), path)
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+                    for chosen in (0o600, 0o664):
+                        path.chmod(chosen)
+                        write(sample(), path)
+                        self.assertEqual(path.stat().st_mode & 0o777, chosen)
 
     def test_failed_replace_leaves_both_previous_files_intact(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -56,6 +56,8 @@ _REFUSED_RE = re.compile(
     r"|^(invalid|incomplete|ambiguous)\s+(input|command)\b",
     re.IGNORECASE,
 )
+# Commands in a configuration are lower case. A refusal is a sentence.
+_CONFIG_RE = re.compile(r"[!;a-z]|(?:Current|Running|Building) configuration")
 
 
 def collection_warnings(raw_outputs: dict[str, str]) -> list[str]:
@@ -76,6 +78,8 @@ def collection_warnings(raw_outputs: dict[str, str]) -> list[str]:
             "show mac address-table", "show mac-address",
         }:
             warnings.append(f"{command} returned nothing")
+        elif command == "show running-config" and len(lines) <= 6 and not any(map(_CONFIG_RE.match, lines)):
+            warnings.append(f"{command} returned no configuration")
         elif (command == "show running-config" and "end" not in lines
                 and any(line.startswith("Current configuration") for line in lines)):
             # Cisco and Ruckus begin with that heading and finish with "end".
@@ -102,7 +106,7 @@ def _collect_optional(parsed, job, connection, stop_requested):
         from pint_live.collectors.fibre import collect_fibre, skipped
         if av_interrupted:
             parsed.fibre = skipped("Skipped after interrupted AV read")
-        elif any(s.outcome not in ("Read", "Unsupported") for s in parsed.power.samples):
+        elif any(s.outcome in ("Timed out", "Read failed") for s in parsed.power.samples):
             parsed.fibre = skipped("Skipped after incomplete PoE read")
         else:
             collect_fibre(job["vendor"], connection, stop_requested, data=parsed.fibre)
@@ -189,16 +193,17 @@ def run_poll(
                 parsed.warnings = collection_warnings(parsed.raw_outputs) + parsed.warnings
                 if job.get("av"):
                     parsed.raw_outputs.clear()  # no raw workbook for an AV poll
-                up = sum(interface.link.lower() == "up" for interface in parsed.interfaces)
+                ports = parsed.physical_ports
+                up = sum(port.link.lower() == "up" for port in ports)
                 name = parsed.hostname if parsed.hostname.casefold() != host.casefold() else ""
-                found = [name, f"{up} of {len(parsed.interfaces)} ports up", *parsed.warnings]
+                found = [name, f"{up} of {len(ports)} ports up", *parsed.problems]
                 if parsed.av.gaps:
                     found.append("AV evidence incomplete. See AV findings.")
                 if parsed.power.incomplete:
                     found.append("PoE evidence incomplete. See PoE headroom.")
                 if parsed.fibre.incomplete:
                     found.append("Optical evidence incomplete. See Fibre health.")
-                incomplete = parsed.warnings or parsed.av.gaps or parsed.power.incomplete or parsed.fibre.incomplete
+                incomplete = parsed.problems or parsed.av.gaps or parsed.power.incomplete or parsed.fibre.incomplete
                 stage = Stage.INCOMPLETE if incomplete else Stage.COLLECTED
                 notify(on_stage, row_id, stage, " · ".join(filter(None, found)))
                 return parsed, None

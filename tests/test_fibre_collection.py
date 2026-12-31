@@ -30,6 +30,7 @@ def _session(*replies):
         reply + "\nLab#" if isinstance(reply, str) else reply for reply in replies
     ]
     session.strip_prompt.side_effect = lambda reply: reply.removesuffix("\nLab#")
+    session.read_channel.return_value = ""
     return session
 
 
@@ -115,10 +116,20 @@ class FibreCollectionTests(unittest.TestCase):
                 self.assertNotIn("Private-marker", repr(data))
                 session.send_command_timing.assert_called_once()
 
+    def test_a_pause_part_way_through_the_table_is_waited_for(self):
+        session = _session()
+        first, rest = OPTIC[:20], OPTIC[20:]
+        session.send_command_timing.side_effect = [first, MEDIA + "\nLab#"]
+        session.read_channel.side_effect = ["", rest, "", "\nLab#"]
+        data = _read(session)
+        self.assertEqual([s.outcome for s in data.samples], ["Read", "Read"])
+        self.assertEqual(data.optics[0].port, "1/2/3")
+
     def test_wrong_prompt_parser_failure_and_row_limit(self):
         session = _session()
         session.send_command_timing.side_effect = [OPTIC + "\nOther#"]
-        self.assertEqual(_read(session).samples[0].outcome, "Timed out")
+        with patch("pint_live.collectors.ruckus._OPTIONAL_LIMIT", 0):
+            self.assertEqual(_read(session).samples[0].outcome, "Timed out")
         with patch.object(fibre.fibre_ruckus, "parse", side_effect=ValueError("Private-marker")):
             data = _read(_session(OPTIC))
         self.assertEqual(data.samples[0].outcome, "Read failed")
@@ -200,12 +211,18 @@ class FibrePollingTests(unittest.TestCase):
             self.assertEqual((stage, commands), (Stage.INCOMPLETE, ["show optic"]))
             self.assertTrue(switch.fibre.incomplete)
 
-    def test_unsupported_poe_allows_optics_but_denied_or_interrupted_poe_stops(self):
+    def test_optics_are_skipped_only_when_the_poe_read_did_not_finish(self):
         switch, _, commands = self._poll(UNSUPPORTED, OPTIC, MEDIA, power=True, fibre=True)
         self.assertEqual(commands, ["show inline power", "show optic", "show media"])
         self.assertFalse(switch.fibre.incomplete)
         mixed = "Power Capacity: Total is 370000 mW.\nCommand not permitted"
-        for failure in (DENIED, mixed, ReadTimeout(), UNSUPPORTED + "\n--More--", UNSUPPORTED + "\n" + DENIED):
+        for reply in (DENIED, mixed, UNSUPPORTED + "\n--More--", UNSUPPORTED + "\n" + DENIED, "", "No PoE here"):
+            with self.subTest(reply=reply):
+                switch, stage, commands = self._poll(reply, OPTIC, MEDIA, power=True, fibre=True)
+                self.assertEqual((stage, commands),
+                                 (Stage.INCOMPLETE, ["show inline power", "show optic", "show media"]))
+                self.assertFalse(switch.fibre.incomplete)
+        for failure in (ReadTimeout(), RuntimeError("Private-marker")):
             switch, stage, commands = self._poll(failure, power=True, fibre=True)
             self.assertEqual((stage, commands), (Stage.INCOMPLETE, ["show inline power"]))
             self.assertTrue(switch.fibre.incomplete)

@@ -5,9 +5,13 @@ from types import SimpleNamespace
 
 from openpyxl import load_workbook
 
+from pint_live import workspace_schema
+from pint_live.av import ruckus as ruckus_av
+from pint_live.av.topology import port_key
 from pint_live.exporters.excel import export
 from pint_live.models import NeighborEntry
 from pint_live.parsers.ruckus import parse
+from pint_live.port_rows import port_rows
 
 
 def _raw(config, ports=("1/1/1", "1/1/20", "1/1/21"), lag_output=""):
@@ -70,6 +74,28 @@ Local port: 1/1/20
             NeighborEntry("LLDP", "1/1/20", "core-2", remote_port="Gi1/0/2",
                           port_id="Gi1/0/2", port_source="Port ID (interface name)"),
         ])
+
+    def test_long_text_wrapped_with_backslashes_is_joined(self):
+        """Layout from an older Brocade in the public ntc-templates captures."""
+        first, second = self._neighbours("""
+Local port: 1/1/1
+  Neighbor: 0200.0000.0002, TTL 90 seconds
+    + Port description    : "A label that is far too long to fit on one line\\
+                             of the reply"
+    + System name         : "EDGE"
+    + System description  : "Example 24G Switch, revision W.14.\\
+                             72, ROM W.14.06 (/ws/build/qaof\\
+                             f/code)"
+    + System capabilities : bridge, router
+Local port: 1/1/20
+  Neighbor: 0200.0000.0003, TTL 90 seconds
+    + System description  : "Cut off at the end\\
+    + System name         : "OTHER"
+""")
+        self.assertEqual(first.platform, "Example 24G Switch, revision W.14.72, ROM W.14.06 (/ws/build/qaoff/code)")
+        self.assertEqual(first.port_description, "A label that is far too long to fit on one lineof the reply")
+        self.assertEqual((first.device_id, first.capabilities), ("EDGE", "bridge, router"))
+        self.assertEqual(second.device_id, "OTHER")
 
     def test_neighbours_sharing_a_local_port_keep_their_own_details(self):
         self.assertEqual(self._neighbours("""
@@ -336,6 +362,69 @@ class RuckusLagInterfaceTests(unittest.TestCase):
         data = parse(_raw(_LAG))
         self.assertEqual(len(data.lags), 1)
         self.assertEqual(data.ports_and_lags, data.interfaces)
+
+
+class RuckusBreakoutTests(unittest.TestCase):
+    """A breakout cable splits port 1/2/4 into 1/2/4:1 to 1/2/4:4."""
+
+    def setUp(self):
+        config = """
+vlan 20 name AUDIO by port
+ tagged ethe 1/1/1 to 1/1/2 ethe 1/2/4:1 to 1/2/4:3
+ untagged ethe 1/2/4:4
+!
+vlan 30 name VIDEO by port
+ tagged ethe 1/2/3:3 to 1/2/4:2 lag 6
+!
+lag EDGE dynamic id 6
+ ports ethe 1/2/5:1 to 1/2/5:2
+!
+"""
+        self.raw = _raw(config, ("1/1/1", *(f"1/2/{port}:{part}" for port in (3, 4, 5) for part in range(1, 5))))
+        self.raw.mac_table_output = "0200.0000.0009  1/2/4:4  Dynamic  20"
+        self.raw.lldp_neighbors_output = 'Local port: 1/2/4:1\n  + System name : "EDGE"\n  + Port ID (interface name): "Gi1/0/1"'
+        self.raw.cdp_neighbors_output = """Device ID: PHONE
+Entry address(es):
+  IP address: 192.0.2.9
+Platform: example,  Capabilities: Host
+Interface: ethernet1/2/4:2,  Port ID (outgoing port): Port 1
+Holdtime : 120 seconds
+"""
+
+    def test_split_ports_keep_their_vlans_macs_and_neighbours(self):
+        switch = parse(self.raw)
+        self.assertEqual(switch.warnings, [])
+        vlans = {i.port: (i.tagged_vlans, i.untagged_vlan) for i in switch.interfaces if i.port.startswith("1/2/")}
+        self.assertEqual(vlans["1/2/3:2"], ("", "1"))
+        self.assertEqual(vlans["1/2/3:3"], ("30 (VIDEO)", "1"))
+        self.assertEqual(vlans["1/2/4:1"], ("20 (AUDIO), 30 (VIDEO)", "1"))
+        self.assertEqual(vlans["1/2/4:3"], ("20 (AUDIO)", "1"))
+        self.assertEqual(vlans["1/2/4:4"], ("", "20 (AUDIO)"))
+        self.assertEqual(vlans["1/2/5:2"], ("30 (VIDEO)", "1"))
+        self.assertEqual(switch.lags[0].members, ["1/2/5:1", "1/2/5:2"])
+        self.assertEqual([(n.local_port, n.device_id) for n in switch.neighbors],
+                         [("1/2/4:1", "EDGE"), ("1/2/4:2", "PHONE")])
+        row, = [r for r in port_rows(switch) if r.entry.port == "1/2/4:4"]
+        self.assertEqual([m.mac for m in row.macs], ["0200.0000.0009"])
+        for name in ("ethernet1/2/4:1", "10GigabitEthernet1/2/4:1"):
+            self.assertEqual(port_key(name, switch), "1/2/4:1")
+
+    def test_a_split_port_in_a_lag_survives_an_encrypted_workspace(self):
+        self.raw.lag_output = """=== LAG "EDGE" ID 6 (dynamic Deployed) ===
+   Ports:         e 1/2/5:1 to 1/2/5:2
+ Port       Link    State   Dupl Speed Trunk Tag Pvid Pri MAC             Name
+ 1/2/5:1    Up      Forward Full 10G   6     Yes N/A  0   0200.0000.0001
+ 1/2/5:2    Down    None    None None  6     Yes N/A  0   0200.0000.0001
+"""
+        switch = parse(self.raw)
+        self.assertEqual(switch.lags[0].member_states, {"1/2/5:1": "Up", "1/2/5:2": "Down"})
+        switch.av = ruckus_av.parse(switch, "interface ethernet 1/2/4:1\n trust dscp\n!", {})
+        self.assertEqual(switch.av.qos["1/2/4:1"].trust, "DSCP")
+        self.assertTrue(all(map(workspace_schema.port, (*switch.lags[0].member_states, *switch.av.qos))))
+
+    def test_a_port_name_in_an_unknown_form_is_reported(self):
+        self.raw.interfaces_output += "1/2/6:1:2  Up  Forward Full 10G  None  No  1  0  cc4e.24ab.cdef\n"
+        self.assertEqual(parse(self.raw).warnings, ["show interfaces brief had an unreadable port row"])
 
 
 class RuckusLagMemberVlanTests(unittest.TestCase):

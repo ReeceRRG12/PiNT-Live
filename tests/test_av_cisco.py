@@ -18,6 +18,28 @@ def _link(policy, commands="service-policy input EDGE", **outputs):
 
 
 class CiscoAVTests(unittest.TestCase):
+    def test_a_device_without_a_name_does_not_spoil_the_neighbour_table(self):
+        def read(name):
+            data = ParsedSwitchData("192.0.2.14")
+            gaps = parse(data, "", {"show lldp neighbors detail": f"""Local Intf: Gi1/0/7
+Chassis id: 0200.0000.0701
+Port id: 0200.0000.0701
+Port Description - not advertised
+{name}System Description - not advertised
+
+Time remaining: 101 seconds
+
+Total entries displayed: 1
+"""}).gaps
+            return data.neighbors, [gap for gap in gaps if gap.startswith("show lldp")]
+        for name in ("System Name - not advertised\n", "System Name: not advertised\n", "System Name:\n"):
+            with self.subTest(name=name):
+                (entry,), gaps = read(name)
+                self.assertEqual((entry.local_port, entry.issue, gaps), ("Gi1/0/7", "Incomplete neighbour report", []))
+        for name in ("", "System Name: \x07?\n"):       # Cut or unreadable text.
+            with self.subTest(name=name):
+                self.assertTrue(read(name)[1])
+
     def test_igmp_configuration_is_separate_from_observed_state(self):
         config = """ip igmp snooping
 no ip igmp snooping vlan 20
@@ -189,7 +211,7 @@ end"""
         self.assertIn("1 2 3 4", ev.qos["Gi1/0/1"].scheduling)
         self.assertIn("25 25 25 25", ev.qos["Gi1/0/1"].observed_scheduling)
 
-    def test_logical_interface_keeps_vlans_and_active_members_only(self):
+    def test_logical_interface_keeps_vlans_and_every_member(self):
         config = """interface Port-channel5
  switchport mode trunk
  switchport trunk allowed vlan 20,40
@@ -216,7 +238,8 @@ Interface: GigabitEthernet1/0/3, Port ID (outgoing port): GigabitEthernet1/0/4""
             })
             self.assertFalse(ev.gaps)
             self.assertEqual([p.port for p in data.ports_and_lags], ["Gi1/0/1", "Po5"])
-            self.assertEqual(data.lags[0].members, ["Gi1/0/1", "Gi1/0/3"])
+            self.assertEqual(data.lags[0].members, ["Gi1/0/1", "Gi1/0/2", "Gi1/0/3"])
+            self.assertEqual(list(data.lags[0].member_states.values()), ["Up", "Suspended", "Up"])
             self.assertEqual(data.lags[0].tagged_vlans, "20, 40")
             self.assertEqual(ev.qos["Po5"].handling, "preserve")
             self.assertEqual({(n.local_port, n.remote_port, n.management_ip) for n in data.neighbors},

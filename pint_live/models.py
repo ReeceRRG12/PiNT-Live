@@ -1,5 +1,6 @@
 """Shared data models used across all vendor collectors and parsers."""
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cached_property
@@ -28,6 +29,11 @@ class InterfaceEntry:
     # A complete IOS access block with no voice setting has an empty string.
     # Older polls and unreadable or missing blocks leave it unknown.
     voice_vlan: Optional[str] = None
+
+
+def is_port_channel(port: str) -> bool:
+    """Cisco lists these among its ports. An AV poll moves them to the LAGs."""
+    return re.fullmatch(r"po\d+", port, re.I) is not None
 
 
 @dataclass
@@ -68,6 +74,15 @@ class LagEntry:
     speed: str = ""
     pvid: str = ""          # FastIron can report this on the LAG itself
 
+    @property
+    def outside(self) -> list[str]:
+        """Ports set for the LAG but not in it, such as a Cisco port running on its own."""
+        return [port for port in self.member_states if port not in self.members]
+
+
+# Kept in the poll so that Compare does not report these neighbours as removed.
+FDP_EMPTY = "show fdp neighbors detail listed nothing. FDP may be off"
+
 
 @dataclass
 class NeighborEntry:
@@ -101,15 +116,36 @@ class NeighborEntry:
             return "LLDP-MED endpoint"
         if (self.med_device or self.med_policy or self.med_power) and self.med_device != "Network Connectivity":
             return "LLDP-MED device type unverified"
+        return ""
+
+    @property
+    def contradicts_itself(self) -> bool:
+        return self.issue == "Conflicting neighbour report"
+
+    @property
+    def port_limit(self) -> str:
+        """A MAC address or a local number does not name the neighbour's port."""
         if self.protocol == "LLDP" and self.port_source in {"Port ID (MAC address)", "Other port ID"}:
             return self.issue or "Unverified LLDP port ID"
         return ""
 
     @property
+    def limit(self) -> str:
+        return self.discovery_limit or self.port_limit or self.issue
+
+    @property
+    def describes_port(self) -> bool:
+        """FastIron's port ID is a MAC address, and its description names the port.
+
+        Trust the description only if the polled peer has that port.
+        """
+        return self.port_limit == "Unverified port description"
+
+    @property
     def evidence_note(self) -> str:
         if self.via_fdp:
             return " · ".join(filter(None, (self.issue, "Direct link unverified")))
-        return self.discovery_limit or self.issue
+        return self.limit
 
     @property
     def med_advertisement(self) -> str:
@@ -176,6 +212,21 @@ class ParsedSwitchData:
     def vlan_names(self) -> dict[str, str]:
         """Share the label index across rows of this poll without saving it."""
         return {v.vlan_id: v.name for v in self.vlans}
+
+    @property
+    def problems(self) -> list[str]:
+        """What could not be read. A Ruckus switch with FDP off, its default, is still complete."""
+        return [warning for warning in self.warnings if warning != FDP_EMPTY]
+
+    @property
+    def macs_untyped(self) -> bool:
+        """HP lists the addresses it has learned, with no type column."""
+        return not any(m.entry_type for m in self.mac_table)
+
+    @property
+    def physical_ports(self) -> list[InterfaceEntry]:
+        """The ports to count. An ordinary Cisco poll lists its port-channels with them."""
+        return [i for i in self.interfaces if not is_port_channel(i.port)]
 
     @property
     def ports_and_lags(self) -> list[InterfaceEntry]:

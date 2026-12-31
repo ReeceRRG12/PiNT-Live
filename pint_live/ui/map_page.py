@@ -28,8 +28,8 @@ def _summary(item):
         return item.title, f"Unknown  ·  {item.record.reason}"
     switch = item.record
     return item.title, "  ·  ".join(filter(None, (
-        switch.model, count(len(switch.interfaces), "port") if switch.interfaces else "No port data",
-        "Incomplete" if switch.warnings or switch.av.gaps or switch.power.incomplete or switch.fibre.incomplete else "",
+        switch.model, count(len(switch.physical_ports), "port") if switch.interfaces else "No port data",
+        "Incomplete" if switch.problems or switch.av.gaps or switch.power.incomplete or switch.fibre.incomplete else "",
     )))
 
 
@@ -231,7 +231,7 @@ class MapPage(QWidget):
         self.empty.setVisible(not have)
         lines = sum(link.drawable for link in self.graph.links)
         info = [switches(len(self.graph.switches)), count(lines, "mapped link") if lines else "No matched links"]
-        if unresolved := len(self.graph.links) - lines:
+        if unresolved := sum(not (link.drawable or link.beyond) for link in self.graph.links):
             info.append(f"{unresolved} unresolved")
         if poll.unpolled:
             info.append(f"{len(poll.unpolled)} not read")
@@ -354,10 +354,12 @@ class MapPage(QWidget):
             evidence = _row(self.details, count(len(choice.reports), "neighbour report"))
             for sender, report in choice.reports:
                 peer = " ".join(filter(None, (report.device_id, report.management_ip))) or "Unknown"
+                confirmed = choice.remote and report.describes_port
                 details = " · ".join(filter(None, (
                     report.port_source, f"ID {report.port_id}" if report.port_id else "",
                     f"Description {report.port_description}" if report.port_description else "",
-                    report.platform, report.capabilities, report.evidence_note)))
+                    report.platform, report.capabilities,
+                    "Port confirmed on the polled switch" if confirmed else report.evidence_note)))
                 summary = f"{report.protocol} · {sender.label} {report.local_port or '?'} → {peer} {report.remote_port or '?'}"
                 item = _row(evidence, f"{summary} · {details}" if details else summary)
                 if report.med_advertisement:

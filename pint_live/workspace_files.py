@@ -4,6 +4,7 @@ import ctypes
 import errno
 import os
 from pathlib import Path
+import re
 import secrets
 import stat
 import sys
@@ -13,10 +14,12 @@ from . import workspace_codec as codec
 from .workspace_codec import WorkspaceError
 
 _SUFFIX = ".pintlive"
+_STAGE = re.compile(r"\.pint-[0-9a-f]{32}\.tmp")
 _MINIMUM = codec.HEADER + codec.TAG
 _MAXIMUM = _MINIMUM + codec.wire.MAX_BYTES
 _LOCAL = "Choose a regular file in a local folder without links."
 _EXISTS = "Choose a new filename. Existing files cannot be replaced."
+_ALIAS = "That name is a link to another file. Choose a new filename."
 _UNCERTAIN = ("Could not confirm the saved copy or clean up its staging file. "
               "Check the folder and verify the copy before retrying.")
 
@@ -179,15 +182,24 @@ def _unchanged(before, after, links=1):
         raise WorkspaceError("The file changed. Choose another copy.")
 
 
-def _read(path, folder, original, *, prefix=False):
-    _regular(original)
+def _links(path, folder, info):
+    """An interrupted save can leave Live's own staging name on a good copy."""
+    if info.st_nlink == 2:
+        for name in os.listdir(path.parent if folder is None else folder):
+            if _STAGE.fullmatch(name) and os.path.samestat(info, _stat(path.with_name(name), folder)):
+                return 2
+    return 1
+
+
+def _read(path, folder, original, *, prefix=False, links=1):
+    _regular(original, links)
     if not prefix and not _MINIMUM < original.st_size <= _MAXIMUM:
         raise WorkspaceError("Invalid workspace length.")
     with _open(path, folder) as stream:
-        _unchanged(original, os.fstat(stream.fileno()))
+        _unchanged(original, os.fstat(stream.fileno()), links)
         data = stream.read(len(codec.MAGIC) if prefix else original.st_size + 1)
-        _unchanged(original, os.fstat(stream.fileno()))
-    _unchanged(original, _stat(path, folder))
+        _unchanged(original, os.fstat(stream.fileno()), links)
+    _unchanged(original, _stat(path, folder), links)
     expected = min(original.st_size, len(codec.MAGIC)) if prefix else original.st_size
     if len(data) != expected:
         raise WorkspaceError("Could not read the complete file.")
@@ -199,7 +211,8 @@ def read_workspace(path: Path, passphrase: str, *, cancelled=lambda: False) -> d
     _check(cancelled)
     try:
         with _folder(path) as (source, folder, _):
-            envelope = _read(source, folder, _stat(source, folder))
+            info = _stat(source, folder)
+            envelope = _read(source, folder, info, links=_links(source, folder, info))
     except (OSError, ValueError, MemoryError, NotImplementedError):
         pass
     else:
@@ -223,6 +236,9 @@ def ensure_plain_destination(path: Path) -> None:
             info = destination.lstat()
         except FileNotFoundError:
             return
+        # Either end of a link could be somebody's encrypted copy.
+        if stat.S_ISLNK(info.st_mode) or stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+            raise WorkspaceError(_ALIAS)
         header = _read(destination, None, info, prefix=True)
         if header and codec.MAGIC.startswith(header):
             raise WorkspaceError("Cannot replace an encrypted workspace with a plaintext export.")

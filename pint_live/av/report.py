@@ -6,7 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 import re
 
-from pint_live.av.models import Igmp
+from pint_live.av.models import THIS_SWITCH, Igmp
 from pint_live.av.topology import End, handling, name, port_key, qos_field, topology
 from pint_live.models import Poll
 
@@ -171,8 +171,13 @@ def _multicast(report, vid, sites, expected, missing):
         ))
     if not expected:
         return
-    active = {entry.active for _, entry in sites if entry.active and entry.active != "None"}
-    if active:
+    active = [entry.active for _, entry in sites if entry.active and entry.active != "None"]
+    advice = "Confirm the elected address and observe general queries over at least one full query interval."
+    # A VLAN elects one. A switch that names only itself may be the address another one reports.
+    if len(set(active) - {THIS_SWITCH}) > 1 or active.count(THIS_SWITCH) > 1:
+        level, title = FAULT, "Different active queriers"
+        advice = "Verify these switches share a broadcast domain and carry this VLAN between them. " + advice
+    elif active:
         level, title = OBS, "Active querier seen"
     elif not missing and all(entry.active == "None" for _, entry in sites):
         level, title = FAULT, "No active querier seen"
@@ -181,8 +186,7 @@ def _multicast(report, vid, sites, expected, missing):
     report.findings.append(Finding(
         "IGMP", level, title, vid, where,
         "\n".join(f"{label} · {entry.active or 'Unknown'}" for label, entry in sites),
-        "Without periodic queries, group memberships can age out and interrupt multicast audio.",
-        "Confirm the elected address and observe general queries over at least one full query interval.",
+        "Without periodic queries, group memberships can age out and interrupt multicast audio.", advice,
     ))
 
 
@@ -205,7 +209,7 @@ def analyse(poll: Poll) -> Report:
         gaps = list(av.gaps)
         if not av.vendor:
             gaps.append("AV commands were not collected")
-        if switch.warnings:
+        if switch.problems:
             gaps.append("Base poll incomplete. Check switch collection notes.")
         coverage = defaultdict(list)
         for gap in gaps:

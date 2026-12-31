@@ -181,6 +181,8 @@ class DialogTests(WindowCase):
             self.assertEqual(self.window.sheets, [form])
             self.window._poll_action.trigger()
             self.assertFalse(self.window.polling)
+            self.window.go(app.SWITCHES)        # A retry with an approved SSH key starts by itself.
+            self.assertTrue(form.isAncestorOf(self.window.focusWidget()))
             QTest.keyClick(form.accept_button, Qt.Key_Escape)
 
         while_open(form, tab_round)

@@ -123,6 +123,7 @@ class MainWindow(QWidget):
         self._folder = Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation))
         self._file = ""                         # the saved poll on screen, if there is one
         self._done = self._read = self._due = 0
+        self._first_part: dict = {}             # read before a retry with newly approved keys
         self._changed_failure = False
         # About closing: a question is up, the answer was yes, or it waits for an export (see _carry_on).
         self._asking = self._sure = self._leaving = False
@@ -217,6 +218,7 @@ class MainWindow(QWidget):
         self._file = filename
         self._folder = Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation))
         self._done = self._read = self._due = 0
+        self._first_part = {}
         self._changed_failure = False
         self._export_thread = None
         self._show_state()
@@ -305,7 +307,8 @@ class MainWindow(QWidget):
         self.nav[name].setChecked(True)
         self._stack.setCurrentWidget(page)
         # Onto the page's list, or the page itself. Otherwise Qt picks out its first button.
-        (page.main if page.main.isVisibleTo(page) else page).setFocus()
+        if not self.sheets:                     # an open sheet keeps the keyboard
+            (page.main if page.main.isVisibleTo(page) else page).setFocus()
 
     def show_map_port(self, switch, port):
         self.go(MAP)
@@ -433,6 +436,8 @@ class MainWindow(QWidget):
         self.polling = True
         self._stop.clear()
         self._done, self._read, self._due = 0, 0, len(jobs)
+        if approved is None:
+            self._first_part = {}
         self._changed_failure = False
         self.results.banner.hide()
         if not retry or (review and not keep_addresses):
@@ -500,9 +505,13 @@ class MainWindow(QWidget):
         self.comparison.reset(bool(self.space.results))
         self._show_state()
         self._show_unpolled()
+        # A retry with newly approved keys ends the same poll, so count both parts.
+        outcomes = self._first_part | outcomes
+        self._first_part = {}
         if reviews and not stopped:
             approved = self._review_keys(reviews)
             if approved:
+                self._first_part = outcomes
                 self.poll(retry=True, approved=approved)
                 return
         self._show_outcome(outcomes, stopped)
@@ -752,11 +761,9 @@ class MainWindow(QWidget):
         self._show_state()
         # Not a daemon: closing the app waits for a complete workbook.
         baseline = self.space.port_baseline
-        # Fibre needs failed switch identities too, to match the map's ambiguity checks.
-        use_poll = self.space.av_vlans or baseline or any(s.fibre.requested for s in self.exporting)
-        snapshot = self.space.poll if use_poll else self.exporting
+        # The whole poll, so that the workbook also lists the switches that failed.
         self._export_thread = threading.Thread(
-            target=self._export_worker, args=(snapshot, path, addresses, raw, baseline), daemon=False)
+            target=self._export_worker, args=(self.space.poll, path, addresses, raw, baseline), daemon=False)
         try:
             self._export_thread.start()
         except RuntimeError:

@@ -10,14 +10,15 @@ from unittest.mock import Mock, patch
 
 import paramiko
 from netmiko.base_connection import BaseConnection
-from netmiko.exceptions import ReadTimeout
+from netmiko.exceptions import ReadException, ReadTimeout
 from paramiko.ssh_exception import (
-    AuthenticationException, IncompatiblePeer, NoValidConnectionsError, SSHException,
+    AuthenticationException, ChannelException, IncompatiblePeer, NoValidConnectionsError, SSHException,
 )
 
 from pint_live.core.host_keys import HostKeyError, HostKeyPolicy, save_approved
 from pint_live.core.polling import run_poll
 from pint_live.core.session import Credentials, SessionError, SwitchTarget, open_session
+from pint_live.models import UnpolledSwitch
 from pint_live.vendors import REGISTRY
 
 
@@ -112,6 +113,24 @@ class ConnectionFailureTests(_IsolatedSession):
         ]:
             with self.subTest(cause=repr(cause)):
                 self.assertEqual(self._message(cause), expected)
+
+    def test_a_session_dropped_after_login_does_not_blame_the_address(self):
+        dropped = "The switch closed the session after login. Are all its sessions in use?"
+        for cause in (SSHException("SSH session not active"), ChannelException(4, "Resource shortage")):
+            with self.subTest(cause=repr(cause)), patch("paramiko.SSHClient.connect"), \
+                    patch("paramiko.SSHClient.invoke_shell", side_effect=cause):
+                with self.assertRaises(SessionError) as caught:
+                    open_session(SwitchTarget("192.0.2.1", Credentials("user", "password")))
+                self.assertEqual(str(caught.exception), dropped)
+        for driver in ("ruckus_fastiron", "ruckus_fastiron_telnet"):
+            for cause in (ReadException("Channel stream closed by remote device."), OSError("Socket is closed")):
+                with self.subTest(driver=driver, cause=repr(cause)), patch.object(
+                        BaseConnection, "establish_connection"), patch.object(
+                        BaseConnection, "_try_session_preparation", side_effect=cause):
+                    with self.assertRaises(SessionError) as caught:
+                        open_session(SwitchTarget("192.0.2.1", Credentials("user", "password")), driver)
+                    self.assertEqual(str(caught.exception), dropped)
+        self.assertEqual(UnpolledSwitch("192.0.2.1", dropped).reason, dropped)
 
     def test_telnet_failures_name_telnet(self):
         refused = ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")

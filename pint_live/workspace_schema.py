@@ -56,30 +56,6 @@ FIELDS = {
     "Metric": "value unit low_alarm low_warning high_warning high_alarm indicator comparable",
 }
 ALLOWED = {name: frozenset(keys.split()) for name, keys in FIELDS.items()}
-WARNINGS = {
-    "show lag was refused", "show version returned nothing", "show running-config was cut short",
-    "show mac address-table stopped at a page break",
-    "show lldp neighbors detail had conflicting neighbour fields",
-    "show fdp neighbors detail had incomplete or conflicting neighbour details",
-    "show fdp neighbors detail returned no usable detail",
-}
-# Mirror only the reviewed AV commands and fixed diagnostic suffixes. A
-# plausible suffix on an arbitrary command must not authorise its storage.
-AV_COMMANDS = {
-    "Cisco IOS": ("show cdp neighbors detail", "show lldp neighbors detail", "show etherchannel summary",
-                  "show ip igmp snooping", "show ip igmp snooping querier detail",
-                  "show ip igmp snooping mrouter", "show ip igmp snooping groups",
-                  "show policy-map interface", "show mls qos interface",
-                  "show mls qos interface queueing", "show mls qos maps dscp-output-q"),
-    "Ruckus": ("show ip multicast", "show ip multicast group", "show qos-tos", "show qos-profiles all"),
-    "HP/Aruba": ("show ip igmp", "show ip igmp config", "show qos type-of-service",
-                 "show qos queue-config", "show bandwidth output", "show lldp info remote-device"),
-}
-GAPS = {vendor: {f"{command} {suffix}" for command in commands for suffix in (
-    "timed out", "failed", "not read", "returned no data", "refused, unsupported or incomplete"
-)} for vendor, commands in AV_COMMANDS.items()}
-GENERAL_GAPS = {"Unsupported platform. IGMP and QoS unknown.",
-                "Unrecognised AV output. IGMP and QoS unknown."} | WARNINGS
 COUNTER_OUTCOMES = {
     "", "Counter read complete.", "Counter watch complete.", "The switch refused a counter read.",
     "Counter check stopped.", "Counter check reached the 30-second limit.",
@@ -92,6 +68,15 @@ COUNTER_OUTCOMES = {
     "The switch does not support this counter command.",
     "Counter read failed or timed out. Check the switch connection.",
 }
+MAX_NOTE = 4096
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def check_note(text):
+    """The app's wording grows with each version, so check only its length and characters."""
+    check(len(text) <= MAX_NOTE and not _CONTROL.search(text))
+
+
 HANDLING = {"", "preserve", "reset", "unknown"}
 QOS_REASONS = {
     "Cisco IOS": {
@@ -115,15 +100,16 @@ _POLICY = re.compile(r"((?:input|output) [\w.:-]{1,128}) "
 
 
 def check_reason(vendor, qos):
-    if not qos.reason:
-        return
+    check_note(qos.reason)
     fixed = QOS_REASONS.get(vendor, {}).get(qos.reason)
     if fixed is not None:
         check(qos.handling == fixed)
         return
-    # The policy identifier must also occur as an actual configured policy.
     match = _POLICY.fullmatch(qos.reason)
-    check(vendor == "Cisco IOS" and match is not None and match[1] in qos.policy.split(", "))
+    if match is None:
+        return
+    # The policy identifier must also occur as an actual configured policy.
+    check(vendor == "Cisco IOS" and match[1] in qos.policy.split(", "))
     expected = {"marking unresolved": "unknown", "preserves DSCP 34/46/56": "preserve"}
     check(qos.handling == expected.get(match[2], "reset"))
 
@@ -173,8 +159,6 @@ POWER_OUTCOMES = {"Read", "Read failed", "Empty reply", "Timed out", "Unrecognis
                   "Refused", "Access refused", "Unsupported"}
 _STATE_CHANGE = "PoE port state changed between Cisco readings. Affected draw is unknown."
 _HP_DISABLED = "PoE enabled with detection disabled indicates insufficient module power."
-_POWER_NOTES = {"Unsupported platform. PoE unknown.", "PoE collection cancelled.", _STATE_CHANGE,
-                "This example shows selected ports. Totals cover the whole switch."}
 _CISCO_STATES = {"on", "off", "faulty", "power-deny", "power-denied", "errdisable", "err-disabled"}
 _HP_STATES = {"Disabled", "Delivering", "Searching", "Other Fault", "Fault", "Denied", "Power Denied"}
 _DENIED = {"denied", "power denied", "power-deny", "power-denied"}
@@ -183,10 +167,10 @@ _DENIED = {"denied", "power denied", "power-deny", "power-denied"}
 def check_power_port(p, commands):
     check(commands and p.unit in ("W", "mW"))
     state, note = p.status, p.note
+    check_note(note)
     denied = state.casefold() in _DENIED
     if commands[0] == POWER_READS[0][0]:
         check(state.casefold() in {"on", "off", "non-pd", "denied", "fault"})
-        check(note in ("", "Dynamic allocation."))
     elif commands[0] == POWER_READS[1][0]:
         if state == "State changed":
             matches = re.fullmatch(r"First read ([a-z-]+)\. Second read ([a-z-]+)\. "
@@ -196,11 +180,9 @@ def check_power_port(p, commands):
             denied = bool(set(matches.groups()) & _DENIED)
         else:
             check(state in _CISCO_STATES)
-            check(note == "" or (denied and note == "Check the port limit and the available PoE budget."))
     else:
         check(state in _HP_STATES)
-        check(not note or (state == "Disabled" and note == _HP_DISABLED))
-        denied = denied or note == _HP_DISABLED
+        denied = denied or (state == "Disabled" and note.startswith(_HP_DISABLED))
     # A missing boolean defaults to False. That cannot override a denial.
     check(p.denied == denied)
 
@@ -221,6 +203,22 @@ def host(value):
         check(str(address) != "255.255.255.255")
 
 
+def refused_host(targets):
+    """The first host that the switch list cannot hold, or nothing."""
+    for row in targets:
+        try:
+            host(row["host"])
+        except ValueError:
+            return row["host"]
+    return ""
+
+
+def polled_host(value):
+    """Whatever was typed for the poll. Unlike the switch list, nothing connects to it."""
+    check(value)
+    check_note(value)
+
+
 def version(v):
     return type(v) is str and bool(re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,4}){2}", v))
 
@@ -230,7 +228,7 @@ def vlan(v):
 
 
 def port(key):
-    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9./ -]{0,62}", key) and
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9./: -]{0,62}", key) and
                 re.search(r"[0-9]", key))
 
 
@@ -272,12 +270,13 @@ def build(cls, value):
             check(type(value[key]) is list and len(value[key]) <= limit)
     item = cls(**{k: build(fields[k], v) for k, v in value.items()})
     if name == "UnpolledSwitch":
-        host(item.host)
+        polled_host(item.host)
         check(reviewed_reason(value["reason"]) == value["reason"])
     elif name == "ParsedSwitchData":
-        host(item.host)
+        polled_host(item.host)
         check(item.polled_at is not None and len(item.counter_runs) <= MAX_RUNS)
-        check(all(x in WARNINGS for x in item.warnings))
+        for text in item.warnings:
+            check_note(text)
     elif name == "LagEntry":
         check(re.fullmatch(r"[0-9]{1,8}", item.lag_id))
         check(all(port(k) for k in item.member_states))
@@ -285,7 +284,8 @@ def build(cls, value):
         check_neighbour(item)
     elif name == "Evidence":
         check(item.vendor in VENDORS or item.vendor == "")
-        check(all(g in GENERAL_GAPS or g in GAPS.get(item.vendor, ()) for g in item.gaps))
+        for text in item.gaps:
+            check_note(text)
         for qos in item.qos.values():
             check_reason(item.vendor, qos)
         check(all(k == "*" or vlan(k) for k in item.igmp))
@@ -295,7 +295,8 @@ def build(cls, value):
     elif name == "CounterRun":
         check(item.outcome in COUNTER_OUTCOMES)
     elif name == "PowerData":
-        check(all(n in _POWER_NOTES for n in item.notes))
+        for text in item.notes:
+            check_note(text)
         sequence = tuple(s.command for s in item.samples)
         check(any(sequence == commands[:len(sequence)] for commands in POWER_READS))
         check(all(s.outcome == "Read" for s in item.samples[:-1]))
@@ -309,9 +310,11 @@ def build(cls, value):
     elif name == "PowerSample":
         check(item.outcome in POWER_OUTCOMES)
     elif name == "PowerPool":
-        check(item.unit in ("W", "mW") and not item.note)
+        check(item.unit in ("W", "mW"))
+        check_note(item.note)
     elif name == "Optic":
-        check(not item.note and (not item.model or item.inline_model or item.model_command))
+        check_note(item.note)
+        check(not item.model or item.inline_model or item.model_command)
     return item
 
 

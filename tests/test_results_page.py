@@ -8,7 +8,7 @@ from PySide6.QtTest import QTest
 
 from pint_live.arp import ArpEntry, ArpTable
 from pint_live.models import InterfaceEntry, LagEntry, MacEntry, NeighborEntry
-from pint_live.ui import theme
+from pint_live.ui import app, theme
 from pint_live.ui.results_page import _tagged, faceplate, link_cell
 from tests.qt import WindowCase, parsed, right_click, rows, text_of, wait_until
 
@@ -60,6 +60,23 @@ class ResultsPageTests(WindowCase):
         self.assertEqual([button.text() for button in self.page.filter._buttons.values()],
                          ["All  5", "Up  2", "Down  2", "Disabled  1", "Unknown  0"])
         self.assertEqual(self.table.groups[1].counts, [("0 up", "success"), ("2 down", "muted"), ("1 disabled", "faint")])
+
+    def test_a_port_channel_in_an_ordinary_poll_is_a_lag_not_a_port(self):
+        switch = parsed(ports=("Gi1/0/1", "Gi1/0/2", "Po1"))
+        self.show(switch)
+        stats = self.page.stats["ports"]
+        self.assertEqual((stats.number.text(), stats.note.text()), ("2", "and 1 LAG"))
+        self.assertEqual(self.table.groups[0].counts[0], ("2 up", "success"))
+        self.assertEqual(sum(map(len, faceplate(switch))), 2)
+        self.window.go(app.MAP)
+        self.assertIn("2 ports", self.window.map_page.main.item(0).text())
+
+    def test_a_port_that_left_its_bundle_is_still_listed_with_it(self):
+        self.show(parsed(ports=("Gi1/0/1", "Gi1/0/2", "Gi1/0/3"), lags=[LagEntry(
+            "1", interface="Po1", link="Up", members=["Gi1/0/1", "Gi1/0/2"],
+            member_states={"Gi1/0/1": "Up", "Gi1/0/2": "Down", "Gi1/0/3": "Standalone"})]))
+        self.table.select(self.table.groups[0].rows[0])
+        self.assertIn("Gi1/0/1 (Up), Gi1/0/2 (Down), Gi1/0/3 (Standalone)", text_of(self.page.details))
 
     def test_unknown_links_stay_visible_and_separate_from_down(self):
         switch = parsed(ports=("1", "2", "3", "4", "5", "6"))

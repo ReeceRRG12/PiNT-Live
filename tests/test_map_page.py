@@ -2,7 +2,8 @@
 
 from unittest.mock import patch
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from openpyxl import load_workbook
 
@@ -129,6 +130,26 @@ class MapTests(WindowCase):
             self.assertEqual(self.page.heading.text(), booth.title)
             self.page.fit_button.click()
             self.assertAlmostEqual(view.transform().m11(), fitted)
+
+    def test_a_scroll_zooms_by_how_far_it_moved(self):
+        self.show_map(*sample().switches)
+        view = self.canvas
+
+        def scroll(distance, times=1):
+            view.fit()
+            before = view.transform().m11()
+            centre = QPointF(view.viewport().rect().center())
+            for _ in range(times):
+                qt.sendEvent(view.viewport(), QWheelEvent(
+                    centre, view.viewport().mapToGlobal(centre), QPoint(), QPoint(0, distance),
+                    Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False))
+            return view.transform().m11() / before
+
+        notch = scroll(120)                     # A wheel moves 120 for each notch.
+        self.assertAlmostEqual(notch, 1.2)
+        self.assertAlmostEqual(scroll(-120), 1 / 1.2)
+        self.assertLess(scroll(6), 1.02)        # A trackpad sends many small steps.
+        self.assertAlmostEqual(scroll(6, 20), notch)
 
     def test_empty_failed_only_unresolved_and_missing_member_state(self):
         self.window.go(app.MAP)

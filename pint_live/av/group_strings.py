@@ -27,9 +27,9 @@ _RANGE = re.compile(
 _PORT = re.compile(
     rf"{_HP_PREFIX}[0-9]{{1,4}}"
     r"|(?:lg|po|port-channel) *[0-9]{1,5}"
-    r"|e?[0-9]{1,4}/[0-9]{1,4}/[0-9]{1,4}"
-    r"|(?:gi|te|fa|tw|twe|fo|hu|fi|ap|et|eth|ethe|ethernet|fastethernet|"
-    r"(?:ten|forty|two|five|app)?gigabitethernet|twentyfivegige|hundredgige)"
+    r"|e?[0-9]{1,4}/[0-9]{1,4}/[0-9]{1,4}(?::[0-9])?"
+    r"|(?:gi|te|fa|tw|twe|fo|fou|hu|fi|fif|ap|et|eth|ethe|ethernet|fastethernet|"
+    r"(?:ten|forty|two|five|app)?gigabitethernet|(?:twentyfive|fifty|(?:four)?hundred)gige)"
     r" *[0-9]{1,5}(?:/[0-9]{1,5}){0,3}(?:\.[0-9]{1,5})?",
     re.I | re.ASCII,
 )

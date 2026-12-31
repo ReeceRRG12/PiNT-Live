@@ -69,6 +69,17 @@ VL40 : 0 groups, 0 group-ports
         self.assertEqual(av.igmp["40"].groups, ["None"])
         self.assertEqual(av.gaps, ["show ip multicast group incomplete or unrecognised"])
 
+    def test_a_heading_can_end_with_tracking_enabled(self):
+        table = """VL70 : 2 groups, 2 group-port, tracking_enabled
+    group         p-port  ST   QR   life mode source
+1   226.1.1.1     1/1/33  yes  yes  120  EX   0
+2   224.1.1.2     1/1/35  yes  yes  120  EX   0"""
+        for text in (table, table.replace(", tracking_enabled", "")):
+            av = parse(self.data, "", {"show ip multicast": "VL70: dft V3, vlan cfg passive",
+                                       "show ip multicast group": text})
+            self.assertEqual(av.igmp["70"].groups, ["226.1.1.1 on 1/1/33", "224.1.1.2 on 1/1/35"])
+            self.assertNotIn("show ip multicast group incomplete or unrecognised", av.gaps)
+
     def test_edge_only_fast_leave_cannot_be_assumed_on_uplinks(self):
         av = parse(self.data, "vlan 20 by port\n multicast fast-leave-v2 edge-ports\n!", {})
         self.assertEqual(av.igmp["20"].fast_leave, "Edge ports only")

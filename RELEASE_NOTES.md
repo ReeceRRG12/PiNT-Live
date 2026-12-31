@@ -2,6 +2,75 @@
 
 ---
 
+## v2.2.1 (Stable) · Ruckus links, encrypted saves and review fixes
+
+Not yet released. The date and package checks will be added at release. [Download v2.2.1](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.1) for Windows x64, Apple Silicon or Intel Mac.
+
+**On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer versions require macOS 12 or later, or Windows 10 version 1809 or later.
+
+From v1.0.0 onwards, use **Settings → Check for updates**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download the package manually.
+
+Save your work and quit PiNT Live. Run the portable EXE on Windows, or open the DMG and drag PiNT Live into Applications on Mac. Each package has a SHA-256 checksum. Windows builds are unsigned. Mac apps are ad hoc signed and have no Apple notarisation.
+
+These fixes come from a full review of the code added between v1.6.0 and v2.2.0.
+
+### Map, Trace a VLAN and AV checks
+
+- Links between Ruckus switches appear again in the Map, traces, Fibre health and AV peers. FastIron sends a MAC address as its port ID, so Live uses the port description if the polled neighbour has a port of that name.
+- The AV check recognises Ruckus uplinks again and reports DSCP reset and fast leave faults on them. It uses the LLDP capabilities a device has enabled, not those it merely supports.
+- Two reports that name the same switch no longer count as a conflict.
+- A trace can verify uplinks that carry only tagged VLANs, hops on Cisco and HP/Aruba switches, and older FastIron LAGs that have no row of their own. Cisco and HP/Aruba polls read no spanning tree state, so those hops say that forwarding was not read.
+- A trace reports a port in a different VLAN as **Excluded**. Phones no longer hide the reason a trace stopped.
+- If a poll includes a Ruckus switch, two Cisco switches that see each other only over CDP are drawn with a dashed line, and a trace does not verify that hop. Ruckus switches pass CDP on by default, so one could sit between them. With LLDP on both Ciscos, Live can verify the link.
+- A trace can verify a Cisco port-channel whose members do not repeat its native VLAN. If a VLAN is missing from a trunk and the native VLANs also differ, the trace names both.
+- A trace left open while a retry finishes keeps the ports you chose. Links in polls saved before v1.0.0 carry the same port warning as those saved before v1.6.0.
+- A Cisco port that drops out of its port-channel stays listed with it and shows its state, such as Down, Suspended or Standalone. Before, the bundle looked complete without it. A Cisco trunk that is down is no longer shown as an access port.
+- AV findings list different active queriers on one VLAN as a suspected fault. ProCurve replies such as **This switch is Querier** and **No Querier detected yet** are read.
+- Ruckus multicast groups are read when tracking is on. HP/Aruba IGMP tables with a high priority column no longer show snooping as disabled.
+
+### Encrypted workspaces
+
+- Polls with any collection note, or with an unusual typed address, can be saved. The documented 16 MiB limit now applies, and Live says when a poll is over it. If the switch list holds an entry that cannot be saved, Live names it before you type a passphrase.
+- A new copy of an open workspace starts with its switch list selected. Live says so when the list is left out.
+- Suggested filenames include the date and time, so a second save no longer clashes with the first.
+- A good copy still opens if an interrupted save left its temporary file behind.
+- v2.2.0 can refuse copies saved by v2.2.1. Open them in v2.2.1 or later.
+
+### Polling and port readings
+
+- Ruckus switches with no enable password can be polled when the login lands at `>`.
+- If a switch closes the session after login, Live says so and no longer blames the address.
+- More refusal messages are recognised. A running configuration reply with no configuration in it is noted, so Compare does not report its VLANs as removed.
+- FastIron PoE and optic reads wait up to 30 seconds for a slow reply. Optics are skipped only if the PoE read timed out or failed.
+- Cisco port names with four numbers, such as Te1/1/0/1, show their optics and PoE.
+- An empty FDP reply no longer marks a Ruckus switch incomplete. Neighbour names, ports and platforms are shown as the device sent them, including long text that wraps over several lines.
+- Ruckus ports split by a breakout cable, such as 1/2/4:1, are read with their VLANs, MACs, neighbours, optics and counters. Cisco 50G and 400G ports are matched to their configuration and neighbours.
+- Counter checks on Ruckus switches no longer fail when the prompt arrives late. Cisco ports that the switch has shut down can be read.
+- A Cisco PoE port over its police limit keeps its measured draw. A Ruckus optic with no light keeps its alarm, and a message between two optics no longer hides the rows after it.
+- If a poll retries after you approve new SSH keys, the result covers both parts. A dialog that is open at the time keeps the keyboard.
+
+### Find a device, Compare and Excel
+
+- **Find a device** suggests likely access ports on HP/Aruba switches. Two spellings of a device's name no longer count as an address conflict.
+- Compare treats different spellings of a neighbour's port as the same port. With polls saved before v1.6.0 it compares only the device and address. A nameless LLDP device no longer hides a moved Cisco uplink.
+- AV comparison lists a removed DSCP trust, QoS policy or querier setting as a change if both configurations were read in full.
+- The Excel Summary lists switches that failed to poll and names unfinished PoE and optic reads.
+- Cisco port-channels are counted as LAGs, not ports, in Results, Map, Compare and the Excel Summary.
+- Long lists on the IGMP and QoS sheets break between ports and never inside a number. A tagged VLAN list too long for one cell continues on the next row.
+- On a Mac, new exports and saved polls get normal file permissions, so colleagues can open them in a shared folder. A file you replace keeps the permissions it had. Live still refuses to save over a link to another file, and now says so.
+- **Find a device** fits the window when you resize it. The Map zooms smoothly with a trackpad.
+- Closing the window while **Address data** is open from **Find a device** now quits the app.
+
+### What we tested
+
+All 1,062 offline tests passed on macOS with Python 3.14 and again with Python 3.12. Each fix has its own test. We also compared 125 public switch captures with v2.2.0, and checked links and VLAN traces in saved polls from real Ruckus switches.
+
+The packaged apps have not been built or tried yet. Live switches, Windows and power loss remain untested. The exact wording of some replies, such as FDP switched off or PoE not supported, has not been confirmed on a switch. Neither has the layout of split Ruckus ports.
+
+Polls saved by v2.2.0 or earlier do not record Cisco ports that had dropped out of a port-channel. Poll again to see them.
+
+---
+
 ## v2.2.0 (Stable) · Encrypted workspaces
 
 30 December 2026. [Download v2.2.0](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.0) for Windows x64, Apple Silicon or Intel Mac.

@@ -155,7 +155,7 @@ def _membership(vlan, old, new):
 
 
 def _coverage(record):
-    return "\n".join(sorted(set(record.av.gaps + record.warnings))) or "No collection warning"
+    return "\n".join(sorted(set(record.av.gaps + record.problems))) or "No collection warning"
 
 
 def _igmp_coverage(reading):
@@ -174,7 +174,7 @@ def _pair(left, right, before, after):
         yield Delta(GAP, "Switch", "Platform", before.av.vendor or "Unknown", after.av.vendor or "Unknown",
                     "Confirm the switch identity and compare the same platform.")
         return
-    if before.av.gaps or after.av.gaps or before.warnings or after.warnings:
+    if before.av.gaps or after.av.gaps or before.problems or after.problems:
         yield Delta(GAP, "Switch", "Collection notes", _coverage(before), _coverage(after), _REPOLL,
                     "Only readings available on both sides can show a change.")
 

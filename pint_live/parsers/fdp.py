@@ -4,18 +4,22 @@ import re
 from collections import defaultdict
 from ipaddress import ip_address
 
-from pint_live.models import NeighborEntry, ParsedSwitchData
+from pint_live.models import FDP_EMPTY, NeighborEntry, ParsedSwitchData
 from pint_live.parsers.common import paged, read_refusal
 
 
 _COMMAND = "show fdp neighbors detail"
 _OUTGOING = "Port ID (outgoing port)"
-_LOCAL = re.compile(r"(?:(?:ethernet|ethe|eth|e) *)?([0-9]{1,5}(?:/[0-9]{1,5}){0,2}|mgmt[0-9]{1,3})", re.I)
-_REMOTE = re.compile(
-    r"((?:[a-z][a-z-]{0,31} *)?[0-9]{1,5}(?:/[0-9]{1,5}){0,3}(?:[.:][0-9]{1,5})?)"
-    r"(?: is (?:tagged|untagged|dual-mode)\b.*)?", re.I,
-)
+_LOCAL = re.compile(r"(?:(?:ethernet|ethe|eth|e) *)?([0-9]{1,5}(?:/[0-9]{1,5}){0,2}(?::[0-9])?|mgmt[0-9]{1,3})", re.I)
+_NONE = re.compile(r"no (?:[fc]dp )?(?:neighbou?rs?|entries)(?: found)?\.?", re.I)
+# FDP is off by default. The exact reply has not been seen on a switch.
+_OFF = re.compile(r"(?:(?:% *)?(?:error *[:-]* *)?(?:[fc]dp|foundry discovery protocol)\b.{0,40}\b(?:not (?:enabled|running)|disabled)\b.{0,40})?", re.I)
 _START = re.compile(r"(?im)^(?=[ \t]*device[ \t]+id[ \t]*:)")
+
+
+def _text(value: str) -> str:
+    """Keep what the neighbour sent, without control characters and within a length limit."""
+    return "".join(c for c in value if c.isprintable())[:128].strip()
 
 
 def _detail(block: str) -> NeighborEntry | None:
@@ -34,9 +38,8 @@ def _detail(block: str) -> NeighborEntry | None:
                 incomplete = True
             break
         if key == "device id":
-            value = re.split(r" configured as\b", value, maxsplit=1, flags=re.I)[0]
-            if (re.fullmatch(r"[\w.-][\w.() -]{0,127}", value)
-                    and value.casefold() not in {"none", "unknown", "not advertised", "-"}):
+            value = _text(re.split(r" configured as\b", value, maxsplit=1, flags=re.I)[0])
+            if value and value.casefold() not in {"none", "unknown", "not advertised", "-"}:
                 values["device"].add(value)
             else:
                 incomplete = True
@@ -57,7 +60,7 @@ def _detail(block: str) -> NeighborEntry | None:
         elif key in {"platform", "capabilities"}:
             parts = re.split(r", *capabilities *: *", value, maxsplit=1, flags=re.I)
             for field, item in zip((key, "capabilities"), parts):
-                if re.fullmatch(r"[\w.()+/ -]{1,128}", item):
+                if item := _text(item):
                     values[field].add(item)
                 else:
                     incomplete = True
@@ -75,8 +78,8 @@ def _detail(block: str) -> NeighborEntry | None:
                 if label.strip().lower() != _OUTGOING.lower():
                     incomplete = True
                     continue
-            if match := _REMOTE.fullmatch(value.strip()):
-                values["remote"].add(match[1])
+            if port := _text(re.split(r" is (?:tagged|untagged|dual-mode)\b", value, maxsplit=1, flags=re.I)[0]):
+                values["remote"].add(port)
             else:
                 incomplete = True
 
@@ -103,9 +106,13 @@ def _detail(block: str) -> NeighborEntry | None:
 
 def parse_fdp(output: str, data: ParsedSwitchData) -> None:
     """Retain distinct sightings without guessing the protocol from the model."""
-    if output.strip().lower() in {"no entries found.", "no entries found"}:
+    reply = " ".join(output.split())
+    if _NONE.fullmatch(reply):
         return
-    if not output.strip() or paged(output) or read_refusal(output):
+    if _OFF.fullmatch(reply):
+        data.warnings.append(FDP_EMPTY)
+        return
+    if paged(output) or read_refusal(output):
         data.warnings.append(f"{_COMMAND} returned no usable detail")
         return
 

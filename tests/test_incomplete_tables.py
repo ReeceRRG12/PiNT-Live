@@ -11,6 +11,21 @@ class IncompleteTablesTests(unittest.TestCase):
             self.assertTrue(collection_warnings({"show interfaces status":text}))
         self.assertFalse(collection_warnings({"show running-config":"description --More--"}))
 
+    def test_refusals_worded_by_the_login_server(self):
+        from pint_live.core.polling import collection_warnings
+        for reply in ("Error - Authorization failed", "User lab is not authorized to run this command",
+                      "Command not allowed", "This command requires a higher privilege level.",
+                      "Error: command authorization failed", "% Not authorized"):
+            for command in ("show running-config", "show mac-address"):
+                with self.subTest(reply=reply, command=command):
+                    self.assertEqual(collection_warnings({command: reply}), [f"{command} was refused"])
+        config = "show running-config"
+        self.assertEqual(collection_warnings({config: "Please contact the network team."}),
+                         [f"{config} returned no configuration"])
+        for reply in ("Current configuration:\n!\nend", "Running configuration:\n\n; J9773A Configuration Editor",
+                      "hostname LAB", "vlan 1\n exit"):
+            self.assertEqual(collection_warnings({config: reply}), [])
+
     def test_cisco_cut(self):
         from pint_live.collectors.cisco_ios import RawSwitchData
         raw = RawSwitchData("lab", interfaces_output="Gi1 connected trunk full 1000",

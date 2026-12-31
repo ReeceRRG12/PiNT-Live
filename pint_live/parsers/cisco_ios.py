@@ -281,7 +281,9 @@ def _normalize_port(name: str) -> str:
         ("FastEthernet", "Fa"),
         ("TwentyFiveGigE", "Twe"),
         ("FortyGigabitEthernet", "Fo"),
+        ("FiftyGigE", "Fif"),
         ("HundredGigE", "Hu"),
+        ("FourHundredGigE", "Fou"),
         ("TwoGigabitEthernet", "Tw"),
         ("FiveGigabitEthernet", "Fi"),
         ("AppGigabitEthernet", "Ap"),
@@ -365,6 +367,8 @@ def _parse_running_config(output: str, data: ParsedSwitchData, *, allow_defaults
             continue
         if re.match(r"channel-group\s+\d+\b", stripped, re.I):
             intf_config[current_intf]["member"] = True
+        if re.fullmatch(r"switchport\s+mode\s+trunk", stripped, re.I):
+            intf_config[current_intf]["trunk"] = True
         am = _ACCESS_RE.search(stripped)
         if am:
             intf_config[current_intf]["access"] = am.group(1)
@@ -395,6 +399,9 @@ def _parse_running_config(output: str, data: ParsedSwitchData, *, allow_defaults
         # full description from the running config when there is one.
         if cfg.get("description"):
             intf.description = cfg["description"]
+        # Some models list a trunk that is down under its access VLAN.
+        if cfg.get("trunk") and intf.link != "Up" and intf.pvid.isdecimal():
+            intf.tag, intf.pvid = "Yes", ""
         # An unfinished trunk can end halfway through a VLAN number or before
         # a later "allowed vlan add". Use only complete interface blocks.
         if intf.tag == "Yes" and intf.port == current_intf:

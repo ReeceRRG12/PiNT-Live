@@ -10,7 +10,7 @@ from pint_live.models import ParsedSwitchData
 from pint_live.parsers.ruckus import _expand_lag_list, _parse_port_list
 
 COMMANDS = ("show ip multicast", "show ip multicast group", "show qos-tos", "show qos-profiles all")
-_PORT = r"(?:e?\d+/\d+/\d+|lg\d+)"
+_PORT = r"(?:e?\d+/\d+/\d+(?::\d)?|lg\d+)"
 _IPV4 = r"(?:\d{1,3}\.){3}\d{1,3}"
 _SCHEDULING = {
     "strict": "Strict priority",
@@ -42,7 +42,7 @@ def _config(data: ParsedSwitchData, config: str, result: Evidence) -> None:
             vlan = port = ""
         if m := re.match(r"vlan (\d{1,4})\b", line):
             vlan = m[1]
-        elif m := re.fullmatch(r"interface (?:ethernet|ethe) *(\d+/\d+/\d+)", line):
+        elif m := re.fullmatch(r"interface (?:ethernet|ethe) *(\d+/\d+/\d+(?::\d)?)", line):
             port = m[1]
         elif m := re.fullmatch(r"interface lag *(\d+)|lag .+ (?:dynamic|static) id (\d+)", line):
             number = m[1] or m[2]
@@ -153,7 +153,7 @@ def _groups(text: str, result: Evidence) -> bool:
         if line.startswith("vl"):
             current = None
             previous = ""
-            heading = re.fullmatch(r"vl(\d{1,4})\s*:\s*(\d+) groups?(?:,\s*(\d+) group-ports?)?", line)
+            heading = re.fullmatch(r"vl(\d{1,4})\s*:\s*(\d+) groups?(?:,\s*(\d+) group-ports?)?(?:,.*)?", line)
             if not heading or not 1 <= int(heading[1]) <= 4094 or heading[1] in counts:
                 incomplete = True
                 continue
