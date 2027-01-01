@@ -1,0 +1,155 @@
+name: Protected PiNT Live macOS signing
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full reviewed main commit for both DMGs
+        type: string
+        required: true
+
+env:
+  BUILD_PYTHON: "3.12.16"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-signing-pilot
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'ReeceRRG12/PiNT-Live' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'ReeceRRG12' && github.triggering_actor == 'ReeceRRG12' &&
+      github.run_attempt == '1' &&
+      inputs.release_sha == github.sha
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            architecture: arm64
+            archive: cpython-3.12.16+20261215-aarch64-apple-darwin-install_only.tar.gz
+            sha256: 8f49cf65aeaf5f9e412ba809c8fd298bdd062e51995dcbe68fc566d70495ead4
+          - runner: macos-15-intel
+            architecture: x64
+            archive: cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz
+            sha256: b97d29d167d50b9e266b853edfcf8a2ff7923fb063cdf72c7e8f62e4ea9fc2f6
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify and install Astral's standalone Python
+        shell: bash
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          # Pinned above from the 20261215 release's SHA256SUMS.
+          cd "$RUNNER_TEMP"
+          mkdir pint-runtime
+          cd pint-runtime
+          curl -fsSL --retry 3 -o runtime.tar.gz \
+            "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/$ARCHIVE"
+          echo "$SHA256  runtime.tar.gz" | shasum -a 256 -c -
+          tar -xzf runtime.tar.gz
+          test -x python/bin/python
+          echo "$PWD/python/bin" >> "$GITHUB_PATH"
+
+      - name: Install application and build tools
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, platform, sys
+          print(sys.executable, sys.version)
+          if platform.python_version() != os.environ["BUILD_PYTHON"]:
+              sys.exit("Unexpected build interpreter")
+          PY
+          if [[ "$RUNNER_OS" == "macOS" && "$RUNNER_ARCH" == "X64" ]]; then
+            # Current cryptography releases have no Intel macOS wheel. Its
+            # source build must not share Python's differently-versioned SSL.
+            MACOSX_DEPLOYMENT_TARGET=12.0 OPENSSL_STATIC=1 OPENSSL_DIR="$(brew --prefix openssl@3)" \
+              python -m pip install --force-reinstall --no-cache-dir \
+              --no-binary=cryptography -c scripts/build-constraints.txt cryptography
+          fi
+          python -m pip install -c scripts/build-constraints.txt . pyinstaller
+          python -m pip check
+
+      - name: Run automated tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build and verify native release package
+        shell: bash
+        run: |
+          version=$(python -c 'from pint_live import __version__; print(__version__)')
+          python scripts/build_release.py --tag "v$version"
+
+
+      - name: Archive candidate preserving symlinks
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/PiNT Live.app" candidate.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-candidate-${{ matrix.architecture }}
+          path: candidate.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    env:
+      PILOT_ARCH: ${{ matrix.architecture }}
+    if: >-
+      github.run_attempt == '1' && github.triggering_actor == 'ReeceRRG12' &&
+      github.ref == 'refs/heads/main' && inputs.release_sha == github.sha
+    environment: macos-signing-live
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [arm64, x64]
+    runs-on: ${{ matrix.architecture == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned-candidate-${{ matrix.architecture }}
+          path: input
+      - name: Inspect candidate without credentials
+        run: |
+          ditto -x -k input/candidate.zip extracted
+          /usr/bin/python3 -I -B scripts/macos_pilot.py inspect
+      - name: Sign, notarize and seal
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          PILOT_ARCHIVE_PASSWORD: ${{ secrets.PILOT_ARCHIVE_PASSWORD }}
+        run: /usr/bin/python3 -I -B scripts/macos_pilot.py sign
+      - name: Check hardened app after credential cleanup
+        run: |
+          "extracted/PiNT Live.app/Contents/MacOS/PiNT Live" --smoke-test "$RUNNER_TEMP/live.json"
+          /usr/bin/python3 -I -B - <<'PY'
+          import json, os, pathlib, plistlib
+          report = json.loads((pathlib.Path(os.environ["RUNNER_TEMP"]) / "live.json").read_text())
+          info = plistlib.loads(pathlib.Path("extracted/PiNT Live.app/Contents/Info.plist").read_bytes())
+          if not report.get("ok") or report["version"] != info["CFBundleVersion"] or report["python"] != os.environ["BUILD_PYTHON"]:
+              raise SystemExit("Signed app smoke failed")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: encrypted-live-${{ matrix.architecture }}-${{ github.run_id }}
+          path: private-pilot.dmg
+          if-no-files-found: error
+          retention-days: 1
