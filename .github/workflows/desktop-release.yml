@@ -1,4 +1,4 @@
-name: Build Desktop Release
+name: Build Desktop Trial
 
 on:
   workflow_dispatch:
@@ -6,27 +6,20 @@ on:
       tag:
         description: Release tag to build
         required: true
-        default: v2.2.2
+        default: v2.2.3
       ref:
         description: Branch to build instead, to try the packages before tagging. Never published
         required: false
-      publish:
-        description: Publish from this tag commit after all native builds pass (fresh dispatch only)
-        type: boolean
-        default: false
-  push:
-    tags:
-      - "v*"
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  group: desktop-release-${{ inputs.tag }}
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  RELEASE_TAG: ${{ inputs.tag }}
   # If a trial fails on any platform, revert all three to 3.12.10 and retest before tagging.
   BUILD_PYTHON: "3.12.16"
 
@@ -36,7 +29,7 @@ jobs:
     outputs:
       commit: ${{ steps.resolve.outputs.commit }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ inputs.ref || format('refs/tags/{0}', env.RELEASE_TAG) }}
           persist-credentials: false
@@ -66,7 +59,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Check out release tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
@@ -133,7 +126,7 @@ jobs:
         run: python scripts/build_release.py --tag "$RELEASE_TAG"
 
       - name: Upload release assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: PiNT-Live-${{ env.RELEASE_TAG }}-${{ matrix.target }}
           path: dist/release/*
@@ -142,60 +135,9 @@ jobs:
 
       - name: Upload frozen smoke report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: smoke-${{ matrix.target }}
           path: build/*-smoke.json
           if-no-files-found: ignore
           retention-days: 14
-
-  publish:
-    name: Publish verified desktop release
-    needs: [source, build]
-    if: github.event_name == 'push' || (inputs.publish && !inputs.ref)
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      BUILD_COMMIT: ${{ needs.source.outputs.commit }}
-    steps:
-      - name: Require a fresh request for the tested commit
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$GITHUB_RUN_ATTEMPT" = 1
-          test "$BUILD_COMMIT" = "$GITHUB_SHA"
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.source.outputs.commit }}
-          persist-credentials: false
-      - name: Verify publisher checkout before using it
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$BUILD_COMMIT"
-          git diff --quiet HEAD -- scripts RELEASE_NOTES.md
-      - name: Download all native release assets
-        uses: actions/download-artifact@v4
-        with:
-          pattern: PiNT-Live-${{ env.RELEASE_TAG }}-*
-          path: release
-          merge-multiple: true
-
-      - name: Verify complete asset set and checksums
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd release
-          test -f "PiNT-Live-${RELEASE_TAG}-Windows-x64.exe"
-          test -f "PiNT-Live-${RELEASE_TAG}-macOS-Apple-Silicon.dmg"
-          test -f "PiNT-Live-${RELEASE_TAG}-macOS-Intel.dmg"
-          test "$(find . -name '*.sha256.txt' | wc -l)" -eq 3
-          sha256sum --check ./*.sha256.txt
-
-      - name: Publish GitHub Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: python3 -m scripts.publish_release "$RELEASE_TAG" "$BUILD_COMMIT"

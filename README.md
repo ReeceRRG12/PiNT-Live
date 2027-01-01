@@ -49,21 +49,21 @@ PiNT Live fixes that. Provide it with a list of switch IPs and credentials, poin
 
 ## Download the desktop app
 
-[**Download PiNT Live v2.2.2 Stable**](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.2). No Python installation needed.
+[**Download the latest stable PiNT Live**](https://github.com/ReeceRRG12/PiNT-Live/releases/latest). No Python installation needed.
 
 **On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).** Newer releases require macOS 12 or later.
 
 | Platform | Download | Open the app |
 |---|---|---|
-| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-v2.2.2-Windows-x64.exe` | Download and double-click the portable EXE. |
-| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-v2.2.2-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
-| macOS 12 or later, Intel | `PiNT-Live-v2.2.2-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| Windows 11, or Windows 10 version 1809 or later, x64 | `PiNT-Live-vX.Y.Z-Windows-x64.exe` | Download and double-click the portable EXE. |
+| macOS 12 or later, Apple Silicon (M-series) | `PiNT-Live-vX.Y.Z-macOS-Apple-Silicon.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
+| macOS 12 or later, Intel | `PiNT-Live-vX.Y.Z-macOS-Intel.dmg` | Open the DMG, drag **PiNT Live** into **Applications**, then launch it there. |
 
-These builds are not publisher-signed or Apple-notarised. Windows SmartScreen or macOS Gatekeeper may ask for approval. On macOS, if launch is blocked, follow [Apple's first-launch guidance](https://support.apple.com/en-gb/102445) only for the download you trust. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. The [validation sheet](docs/validation.md) lists what has been tested on real switches and what has not. Real Windows DHCP exports are still untested.
+From v2.2.3, the Mac app and disk image are Developer ID signed and Apple-notarised. Earlier versions, including v2.2.2, are not notarised. The Windows EXE remains unsigned and SmartScreen may ask for approval. Each download has a SHA-256 checksum alongside it. The Mac apps are built on macOS 15, and have not been tried on anything older. The [validation sheet](docs/validation.md) lists what has been tested on real switches and what has not. Real Windows DHCP exports are still untested.
 
 ### Checking for updates
 
-From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install v2.2.2 manually first.
+From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use **About → Check for updates**. On v0.7.0 or earlier, download and install the latest compatible version manually first.
 
 1. Open **Settings** and select **Check for updates**. **Check when PiNT Live opens** is off by default. If you turn it on, PiNT Live checks once in the background each time it starts, and shows an **Update to** button at the bottom left when there is a new version. It stays quiet when offline or up to date.
 2. Review the new version, its notes, file name and size. PiNT Live selects the Windows x64 EXE, Apple Silicon DMG or Intel Mac DMG for this computer. Choose **Download…** and pick a folder, or leave it for another time.
@@ -72,7 +72,7 @@ From v1.0.0 onwards, check for updates in **Settings**. On v0.8.0 to v0.9.4, use
 
 Checks use the public [PiNT Live GitHub Releases](https://github.com/ReeceRRG12/PiNT-Live/releases) API over HTTPS. They send no switch details, credentials, exports or installed version. The app examines up to 100 recent releases and offers only the highest newer stable `vX.Y.Z` version. It excludes drafts, prereleases and beta tags even if GitHub marks them as stable. The app only downloads a package after you request it. It checks the saved size and SHA-256 against the matching release checksum and, when present, GitHub's digest. Failed or cancelled downloads are discarded. Windows Internet zone metadata or macOS quarantine must be applied before the package becomes available.
 
-These checks detect corruption. Both the package and checksum come from GitHub, so verifying the publisher still requires signing. PiNT Live never launches a download, runs an installer or replaces the running app. Installation remains manual until publisher signing is available.
+These checks detect corruption. Both the package and checksum come from GitHub, so verifying the publisher still requires signing. PiNT Live never launches a download, runs an installer or replaces the running app. Installation remains manual on both platforms.
 
 The launch and appearance preferences are stored separately in `%APPDATA%\PiNT Live\updates.json` on Windows or `~/Library/Application Support/PiNT Live/updates.json` on macOS. They persist when you replace the app. Live keeps approved SSH public keys in its own OpenSSH-format `known_hosts` file beside `updates.json`. Checks and downloads leave polling sessions, imported data and exported files alone.
 
@@ -329,7 +329,7 @@ pint_live/
 
 ## 🚧 Status
 
-**v2.2.2 is stable.** It fixes the faults that v2.2.1 showed on real HP and Ruckus switches, and lets one AV poll cover the whole switch list. Those fixes were tested with made-up replies and have not been repeated on the real switches. See the [release notes](RELEASE_NOTES.md) and the [validation sheet](docs/validation.md).
+**v2.2.3 adds signed, notarised Mac packages.** It retains the v2.2.2 fixes for the faults that v2.2.1 showed on real HP and Ruckus switches, and lets one AV poll cover the whole switch list. Those fixes were tested with made-up replies and have not been repeated on the real switches. See the [release notes](RELEASE_NOTES.md) and the [validation sheet](docs/validation.md).
 
 Ruckus enable, HP/Aruba Operator and restricted Cisco logins still need field checks.
 

@@ -70,6 +70,8 @@ class SettingsPage(QWidget):
         self.progress = QProgressBar(textVisible=False)
         self.detail = Label(size=12, tone="muted", wrap=True)
         self.unsigned = Label(
+            "Open the disk image and drag PiNT Live into Applications. Follow macOS security prompts."
+            if sys.platform == "darwin" else
             "This update is unsigned. Install it manually and follow your system's security prompts.",
             12, tone="warning", wrap=True)
         self.download_button = Button("Download…", "download", "primary", on_click=download)

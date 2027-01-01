@@ -35,8 +35,11 @@ and mounted app, then open the app on the matching Mac. Retain receipts
 privately. Only the two DMGs and matching .sha256.txt files belong alongside
 the normal Windows x64 EXE and its checksum from the same commit.
 
-**Do not push a v* tag for signed releases.** The existing tag workflow
-automatically rebuilds and publishes unsigned Mac packages. A separately
-approved release handoff must use the verified signed files and preserve
-the six-asset manifest. Do not replace v2.2.2. Prepare the next version and
-release notes separately, then obtain all release and website approvals.
+The desktop trial workflow on this revision only builds packages on manual
+dispatch. Use the full candidate SHA as its ref and take only its Windows
+EXE and matching checksum. Discard its ad hoc Mac builds. For both DMGs use
+the protected workflow on exactly that SHA. Never tag an older revision
+with the legacy publisher. Check the new tag and release are absent before
+requesting approval to tag the reviewed commit. Create a fresh draft after
+approval, verify all six filenames, sizes and SHA-256 digests against the
+local manifest and publish only with explicit approval. Never replace v2.2.2.

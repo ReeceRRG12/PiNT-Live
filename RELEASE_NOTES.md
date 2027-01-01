@@ -2,6 +2,16 @@
 
 ---
 
+## v2.2.3 (Stable) · Signed Mac downloads
+
+[Download v2.2.3](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.3) for Apple Silicon, Intel Mac or Windows x64.
+
+Both Mac disk images and the apps inside them are signed with Developer ID and notarised by Apple. Earlier versions of PiNT Live may still describe every update as unsigned. The Windows portable EXE remains unsigned. Each download has its own SHA-256 checksum.
+
+Save your work and quit PiNT Live. On macOS 12 or later, open the DMG and drag PiNT Live into Applications. On Windows 10 version 1809 or later, run the portable EXE. On macOS 11, stay on [v0.9.4](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v0.9.4).
+
+---
+
 ## v2.2.2 (Stable) · Faults found on real switches
 
 31 December 2026. [Download v2.2.2](https://github.com/ReeceRRG12/PiNT-Live/releases/tag/v2.2.2) for Windows x64, Apple Silicon or Intel Mac.

@@ -294,11 +294,11 @@ class PublicationTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_trial_and_publish_gates_remain_in_their_respective_jobs(self):
+    def test_trial_cannot_publish_unsigned_packages(self):
         workflow = (publisher.ROOT / ".github/workflows/desktop-release.yml").read_text(encoding="utf-8")
         top, jobs = workflow.split("\njobs:\n")
         source, jobs = jobs.split("\n  build:\n")
-        build, publish = jobs.split("\n  publish:\n")
+        build = jobs
 
         def ordered(job, *steps):
             lines = [line.strip() for line in job.splitlines()]
@@ -306,8 +306,10 @@ class WorkflowTests(unittest.TestCase):
             for step in steps:
                 position = lines.index(step, position + 1)
 
-        ordered(top, "publish:", "type: boolean", "default: false", "push:", "tags:", '- "v*"',
-                "permissions:", "contents: read")
+        ordered(top, "workflow_dispatch:", "tag:", "ref:", "permissions:", "contents: read")
+        for forbidden in ("push:", "publish:", "contents: write", "GH_TOKEN:", "scripts.publish_release",
+                          "continue-on-error:", "gh release"):
+            self.assertNotIn(forbidden, workflow)
         self.assertIn('git rev-parse HEAD', source)
         pin = "ref: ${{ needs.source.outputs.commit }}"
         ordered(build, "needs: source", "target: Windows-x64", "target: macOS-Apple-Silicon",
@@ -315,16 +317,3 @@ class WorkflowTests(unittest.TestCase):
                 "run: python -m unittest discover -s tests -v",
                 'run: python scripts/build_release.py --tag "$RELEASE_TAG"',
                 "- name: Upload release assets")
-        self.assertEqual(workflow.count("contents: write"), 1)
-        self.assertEqual(workflow.count("GH_TOKEN:"), 1)
-        self.assertNotIn("continue-on-error:", workflow)
-        ordered(publish, "needs: [source, build]",
-                "if: github.event_name == 'push' || (inputs.publish && !inputs.ref)",
-                "contents: write", "BUILD_COMMIT: ${{ needs.source.outputs.commit }}",
-                'test "$GITHUB_RUN_ATTEMPT" = 1', 'test "$BUILD_COMMIT" = "$GITHUB_SHA"',
-                "- uses: actions/checkout@v4", pin, "persist-credentials: false",
-                'test "$(git rev-parse HEAD)" = "$BUILD_COMMIT"',
-                "git diff --quiet HEAD -- scripts RELEASE_NOTES.md",
-                "- name: Download all native release assets", "sha256sum --check ./*.sha256.txt",
-                "GH_TOKEN: ${{ github.token }}",
-                'run: python3 -m scripts.publish_release "$RELEASE_TAG" "$BUILD_COMMIT"')
